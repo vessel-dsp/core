@@ -1,0 +1,47 @@
+HARDWARE RATCHET (engine vs specimen guitar takes)
+engine: compiler 0.22.0 / runtime 0.19.1 (pins 0.22.0 / 0.19.1)
+artifacts: b9dd49ba1ace 7 dirty (/home/joseph/projects/VesselDSP/artifacts)
+render: native 192 kHz, TS reference runtime. This is not the 2026-10-14 harness (that harness ran core main source; this runs the pinned packages).
+packets: boss-sd-1 v2.7, ibanez-ts9-reissue v1.0; the fuzz lane is a study model, not a packet verdict.
+scale is per lane (each lane prints the scale it used); none of the three banked sessions is meter-verified. One specimen each, one sitting for the repeats.
+
+boss-sd-1-et521-5108: packet boss-sd-1, Drive 0.41 / Tone 0.518 / Level 0.2927, 12 s excerpt at 5.90 s
+  scale: spec-derived 4.1171 V (boss-sd-1 session record /home/joseph/projects/VesselDSP/artifacts/pedals/boss-sd-1/measurements/2026-10-07-joseph-I8A4319/session-1-original.json)
+  prep 52d93f8fe6c2
+  render 13.00 s at 192000 Hz in 65.6 s, nonConverged=0 peakIter=9
+  op-amp stamps hold gainBandwidthHz null (packet declares no GBP; the 1 MHz class default applies), null (packet declares no GBP; the 1 MHz class default applies) (packet as-is; no study-local edits)
+  residual -28.6 dB (gain-only -25.3), floor -37.0 dB, target -34.0 dB, lag 1743
+ibanez-ts9-reissue: packet ibanez-ts9-reissue, centre Drive 0.5 / Tone 0.5 / Level 0.3, full take with lag alignment
+  scale: spec-derived 4.1171 V (ibanez-ts9-reissue session record /home/joseph/projects/VesselDSP/artifacts/pedals/ibanez-ts9-reissue/measurements/2026-10-06-joseph-2607372/session-4.json)
+  render 27.44 s at 192000 Hz in 143.7 s, nonConverged=0 peakIter=7
+  render 27.44 s at 192000 Hz in 153.6 s, nonConverged=0 peakIter=9
+  residual -30.5 dB (gain-only -22.3), no floor, lag -1700
+dunlop-fuzz-face-jd-f2-rev-d (study-model): study model A-f0574-9v17 (noon, fixed), active region 0.5-26.44 s, source 134 ohm
+  scale: spec-derived 4.1171 V (fuzz capture zip /home/joseph/projects/VesselDSP/tmp/dunlop-fuzz-face-jd-f2-rev-d-captures.zip#session.json)
+  render 27.44 s at 192000 Hz in 39.2 s, nonConverged=0 peakIter=13
+  residual -10.9 dB (gain-only -9.9), floor -32.2 dB, target -29.2 dB, lag 11
+
+lane | residual dB | floor dB | target dB | banked dB | delta | verdict
+boss-sd-1-et521-5108 | -28.6 | -37.0 | -34.0 | -30.1 | +1.6 | historical (would read not met)
+  scale: spec-derived 4.1171 V (boss-sd-1 session record /home/joseph/projects/VesselDSP/artifacts/pedals/boss-sd-1/measurements/2026-10-07-joseph-I8A4319/session-1-original.json)
+  direction vs banked: moved +1.6
+  stimulus s1-direct-file-250mv 52d93f8fe6c2, hardware r1 e9ba7d2df1b2 (r2/r3 for the floor)
+  op-amp stamps hold gainBandwidthHz null (packet declares no GBP; the 1 MHz class default applies), null (packet declares no GBP; the 1 MHz class default applies); 0 non-converged of 2496000; peakIter 9
+  prior reference -29.7 dB on core main at 192 kHz (character/sd1-diode-orientation/v27-rerun.md)
+ibanez-ts9-reissue | -30.5 | no floor | -- | -30.4 | -0.1 | no floor
+  scale: spec-derived 4.1171 V (ibanez-ts9-reissue session record /home/joseph/projects/VesselDSP/artifacts/pedals/ibanez-ts9-reissue/measurements/2026-10-06-joseph-2607372/session-4.json)
+  direction vs banked: unchanged
+  stimulus s4-direct-file-250mv 97f364426333, hardware s4-engaged-centre-file-250mv a76c41f0e7e8; no hardware repeat exists
+  0 non-converged of 5268400; peakIter 7
+  prior reference -28.3 dB (character/README.md, blog-audio raw masters at pinned engine 0.4.0 -- a different take from this s4 take)
+  drive-max take (s4-engaged-drive-max-file-250mv 43c70a6d06c8, Drive 1, not banked): residual -24.9 dB over the record's 22 s window (the take carries the flagged 140-sample time-base jump after 22 s, excluded as analyze-guitar.py does)
+dunlop-fuzz-face-jd-f2-rev-d (study-model) | -10.9 | -32.2 | -29.2 | -10.9 | -0.0 | historical (would read not met)
+  scale: spec-derived 4.1171 V (fuzz capture zip /home/joseph/projects/VesselDSP/tmp/dunlop-fuzz-face-jd-f2-rev-d-captures.zip#session.json)
+  direction vs banked: unchanged
+  stimulus direct-file-250mv 50150936aed2, hardware noon-r1 a1d91fd7aa78; model A-f0574-9v17.vdsp (study model, noon fixed, no controls set)
+  inputSourceOhms 134 (measured 2026-10-16, not the published 94); 0 non-converged of 5268400; peakIter 13
+  floor from noon repeats r1/r2/r3 pairings (-32.2 / -32.2 / -32.2 dB, mean -32.2); GUITAR-RESULT.md records -30.3 dB on the full-take window, this lane scores the 0.5-26.44 s active region for both floor and residual
+
+real	7m1.253s
+user	7m5.058s
+sys	0m18.242s

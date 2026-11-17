@@ -1,0 +1,83 @@
+# Artifact root: /tmp/claude-1000/-home-joseph-projects-VesselDSP-workbench/ac41494b-f443-4fd5-baf4-27c9002df7fe/scratchpad/opamp-bias/artifacts (external-directory)
+# Artifact git: unknown dirty=null
+
+OP-AMP BIAS: pinned regardless of drive means a wrong operating point
+packets with railed op-amps      83
+op-amps total                    359
+  pinned at both drive levels    156   <- mis-biased
+  never saturate at either       111   <- linear in practice
+  saturate only when driven      85   <- working as modelled
+settle to 0.00001 V, cap 3s   median 0.017s  max 3.000s
+  never settled (hit the cap)    17   <- verdict inconclusive; read the stage
+  bk-butler-tube-driver, boss-aw-2, boss-ch-1, boss-mt-2, boss-od-1, boss-od-3, boss-tw-1, dod-fx59-thrashmaster, electro-harmonix-deluxe-memory-man, electro-harmonix-frequency-analyzer, electro-harmonix-slapback-echo, mxr-m117r-flanger, mxr-phase-45, mxr-phase-90-early-block, mxr-phase-90-script, mxr-phase-90, nobels-odr-1
+
+packets with a pinned op-amp:
+  electro-harmonix-bad-stone               10/12 pinned   quiet=[100,100,100,100,100,100,100,100,0,100,0,100]  peak=2.96e-4
+  boss-hr-2                                9/10 pinned   quiet=[0,100,100,100,100,100,100,100,100,100]  peak=0.00e+0
+  boss-oc-2                                8/10 pinned   quiet=[100,100,100,100,100,0,0,100,100,100]  peak=8.27e-2
+  moogerfooger-mf-102                      7/8 pinned   quiet=[100,100,100,100,100,100,0,100]  peak=0.00e+0
+  electro-harmonix-deluxe-memory-man       6/12 pinned   quiet=[0,100,100,100,0,0,0,0,100,0,100,100]  peak=7.99e-5
+  boss-lm-2                                5/8 pinned   quiet=[100,0,100,100,0,100,100,100]  peak=1.72e-6
+  jhs-424-gain-stage                       5/5 pinned   quiet=[100,100,100,96,96]  peak=2.26e+0
+  mxr-m117r-flanger                        5/8 pinned   quiet=[100,100,100,100,0,16,96,0]  peak=9.99e-2
+  boss-dd-3b                               4/4 pinned   quiet=[100,100,100,100]  peak=1.34e-15
+  ibanez-dl5                               4/6 pinned   quiet=[100,100,0,0,100,100]  peak=1.92e-3
+  boss-hm-2                                3/6 pinned   quiet=[0,0,100,100,100,0]  peak=2.07e-1
+  boss-mt-2                                3/8 pinned   quiet=[100,100,0,0,0,100,0,0]  peak=9.27e-2
+  boss-od-1                                3/4 pinned   quiet=[0,100,100,100]  peak=2.67e-1
+  boss-ph-1r                               3/8 pinned   quiet=[0,0,0,0,0,100,100,100]  peak=8.57e-2
+  earthquaker-devices-plumes               3/4 pinned   quiet=[0,100,100,100]  peak=3.00e-1
+  electro-harmonix-frequency-analyzer      3/5 pinned   quiet=[100,0,100,100,0]  peak=6.96e-2
+  mxr-phase-90                             3/6 pinned   quiet=[100,0,0,0,100,100]  peak=3.34e-2
+  tape-echo                                3/4 pinned   quiet=[100,100,0,100]  peak=1.74e-1
+  belton-brick-reverb                      2/2 pinned   quiet=[100,100]  peak=5.73e-2
+  boss-aw-2                                2/10 pinned   quiet=[0,0,100,0,0,0,0,100,0,0]  peak=1.83e-1
+  boss-bf-3                                2/6 pinned   quiet=[0,0,0,0,100,100]  peak=0.00e+0
+  boss-ce-5                                2/8 pinned   quiet=[0,0,100,0,0,0,100,0]  peak=1.20e-4
+  boss-ch-1                                2/6 pinned   quiet=[100,0,100,0,0,100]  peak=4.94e-4
+  boss-dm-2                                2/4 pinned   quiet=[100,0,100,0]  peak=9.47e-2
+  boss-fa-1                                2/2 pinned   quiet=[100,100]  peak=3.03e+0
+  boss-md-2                                2/4 pinned   quiet=[100,100,0,0]  peak=3.30e-2
+  boss-os-2                                2/4 pinned   quiet=[100,100,0,0]  peak=4.99e-1
+  boss-rv-5                                2/2 pinned   quiet=[100,100]  peak=5.13e-10
+  boss-sd-1                                2/2 pinned   quiet=[100,100]  peak=2.68e-1
+  dod-envelope-filter-440-vintage-green    2/2 pinned   quiet=[100,100]  peak=3.76e-7
+  electro-harmonix-q-tron                  2/10 pinned   quiet=[0,0,0,0,0,0,100,0,100,0]  peak=5.18e-2
+  fulltone-ocd-v1.4                        2/2 pinned   quiet=[100,100]  peak=4.19e-1
+  ibanez-ts9                               2/2 pinned   quiet=[100,100]  peak=1.67e-1
+  marshall-guvnor-drivemaster              2/2 pinned   quiet=[100,100]  peak=4.11e-1
+  mxr-blue-box                             2/2 pinned   quiet=[100,100]  peak=1.76e-2
+  mxr-carbon-copy                          2/6 pinned   quiet=[0,0,0,0,100,100]  peak=4.36e-2
+  mxr-micro-flanger                        2/3 pinned   quiet=[100,0,100]  peak=1.00e-1
+  mxr-phase-45                             2/4 pinned   quiet=[100,0,0,100]  peak=6.91e-2
+  mxr-phase-90-script                      2/6 pinned   quiet=[100,0,0,0,0,100]  peak=1.00e-1
+  vemuram-jan-ray                          2/2 pinned   quiet=[100,100]  peak=5.88e-1
+  bk-butler-tube-driver                    1/2 pinned   quiet=[0,100]  peak=1.89e-2
+  boss-ce-2                                1/4 pinned   quiet=[100,0,0,0]  peak=3.25e-2
+  boss-dd-5                                1/5 pinned   quiet=[0,100,0,0,0]  peak=1.11e-1
+  boss-dm-3                                1/4 pinned   quiet=[0,0,100,0]  peak=3.69e-4
+  boss-ge-7                                1/9 pinned   quiet=[0,0,100,0,0,0,0,0,0]  peak=1.47e-1
+  boss-nf-1-noise-gate                     1/1 pinned   quiet=[100]  peak=8.90e-2
+  boss-od-3                                1/2 pinned   quiet=[100,0]  peak=1.90e-3
+  boss-pq-4                                1/10 pinned   quiet=[0,0,0,0,0,0,0,0,0,100]  peak=1.55e-3
+  boss-sp-1-spectrum                       1/4 pinned   quiet=[0,0,0,100]  peak=9.62e-2
+  boss-tw-1                                1/4 pinned   quiet=[0,0,100,0]  peak=2.49e-3
+  boss-vb-2                                1/1 pinned   quiet=[100]  peak=9.78e-2
+  dod-preamp-250                           1/1 pinned   quiet=[100]  peak=9.64e-2
+  electro-harmonix-slapback-echo           1/2 pinned   quiet=[100,0]  peak=3.08e-1
+  ibanez-ts9-reissue                       1/2 pinned   quiet=[0,100]  peak=1.61e-1
+  marshall-blues-breaker                   1/2 pinned   quiet=[0,100]  peak=4.11e-1
+  mxr-distortion-plus                      1/1 pinned   quiet=[100]  peak=2.57e-1
+  mxr-micro-amp                            1/1 pinned   quiet=[100]  peak=1.55e-1
+  mxr-noise-gate-line-driver               1/2 pinned   quiet=[100,0]  peak=9.04e-2
+  mxr-phase-90-early-block                 1/6 pinned   quiet=[0,100,0,0,0,0]  peak=1.04e-1
+  nobels-odr-1                             1/1 pinned   quiet=[100]  peak=1.71e+0
+  pigtronix-philosophers-tone              1/7 pinned   quiet=[0,100,0,0,0,0,0]  peak=1.00e-1
+  pro-co-rat-2-v4b-op07cp                  1/1 pinned   quiet=[100]  peak=2.11e-1
+  pro-co-rat                               1/1 pinned   quiet=[100]  peak=2.09e-1
+  pt2399-delay                             1/2 pinned   quiet=[100,0]  peak=7.83e-2
+  runoffgroove-tremulus-lune               1/4 pinned   quiet=[0,0,100,0]  peak=1.27e-1
+
+real	9m42.441s
+user	9m45.484s
+sys	0m10.390s

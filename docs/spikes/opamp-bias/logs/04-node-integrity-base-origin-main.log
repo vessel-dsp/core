@@ -1,0 +1,21 @@
+# Artifact root: /tmp/claude-1000/-home-joseph-projects-VesselDSP-workbench/ac41494b-f443-4fd5-baf4-27c9002df7fe/scratchpad/opamp-bias/artifacts (external-directory)
+# Artifact git: unknown dirty=null
+
+=== NODE INTEGRITY & FRONT-MATTER REPORT ===
+Found 2 packet(s) with integrity or front-matter anomalies:
+
+Packet: boss-tw-1 (max supply: 9V)
+  [EXTREME DC VOLTAGES] (5 node(s)):
+    node 14   =  -2156.46 V  (touching: capacitor, fet, diode)
+    node 15   =  -2156.47 V  (touching: capacitor, fet, diode)
+    node 28   =    210.87 V  (touching: conductance, bjt, bjt, capacitor)
+    node 30   =    211.60 V  (touching: optocoupler, bjt, controlled-conductance)
+    node 31   =  -2155.90 V  (touching: optocoupler, fet, diode, diode, bjt, controlled-conductance, controlled-conductance, capacitor)
+
+Packet: electro-harmonix-deluxe-memory-man (max supply: 24V)
+  [EXTREME DC VOLTAGES] (4 node(s)):
+    node 32   =    -17.11 V  (touching: conductance, controlled-conductance, controlled-conductance)
+    node 33   =    -24.23 V  (touching: conductance, capacitor, capacitor, conductance)
+    node 34   =    -15.25 V  (touching: conductance, controlled-conductance)
+    node 38   =    -16.40 V  (touching: conductance, capacitor)
+

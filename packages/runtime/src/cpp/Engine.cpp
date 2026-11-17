@@ -682,6 +682,13 @@ inline double opAmpGainBandwidthHz(const Stamp& stamp) {
     return stamp.gainBandwidthHz.value_or(OPAMP_DEFAULT_GAIN_BANDWIDTH_HZ);
 }
 
+// The op-amp's input offset voltage: the stamp's own, 0.0 when none. Every use branches on `== 0.0`
+// rather than adding it, so a section without an offset runs the exact arithmetic it always did.
+// Mirrors reference-runtime.ts `opAmpOffsetVolts`.
+inline double opAmpOffsetVolts(const Stamp& stamp) {
+    return stamp.inputOffsetVolts;
+}
+
 inline double opAmpPoleAlpha(double openLoopGain, double gainBandwidthHz, double dt, double sampleRate) {
     double poleHz = gainBandwidthHz / openLoopGain;
     if (sampleRate <= 0.0 || !std::isfinite(poleHz) || poleHz <= 0.0 || poleHz >= sampleRate / 2.0) {
@@ -1017,6 +1024,8 @@ inline void collectTouchedCells(const Block& block, int32_t size, const std::vec
                 addMat(row, s.plus); addMat(row, s.minus);
                 addMat(row, row);
                 addRhs(row);
+                // The input bias currents are right-hand-side terms on the two input node rows.
+                addRhs(s.plus); addRhs(s.minus);
                 break;
             }
             case StampKind::Ota: {
@@ -2768,7 +2777,9 @@ double Engine::opAmpStepDamping(size_t blockIdx, const double* current, const do
         double linearWidth = dc ? (halfSwing / effectiveGain)
                                 : scratch.opampLinearWidth[static_cast<size_t>(sIdx)];
         double band = OPAMP_DIFFERENTIAL_BAND * linearWidth;
-        double nextDifferential = clamp(next[stamp.plus] - next[stamp.minus], -band, band);
+        double nextPinDifferential = next[stamp.plus] - next[stamp.minus];
+        double nextOffset = opAmpOffsetVolts(stamp);
+        double nextDifferential = clamp(nextOffset == 0.0 ? nextPinDifferential : nextPinDifferential + nextOffset, -band, band);
         double magnitude = std::abs(nextDifferential - h.differential);
         if (magnitude > h.cap) {
             damping = std::min(damping, h.cap / magnitude);
@@ -3817,11 +3828,25 @@ void Engine::applyStamp(
 
         case StampKind::IdealOpAmp: {
             int32_t row = block.nodeCount + stamp.sourceIndex;
+            // Input bias currents: a constant current leaving each input node into the pin (positive
+            // is conventional current from the circuit into the pin), a right-hand-side term only --
+            // `rhs[n] -= i`, the sign every constant current leaving a node takes. Same terms in the
+            // operating point and every transient step, railed or not; a grounded input (node 0) has
+            // no KCL row. Mirrors reference-runtime.ts `case "ideal-opamp"`.
+            if (stamp.inputBiasPlusAmps != 0.0 && stamp.plus != 0) {
+                rhs[stamp.plus] -= stamp.inputBiasPlusAmps;
+            }
+            if (stamp.inputBiasMinusAmps != 0.0 && stamp.minus != 0) {
+                rhs[stamp.minus] -= stamp.inputBiasMinusAmps;
+            }
+            const double offset = opAmpOffsetVolts(stamp);
             matrix[stamp.output * size + row] += 1.0;
             if (!stamp.railHigh.has_value() || !stamp.railLow.has_value()) {
                 matrix[row * size + stamp.plus] += 1.0;
                 matrix[row * size + stamp.minus] -= 1.0;
-                rhs[row] = 0.0;
+                // The short is displaced by the input offset: v(+) - v(-) = -offset. (`== 0.0` keeps
+                // the literal +0.0 the row always had.)
+                rhs[row] = offset == 0.0 ? 0.0 : -offset;
                 break;
             }
             double vcc = *stamp.railHigh;
@@ -3848,7 +3873,10 @@ void Engine::applyStamp(
             prevCap = (h.cap > 0.0) ? h.cap : (OPAMP_MAX_DIFFERENTIAL_STEP * linearWidth);
             hasPrev = (h.cap > 0.0);
 
-            double rawDiff = solution[stamp.plus] - solution[stamp.minus];
+            // The differential the output stage sees: the pins' plus the input offset. The band, the
+            // step limiter, its history and the pole are all stated in this one quantity.
+            double pinDiff = solution[stamp.plus] - solution[stamp.minus];
+            double rawDiff = offset == 0.0 ? pinDiff : pinDiff + offset;
             double band = OPAMP_DIFFERENTIAL_BAND * linearWidth;
             double bounded = clamp(rawDiff, -band, band);
             // Mirrors reference-runtime.ts: the first iteration measures its step against the
@@ -3904,7 +3932,9 @@ void Engine::applyStamp(
             matrix[row * size + stamp.output] += 1.0;
             matrix[row * size + stamp.plus] -= slope;
             matrix[row * size + stamp.minus] += slope;
-            rhs[row] = outVal - slope * linearisedAt;
+            // The row's unknown is the pins' differential while the tangent was taken at an effective
+            // one (offset included): stated in pin terms the point is `linearisedAt - offset`.
+            rhs[row] = outVal - slope * (offset == 0.0 ? linearisedAt : linearisedAt - offset);
             break;
         }
 
@@ -5130,7 +5160,9 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
             state[stamp.stateIndex + 1] = prevCurrent + g * (across + prevAcross);
         } else if (stamp.kind == StampKind::IdealOpAmp && stamp.railHigh.has_value() && stamp.railLow.has_value()) {
             double alpha = opAmpPoleAlpha(stamp.openLoopGain, opAmpGainBandwidthHz(stamp), dt, options_.sampleRate);
-            double differential = stateSource[stamp.plus] - stateSource[stamp.minus];
+            double pinDifferential = stateSource[stamp.plus] - stateSource[stamp.minus];
+            double stateOffset = opAmpOffsetVolts(stamp);
+            double differential = stateOffset == 0.0 ? pinDifferential : pinDifferential + stateOffset;
             double prevRaw = (static_cast<size_t>(sIdx) < scratch.opampRawState.size()) ? scratch.opampRawState[sIdx] : 0.0;
             double nextRaw = boundOpAmpRaw(
                 alpha * stamp.openLoopGain * differential + (1.0 - alpha) * prevRaw,

@@ -1,0 +1,7 @@
+railed  Vos +1 mV                            closed 10.9988 mV | runtime 10.9988 mV | ngspice 10.9987 mV
+unrailed Vos +1 mV                           closed 10.9988 mV | runtime 11.0000 mV | ngspice 10.9988 mV
+railed  Ib- -100 nA                          closed -9.9989 mV | runtime -9.9989 mV | ngspice -9.9989 mV
+unrailed Ib- +100 nA                         closed 9.9989 mV | runtime 10.0000 mV | ngspice 9.9989 mV
+railed  Ib+ -100 nA via Rp 10k               closed 10.9988 mV | runtime 10.9878 mV | ngspice 10.9878 mV
+railed  both -100 nA, Rp=Rf||Rg (cancels)    closed 0.0000 mV | runtime -0.0091 mV | ngspice -0.0091 mV
+railed  all three                            closed -21.3976 mV | runtime -21.4042 mV | ngspice -21.4042 mV

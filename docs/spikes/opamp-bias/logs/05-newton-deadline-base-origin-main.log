@@ -1,0 +1,42 @@
+# Artifact root: /tmp/claude-1000/-home-joseph-projects-VesselDSP-workbench/ac41494b-f443-4fd5-baf4-27c9002df7fe/scratchpad/opamp-bias/artifacts (external-directory)
+# Artifact git: unknown dirty=null
+
+NEWTON DEADLINE (pedal corpus, cap=2000, 1920 samples @ 48000 Hz, deadline=128 frames = 2.67 ms)
+nonlinear packets measured   109
+  flat, peak within 4x mean  82   <- budget it and ship
+  spiky, bounded below cap   26   <- needs a bounded solve + held sample
+  still at the cap           1   <- no bound helps; wrong formulation
+  over the iteration budget  0   <- not a real-time circuit
+
+steady-state iterations/sample across the 109 measurable: median=2.7  min=0.0  max=6.0
+  at or below 8 (healthy)    109
+  9 to 32                    0
+  above 32                   0
+
+worst cases:
+  moogerfooger-mf-102                      peak= 2000  steady=    1.0  all=    3.5  unconverged=0.1%  size=118
+  boss-tw-1                                peak= 1686  steady=    2.0  all=   40.7  unconverged=0.0%  size=47
+  mxr-m117r-flanger                        peak= 1135  steady=    2.0  all=    2.6  unconverged=0.0%  size=75
+  mxr-dyna-comp                            peak=  291  steady=    2.6  all=    2.9  unconverged=0.0%  size=27
+  boss-nf-1-noise-gate                     peak=  156  steady=    4.9  all=    4.6  unconverged=0.0%  size=50
+  boss-dd-3b                               peak=   84  steady=    1.0  all=    1.4  unconverged=0.0%  size=50
+  mxr-blue-box                             peak=   69  steady=    4.3  all=    4.2  unconverged=0.0%  size=38
+  electro-harmonix-bad-stone               peak=   66  steady=    2.4  all=    2.5  unconverged=0.0%  size=73
+  boss-dm-3                                peak=   39  steady=    4.0  all=    4.5  unconverged=0.0%  size=92
+  analog-man-prince-of-tone                peak=   36  steady=    3.7  all=    3.8  unconverged=0.0%  size=27
+  boss-ce-5                                peak=   33  steady=    3.3  all=    3.3  unconverged=0.0%  size=110
+  boss-hm-2                                peak=   30  steady=    5.4  all=    5.5  unconverged=0.0%  size=75
+
+cheapest:
+  boss-bf-3                                peak=    0  steady=    0.0  all=    0.0
+  boss-hr-2                                peak=    0  steady=    0.0  all=    0.0
+  boss-dd-3a                               peak=    2  steady=    1.0  all=    1.0
+  boss-dd-3b                               peak=   84  steady=    1.0  all=    1.4
+  boss-rv-5                                peak=    1  steady=    1.0  all=    1.0
+  electro-harmonix-holy-grail              peak=    2  steady=    2.0  all=    2.0
+  boss-ce-2                                peak=   14  steady=    2.0  all=    2.2
+  boss-cs-3                                peak=    2  steady=    2.0  all=    2.0
+
+real	2m19.412s
+user	2m21.067s
+sys	0m1.513s

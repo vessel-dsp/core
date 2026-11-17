@@ -1,0 +1,3 @@
+(fail) TS console: input bias current and offset voltage reach the solver > an unrailed follower outputs in + Vos, sample for sample [6.02ms]
+ 16 pass
+ 1 fail

@@ -219,6 +219,15 @@ struct Stamp {
     // a missing key): the engine then runs its class default (`OPAMP_DEFAULT_GAIN_BANDWIDTH_HZ`).
     // Mirrors `gainBandwidthHz` in src/compiler/types.ts.
     std::optional<double> gainBandwidthHz;
+    // Input bias currents (plus/minus pin) in amperes, signed: positive is conventional current from
+    // the external circuit INTO the pin. A constant current leaving the node, applied as a right-hand
+    // side term only. 0.0 (a JSON key that is absent) is "none". Mirrors `inputBiasPlusAmps` /
+    // `inputBiasMinusAmps` in packages/compiler/src/types.ts.
+    double inputBiasPlusAmps = 0.0;
+    double inputBiasMinusAmps = 0.0;
+    // Input offset voltage in volts (0.0 when absent): the differential the output stage sees is
+    // v(+) - v(-) + inputOffsetVolts. Mirrors `inputOffsetVolts` in the same file.
+    double inputOffsetVolts = 0.0;
     std::optional<double> railHigh;
     std::optional<double> railLow;
     double biasVolts = 0.0;

@@ -923,7 +923,9 @@ describe("wave-4 fill inventory", () => {
 		// Boss OC-2 JP 07556, IS+n+Rs pooled at the engine VT), alias 1S-188FM per the
 		// OC-2 service-note legend; 1SS-188FM deliberately unregistered (silicon-prefix
 		// spelling in the DS-2 source, no Ge mark).
-		expect(opampRegistryRecords).toHaveLength(26);
+		// Op-amp input imperfections (X21): 14 existing records gain bias/offset fields in place and four
+		// bias-only records join them (uPC4558, LM1458, the legacy TL07x/TL08x C grade, TL072IP), 26 + 4.
+		expect(opampRegistryRecords).toHaveLength(30);
 		expect(zenerRegistryRecords).toHaveLength(35);
 		expect(jfetRegistryRecords).toHaveLength(28);
 		expect(regulatorRegistryRecords).toHaveLength(7);
@@ -935,7 +937,7 @@ describe("wave-4 fill inventory", () => {
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(26 + 120 + 22 + 2 + 35 + 28 + 7 + 8 + 1 + 5 + 2);
+		expect(partRegistryData).toHaveLength(30 + 120 + 22 + 2 + 35 + 28 + 7 + 8 + 1 + 5 + 2);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {

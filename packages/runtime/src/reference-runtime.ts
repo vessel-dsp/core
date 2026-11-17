@@ -1060,6 +1060,17 @@ function opAmpGainBandwidthHz(
 }
 
 /**
+ * The op-amp's input offset voltage in volts: the stamp's own, else none (0). The differential every
+ * railed branch reads is `v(+) - v(-) + offset`, so a follower outputs `in + offset`. An absent field
+ * is a program compiled before the field existed (or a part that states no offset); both mean zero.
+ * Mirrored in `Engine.cpp`. Every use below branches on `=== 0` rather than adding it, so a
+ * section without an offset runs the exact arithmetic it always did, including the sign of a zero.
+ */
+function opAmpOffsetVolts(stamp: Extract<Stamp, { kind: "ideal-opamp" }>): number {
+	return stamp.inputOffsetVolts ?? 0;
+}
+
+/**
  * Anti-windup bound for the op-amp pole's raw state, in units of halfSwing.
  *
  * `tanh(8)` is `0.99999977` -- indistinguishable from the rail -- so clamping raw here
@@ -5671,8 +5682,10 @@ export class ReferenceRuntime {
 			const effectiveGain = alpha * stamp.openLoopGain;
 			const linearWidth = halfSwing / effectiveGain;
 			const band = OPAMP_DIFFERENTIAL_BAND * linearWidth;
+			const nextPinDifferential = (next[stamp.plus] ?? 0) - (next[stamp.minus] ?? 0);
+			const nextOffset = opAmpOffsetVolts(stamp);
 			const nextDifferential = clamp(
-				(next[stamp.plus] ?? 0) - (next[stamp.minus] ?? 0),
+				nextOffset === 0 ? nextPinDifferential : nextPinDifferential + nextOffset,
 				-band,
 				band,
 			);
@@ -6821,7 +6834,9 @@ export class ReferenceRuntime {
 			// B-source in `docs/troubleshootings/pole-state-makes-a-saturated-opamp-row-signal-independent.md`.
 			// The iteration-budget blocker on `ibanez-pql` (32.2% unconverged in 2026-08-21)
 			// no longer reproduces (0% unconverged as of 2026-09-14).
-			const differential = (solution[stamp.plus] ?? 0) - (solution[stamp.minus] ?? 0);
+			const pinDifferential = (solution[stamp.plus] ?? 0) - (solution[stamp.minus] ?? 0);
+			const stateOffset = opAmpOffsetVolts(stamp);
+			const differential = stateOffset === 0 ? pinDifferential : pinDifferential + stateOffset;
 			const previousRaw = this.opampRawState.get(key) ?? 0;
 			const halfSwing = opAmpHalfSwing(stamp.railHigh, stamp.railLow);
 			this.opampRawState.set(
@@ -8175,13 +8190,30 @@ export class ReferenceRuntime {
 			}
 			case "ideal-opamp": {
 				const row = block.nodeCount + stamp.sourceIndex;
+				// **Input bias currents: a constant current leaving each input node into the pin.**
+				// Positive is conventional current from the circuit into the pin, so it is a
+				// right-hand-side term only (`rhs[n] -= i`, the sign every constant current leaving a
+				// node takes here): no matrix entry, no extra unknown, no cost. The same terms in the
+				// operating point and in every transient step, railed or not -- a bias current does
+				// not care whether the output is saturated. A grounded input (node 0) has no KCL row.
+				const biasPlus = stamp.inputBiasPlusAmps ?? 0;
+				const biasMinus = stamp.inputBiasMinusAmps ?? 0;
+				if (biasPlus !== 0 && stamp.plus !== 0) {
+					rhs[stamp.plus] = (rhs[stamp.plus] ?? 0) - biasPlus;
+				}
+				if (biasMinus !== 0 && stamp.minus !== 0) {
+					rhs[stamp.minus] = (rhs[stamp.minus] ?? 0) - biasMinus;
+				}
+				const offset = opAmpOffsetVolts(stamp);
 				(matrix[stamp.output] as number[])[row] += 1;
 				if (stamp.railHigh === null || stamp.railLow === null) {
 					// No supply declared, so no rail exists to clip against: the classic
-					// virtual short, v(+) == v(-), and the region stays linear.
+					// virtual short, v(+) == v(-), and the region stays linear. With an input offset
+					// the short is displaced by it: v(+) - v(-) = -offset, so the output stage sees
+					// zero differential. (`offset === 0` keeps the literal +0 the row always had.)
 					(matrix[row] as number[])[stamp.plus] += 1;
 					(matrix[row] as number[])[stamp.minus] -= 1;
-					rhs[row] = 0;
+					rhs[row] = offset === 0 ? 0 : -offset;
 					break;
 				}
 				// Finite gain into a smooth saturation, rather than a hard switch between
@@ -8238,8 +8270,12 @@ export class ReferenceRuntime {
 				const effectiveGain = alpha * stamp.openLoopGain;
 				const linearWidth = halfSwing / effectiveGain;
 				const previous = this.opampHistory.get(opampKey);
-				const rawDifferential =
+				const pinDifferential =
 					(solution[stamp.plus] ?? 0) - (solution[stamp.minus] ?? 0);
+				// The differential the output stage sees: the pins' plus the input offset. Everything
+				// below -- the saturation band, the step limiter, its history, the pole -- is stated
+				// in this one quantity, so an offset moves all of them together.
+				const rawDifferential = offset === 0 ? pinDifferential : pinDifferential + offset;
 				const band = OPAMP_DIFFERENTIAL_BAND * linearWidth;
 				const bounded = clamp(rawDifferential, -band, band);
 				// **The first iteration measures its step against the seed, not against zero
@@ -8379,7 +8415,11 @@ export class ReferenceRuntime {
 				(matrix[row] as number[])[stamp.output] += 1;
 				(matrix[row] as number[])[stamp.plus] -= slope;
 				(matrix[row] as number[])[stamp.minus] += slope;
-				rhs[row] = output - slope * linearisedAt;
+				// The row's unknown is the pins' differential, while the tangent was taken at an
+				// effective one (offset included): the offset moves to the right-hand side as
+				// `slope * offset`, i.e. the point is stated in pin terms, `linearisedAt - offset`.
+				rhs[row] =
+					output - slope * (offset === 0 ? linearisedAt : linearisedAt - offset);
 				break;
 			}
 			case "vccs": {

@@ -15,6 +15,17 @@ export type StageOptions = {
 	readonly partNumber?: string;
 	/** A declared `Aol`, linear; absent means the class default 1e5. */
 	readonly aol?: number;
+	/** Declare the +-9 V supply sources (default true). Without them the op-amp is unrailed: an ideal virtual short. */
+	readonly rails?: boolean;
+	/**
+	 * A resistor from the input jack to the `+` input. Absent: the jack drives `+` directly, so a bias current drawn
+	 * there is absorbed by the source and cannot reach the output.
+	 */
+	readonly plusSeriesOhms?: number;
+	/** A unity-gain follower: `-` is tied to the output and `Rf` and `Rg` are not placed. */
+	readonly follower?: boolean;
+	/** Raw property lines, six-space indented, appended to the op-amp's properties (a `DeviceOverride` block). */
+	readonly extraProperties?: string;
 };
 
 const yamlScalar = (value: string | number): string =>
@@ -32,6 +43,10 @@ export function nonInvertingStage(options: StageOptions): string {
 		properties.push(`      GBP: ${yamlScalar(options.gbp)}`);
 	}
 	properties.push('      Description: "Non-inverting op-amp stage, exact resistors."');
+	if (options.extraProperties !== undefined) properties.push(options.extraProperties.replace(/\n$/u, ""));
+	const rails = options.rails ?? true;
+	const plusNode = options.plusSeriesOhms === undefined ? 1 : 4;
+	const minusNode = options.follower === true ? 2 : 3;
 	const resistor = (id: string, a: number, b: number, ohms: number) => `  - id: ${id}
     kind: resistor
     name: ${id}
@@ -115,7 +130,9 @@ components:
           y: 100
     properties:
       Description: "Ground."
-${resistor("RF", 2, 3, options.rfOhms)}${resistor("RG", 3, 0, options.rgOhms)}  - id: U1
+${options.follower === true ? "" : resistor("RF", 2, 3, options.rfOhms) + resistor("RG", 3, 0, options.rgOhms)}${
+		options.plusSeriesOhms === undefined ? "" : resistor("RP", 1, 4, options.plusSeriesOhms)
+	}  - id: U1
     kind: opamp
     name: U1
     sourceTypeName: Circuit.OpAmp
@@ -127,13 +144,13 @@ ${resistor("RF", 2, 3, options.rfOhms)}${resistor("RG", 3, 0, options.rgOhms)}  
     terminals:
       - name: noninverting
         role: nonInverting
-        node: 1
+        node: ${plusNode}
         position:
           x: 40
           y: 10
       - name: inverting
         role: inverting
-        node: 3
+        node: ${minusNode}
         position:
           x: 40
           y: -10
@@ -145,7 +162,11 @@ ${resistor("RF", 2, 3, options.rfOhms)}${resistor("RG", 3, 0, options.rgOhms)}  
           y: 0
     properties:
 ${properties.join("\n")}
-  - id: V1
+${rails ? supplyComponents : ""}wires: []
+`;
+}
+
+const supplyComponents = `  - id: V1
     kind: voltage-source
     name: SUPPLY
     sourceTypeName: Circuit.VoltageSource
@@ -195,9 +216,7 @@ ${properties.join("\n")}
     properties:
       Voltage: "-9"
       Description: "Negative rail."
-wires: []
 `;
-}
 
 /**
  * The single-pole closed loop of a non-inverting stage, in dB, at `hz`.

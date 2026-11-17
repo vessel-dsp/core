@@ -96,6 +96,17 @@ export const CLASS_PARAM_SCHEMAS = {
 		"gainBandwidthHz",
 		"outputSwingDropHighVolts",
 		"outputSwingDropLowVolts",
+		// The datasheet's printed input-imperfection figures, magnitudes as printed (25 C, TYP/MAX
+		// columns only). They feed the nominal stamp (TYP, signed by the cited input-stage direction)
+		// and the tolerance read (MAX); no stamp takes them directly.
+		"inputBiasCurrentTypAmps",
+		"inputBiasCurrentMaxAmps",
+		"inputOffsetVoltageMaxVolts",
+		"inputOffsetCurrentMaxAmps",
+		// The per-instance values a `DeviceOverride` may set; they ARE the stamp's fields.
+		"inputBiasPlusAmps",
+		"inputBiasMinusAmps",
+		"inputOffsetVolts",
 	],
 	regulator: ["volts", "sourceOhms"],
 	"charge-pump": ["sourceOhms", "chargePumpLossVolts"],

@@ -1,0 +1,3 @@
+(fail) TS console: input bias current and offset voltage reach the solver > an offset is exactly an input shift when the stage swings rail to rail through the differential band [121.00ms]
+ 18 pass
+ 1 fail

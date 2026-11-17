@@ -859,6 +859,53 @@ export function registryOpampSwing(
 	return null;
 }
 
+/** The nominal input bias current a part's cited datasheet row and cited input-stage direction give. */
+export type OpampInputBias = {
+	/** Signed amperes into the plus pin (positive: from the external circuit into the pin). */
+	readonly plusAmps: number;
+	/** Signed amperes into the minus pin; the datasheet states one average figure, so it equals `plusAmps`. */
+	readonly minusAmps: number;
+};
+
+/**
+ * The nominal input bias current of a part, from the registry entry that names it by exact part
+ * id, or `null` when the part is not in the registry or its entry states none (no TYP row, or a
+ * datasheet that prints no stated direction). Read the same way as `registryOpampGainBandwidth`
+ * -- from an `ideal-opamp` law entry or the first section of a `sections` entry -- and for the same
+ * reason: a declared `opamp` device never reaches the section lowering, so this is the only door
+ * through which the catalog's figure reaches it.
+ *
+ * `null` is an answer, not a failure: the caller lowers a stamp without the field, which both
+ * consoles run as no bias current. Whole folded id only; no prefix, substring or family rule.
+ */
+export function registryOpampInputBias(
+	registry: PartRegistry,
+	partNumber: string | null,
+): OpampInputBias | null {
+	if (partNumber === null) {
+		return null;
+	}
+	const folded = foldPartId(partNumber);
+	for (const entry of registry.entries) {
+		if (!entry.partIds.some((id) => foldPartId(id) === folded)) {
+			continue;
+		}
+		const law =
+			entry.model.kind === "law"
+				? entry.model.law
+				: entry.model.kind === "sections"
+					? entry.model.sections[0]?.law
+					: undefined;
+		if (law !== undefined && law.kind === "ideal-opamp") {
+			if (law.inputBiasPlusAmps === undefined || law.inputBiasMinusAmps === undefined) {
+				return null;
+			}
+			return { plusAmps: law.inputBiasPlusAmps, minusAmps: law.inputBiasMinusAmps };
+		}
+	}
+	return null;
+}
+
 /**
  * The gain-bandwidth product, in hertz, that a part's datasheet states, from the registry entry
  * that names it by exact part id, or `null` when the part is not in the registry or its entry states

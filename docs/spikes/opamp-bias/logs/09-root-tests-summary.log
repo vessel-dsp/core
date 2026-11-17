@@ -1,0 +1,4 @@
+(fail) release metadata > pins the current package release and changelog entry [1.03ms]
+ 2771 pass
+ 1 fail
+Ran 2772 tests across 176 files. [155.93s]

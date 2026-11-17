@@ -1,0 +1,12 @@
+  ✗ FAIL [boss-sd-1]: r=0.999539, maxDelta=2.204e-2 | TS: 99889ns/samp, WASM: 27905ns/samp (3.58x speedup) | iters TS=13 WASM=13
+Summary: 0 passed, 1 failed, 0 skipped (out of 1 tested).
+NEW PARITY FAILURES (1) -- not in the recorded baseline:
+  ✗ FAIL [ibanez-ts808]: r=0.999905, maxDelta=7.554e-3 | TS: 107115ns/samp, WASM: 23835ns/samp (4.49x speedup) | iters TS=9 WASM=9
+Summary: 0 passed, 1 failed, 0 skipped (out of 1 tested).
+NEW PARITY FAILURES (1) -- not in the recorded baseline:
+  ✓ PASS [boss-dm-2]: r=1.000000, maxDelta=8.449e-7 | TS: 113067ns/samp, WASM: 32609ns/samp (3.47x speedup) | iters TS=5 WASM=5
+Summary: 1 passed, 0 failed, 0 skipped (out of 1 tested).
+RATCHET PASS -- and the baseline is clean: no recorded failures remain.
+  ✓ PASS [boss-oc-2]: r=1.000000, maxDelta=3.913e-5 | TS: 245524ns/samp, WASM: 35683ns/samp (6.88x speedup) | iters TS=15 WASM=15
+Summary: 1 passed, 0 failed, 0 skipped (out of 1 tested).
+RATCHET PASS -- and the baseline is clean: no recorded failures remain.

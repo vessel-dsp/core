@@ -1,0 +1,5 @@
+(fail) TS console: input bias current and offset voltage reach the solver > an offset voltage shifts a non-inverting stage by G * Vos, in the stated direction [232.98ms]
+(fail) TS console: input bias current and offset voltage reach the solver > an offset is exactly an input shift through the saturating, dynamic railed branch [61.11ms]
+(fail) the two consoles agree on input imperfections > a railed dynamic stage with both bias currents and an offset matches to the operation [106.82ms]
+ 14 pass
+ 3 fail

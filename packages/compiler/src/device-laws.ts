@@ -50,6 +50,7 @@ import {
 	registryLawFor,
 	registryModelFor,
 	registryOpampGainBandwidth,
+	registryOpampInputBias,
 	registryOpampSwing,
 	opampOutputSwingOf,
 	type OpampOutputSwing,
@@ -1461,6 +1462,15 @@ function sectionDevices(
 						...(section.law.gainBandwidthHz === undefined
 							? {}
 							: { gainBandwidthHz: section.law.gainBandwidthHz }),
+						// The part's cited nominal input bias current, when the entry states one. A
+						// section has no per-instance override (see `sectionDevices`), so this is the
+						// registry's figure and nothing else; absent stays absent.
+						...(section.law.inputBiasPlusAmps === undefined
+							? {}
+							: { inputBiasPlusAmps: section.law.inputBiasPlusAmps }),
+						...(section.law.inputBiasMinusAmps === undefined
+							? {}
+							: { inputBiasMinusAmps: section.law.inputBiasMinusAmps }),
 					}
 				: section.law.kind === "compandor"
 					? { ...section.law, railHigh, railLow }
@@ -3454,6 +3464,15 @@ function resolveDevice(
 				device.parameters.gainBandwidthHz ??
 				registryOpampGainBandwidth(registry, device.identity.partNumber);
 
+			// The input bias current and offset voltage: a `DeviceOverride`'s value first, else the
+			// exact part id's cited nominal (TYP bias current signed by the cited input-stage
+			// direction), else none. The registry never states a nominal offset: its sign is random
+			// per unit, so the datasheet's MAX belongs to a tolerance read. Never a class number.
+			const nominalBias = registryOpampInputBias(registry, device.identity.partNumber);
+			const inputBiasPlusAmps = device.parameters.inputBiasPlusAmps ?? nominalBias?.plusAmps;
+			const inputBiasMinusAmps = device.parameters.inputBiasMinusAmps ?? nominalBias?.minusAmps;
+			const inputOffsetVolts = device.parameters.inputOffsetVolts;
+
 			return {
 				outcome: "law",
 				device: device.id,
@@ -3473,6 +3492,9 @@ function resolveDevice(
 					...(declaredSwung.carried === null ? {} : { outputSwingCarried: declaredSwung.carried }),
 					...(declaredUnresolved.length === 0 ? {} : { supplyUnresolved: declaredUnresolved }),
 					...(gainBandwidthHz === null ? {} : { gainBandwidthHz }),
+					...(inputBiasPlusAmps === undefined ? {} : { inputBiasPlusAmps }),
+					...(inputBiasMinusAmps === undefined ? {} : { inputBiasMinusAmps }),
+					...(inputOffsetVolts === undefined ? {} : { inputOffsetVolts }),
 				},
 			};
 		}

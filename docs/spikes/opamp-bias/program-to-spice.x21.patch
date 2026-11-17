@@ -1,0 +1,45 @@
+--- a/scripts/lib/program-to-spice.ts
++++ b/scripts/lib/program-to-spice.ts
+@@ -424,12 +424,30 @@
+ 				break;
+ 			}
+ 			case "ideal-opamp": {
++				// **Input imperfections (X21).** A bias current is a constant current leaving the
++				// input node into the pin, so a DC current source from the node to ground whose
++				// value is the stamp's signed figure (positive is current from the circuit INTO
++				// the pin, which is a current source's own direction for `I node 0`). A grounded
++				// input has no node to draw from. The offset is the input shift
++				// `v+ - v- + Vos`: a behavioural term, emitted only when the stamp states one so
++				// every other deck is unchanged.
++				const biasPlus = stamp.inputBiasPlusAmps ?? 0;
++				const biasMinus = stamp.inputBiasMinusAmps ?? 0;
++				const offset = stamp.inputOffsetVolts ?? 0;
++				if (biasPlus !== 0 && stamp.plus !== 0) {
++					lines.push(`I${next("ibp")} ${nodeName(stamp.plus)} 0 DC ${biasPlus}`);
++				}
++				if (biasMinus !== 0 && stamp.minus !== 0) {
++					lines.push(`I${next("ibm")} ${nodeName(stamp.minus)} 0 DC ${biasMinus}`);
++				}
+ 				// Finite gain into the rails, as a voltage-controlled source with limits.
+ 				// ngspice's TABLE form saturates smoothly enough to stand in for tanh,
+ 				// and an unrailed op-amp is a plain high-gain VCVS.
+ 				if (stamp.railHigh === null || stamp.railLow === null) {
+ 					lines.push(
+-						`E${next("e")} ${nodeName(stamp.output)} 0 ${nodeName(stamp.plus)} ${nodeName(stamp.minus)} ${stamp.openLoopGain}`,
++						offset === 0
++							? `E${next("e")} ${nodeName(stamp.output)} 0 ${nodeName(stamp.plus)} ${nodeName(stamp.minus)} ${stamp.openLoopGain}`
++							: `E${next("e")} ${nodeName(stamp.output)} 0 VALUE = {${stamp.openLoopGain} * (V(${nodeName(stamp.plus)}) - V(${nodeName(stamp.minus)}) + ${offset})}`,
+ 					);
+ 					break;
+ 				}
+@@ -448,7 +466,9 @@
+ 					(2 * Math.PI * OPAMP_GAIN_BANDWIDTH_HZ * rpole);
+ 				const poleNode = `opamp_pole_${stamp.sourceIndex}`;
+ 				lines.push(
+-					`G${next("g")} 0 ${poleNode} ${nodeName(stamp.plus)} ${nodeName(stamp.minus)} ${gm}`,
++					offset === 0
++						? `G${next("g")} 0 ${poleNode} ${nodeName(stamp.plus)} ${nodeName(stamp.minus)} ${gm}`
++						: `B${next("b")} 0 ${poleNode} I = ${gm} * (V(${nodeName(stamp.plus)}) - V(${nodeName(stamp.minus)}) + ${offset})`,
+ 					`R${next("r")} ${poleNode} 0 ${rpole}`,
+ 					`C${next("c")} ${poleNode} 0 ${cpole}`,
+ 					`B${next("b")} 0 ${poleNode} I = ${OPAMP_POLE_CLAMP_SIEMENS} * (max(-${OPAMP_POLE_BAND * halfSwing}, min(${OPAMP_POLE_BAND * halfSwing}, V(${poleNode}))) - V(${poleNode}))`,

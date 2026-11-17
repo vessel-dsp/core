@@ -690,6 +690,16 @@ const PROVISIONAL_OVERRIDE_KEYS: Readonly<
 		gainBandwidthHz: "gainBandwidthHz",
 		outputSwingDropHighVolts: null,
 		outputSwingDropLowVolts: null,
+		// The registry's TYP/MAX figures are never overridden by a document key: they feed the nominal
+		// stamp and the tolerance read, so the entry value always stamps. The three stamp fields are
+		// the ones a `DeviceOverride` sets, under their own names.
+		inputBiasCurrentTypAmps: null,
+		inputBiasCurrentMaxAmps: null,
+		inputOffsetVoltageMaxVolts: null,
+		inputOffsetCurrentMaxAmps: null,
+		inputBiasPlusAmps: "inputBiasPlusAmps",
+		inputBiasMinusAmps: "inputBiasMinusAmps",
+		inputOffsetVolts: "inputOffsetVolts",
 	},
 };
 

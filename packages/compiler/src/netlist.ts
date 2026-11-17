@@ -2948,7 +2948,17 @@ const OVERRIDABLE_CLASS_PARAMS: Readonly<Record<OverrideTargetClass, readonly st
 		"breakdownVolts",
 		"seriesResistance",
 	],
-	opamp: ["openLoopGain", "gainBandwidthHz"],
+	// The three input-imperfection parameters are read from the document's override block like the
+	// gain-bandwidth product, and unlike the registry's own TYP/MAX figures (`inputBiasCurrentTypAmps`
+	// and the rest of that family), which feed the nominal stamp and the tolerance read, never a stamp
+	// directly.
+	opamp: [
+		"openLoopGain",
+		"gainBandwidthHz",
+		"inputBiasPlusAmps",
+		"inputBiasMinusAmps",
+		"inputOffsetVolts",
+	],
 	ujt: ["intrinsicStandoffRatio", "interbaseResistanceOhms"],
 };
 
@@ -3003,6 +3013,13 @@ function checkOverrideValue(
 			// Sign carries the physics here (depletion negative, enhancement positive, and
 			// p-channel JFETs pinch off positive), so any finite value -- including zero --
 			// parses, exactly as the legacy `Vt0` reader accepts any quantity.
+			return n;
+		case "inputBiasPlusAmps":
+		case "inputBiasMinusAmps":
+		case "inputOffsetVolts":
+			// Sign carries the physics here too: a bias current is positive into the pin (NPN input
+			// pair) and negative out of it (PNP), and an offset's sign is random per unit. Zero is a
+			// real value -- it states "no imperfection" and reproduces a program without the field.
 			return n;
 		case "intrinsicStandoffRatio":
 			// The tap fraction of the interbase bar: strictly inside (0, 1), since eta

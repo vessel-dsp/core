@@ -90,9 +90,13 @@ export { LED_COLOUR_RECORD_ID, ledRegistryRecords, type LedColour } from "./led"
 export { mosfetRegistryRecords } from "./mosfet";
 export {
 	defineOpampRecords,
+	OPAMP_INPUT_FIGURE_NAMES,
 	opampGainBandwidthAbsent,
+	opampInputBiasAbsent,
 	opampOutputSwingAbsent,
+	opampRecordStatesInputFigures,
 	opampRegistryRecords,
+	type OpampInputBiasDirection,
 	type OpampRegistryRecord,
 	type OpampSwingPrinted,
 } from "./opamp";
@@ -121,6 +125,18 @@ const opampAsEntries: readonly PartDataEntry[] = definePartData(
 							outputSwingDropHighVolts: record.outputSwingDropHighVolts,
 							outputSwingDropLowVolts: record.outputSwingDropLowVolts,
 						}
+					: {}),
+				...(record.inputBiasCurrentTypAmps !== undefined
+					? { inputBiasCurrentTypAmps: record.inputBiasCurrentTypAmps }
+					: {}),
+				...(record.inputBiasCurrentMaxAmps !== undefined
+					? { inputBiasCurrentMaxAmps: record.inputBiasCurrentMaxAmps }
+					: {}),
+				...(record.inputOffsetVoltageMaxVolts !== undefined
+					? { inputOffsetVoltageMaxVolts: record.inputOffsetVoltageMaxVolts }
+					: {}),
+				...(record.inputOffsetCurrentMaxAmps !== undefined
+					? { inputOffsetCurrentMaxAmps: record.inputOffsetCurrentMaxAmps }
 					: {}),
 			},
 		}),

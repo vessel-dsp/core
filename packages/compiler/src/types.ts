@@ -1324,6 +1324,29 @@ export type DeviceLaw =
 			 */
 			readonly gainBandwidthHz?: number;
 			/**
+			 * Input bias current of the non-inverting (plus) input, in amperes, **signed: positive is
+			 * conventional current flowing from the external circuit INTO the pin**, as for the NPN
+			 * input pair of a 4558, 741, 5532 or OP07-class part; negative flows OUT of the pin into
+			 * the circuit, as for the PNP input pair of an LM358 or LM324.
+			 *
+			 * **A stated fact or nothing.** From a `DeviceOverride`, else from the exact part id's
+			 * cited datasheet TYP row and cited input-stage direction (`registry-data/opamp.ts`), and
+			 * absent when neither states one -- never an estimate. Absent lowers to a stamp without the
+			 * field, byte-identical to a program compiled before the field existed.
+			 */
+			readonly inputBiasPlusAmps?: number;
+			/** The inverting (minus) input's bias current, same sign convention as `inputBiasPlusAmps`. */
+			readonly inputBiasMinusAmps?: number;
+			/**
+			 * Input offset voltage in volts: the differential the output stage sees is
+			 * `v(+) - v(-) + inputOffsetVolts`, so a follower reads `in + inputOffsetVolts`.
+			 *
+			 * **The registry never states a nominal one**: an offset's sign is random from unit to unit,
+			 * so the datasheet's MAX magnitude belongs to a tolerance read, not to the nominal render.
+			 * This field is reached only by a `DeviceOverride` (and so by the tolerance tool).
+			 */
+			readonly inputOffsetVolts?: number;
+			/**
 			 * Set by the lowering, only on a lowered law, and only when it applies: each supply terminal
 			 * this op-amp declares on a node that no rail, source, regulator, charge pump or zener states
 			 * a voltage for. The rails above are then the circuit-wide supply for that side, not the
@@ -2107,6 +2130,24 @@ export type Stamp =
 			 * Unrailed sections are virtual shorts with no pole, so the field is inert for them.
 			 */
 			readonly gainBandwidthHz: number | null;
+			/**
+			 * Input bias current drawn by the plus input, in amperes, signed: positive is conventional
+			 * current from the external circuit INTO the pin. A constant current leaving the plus node
+			 * (a right-hand-side term on that node's row; no matrix entry, no extra unknown), in the
+			 * operating point and in the transient, railed or not. **Omitted when the section states
+			 * none (or states zero)**, so a program without it is byte-identical to one compiled before
+			 * the field existed.
+			 */
+			readonly inputBiasPlusAmps?: number;
+			/** Input bias current drawn by the minus input; same convention and omission rule. */
+			readonly inputBiasMinusAmps?: number;
+			/**
+			 * Input offset voltage in volts, omitted when none is stated. The railed branch reads the
+			 * differential `v(+) - v(-) + inputOffsetVolts` wherever it reads one (the saturation band,
+			 * the step limiter, the pole's state); the unrailed virtual-short row becomes
+			 * `v(+) - v(-) = -inputOffsetVolts`, so a follower outputs `in + inputOffsetVolts`.
+			 */
+			readonly inputOffsetVolts?: number;
 			readonly sourceIndex: number;
 			readonly railHigh: number | null;
 			readonly railLow: number | null;

@@ -64,7 +64,9 @@ import {
 	ledRegistryRecords,
 	mosfetRegistryRecords,
 	opampGainBandwidthAbsent,
+	opampInputBiasAbsent,
 	opampOutputSwingAbsent,
+	opampRecordStatesInputFigures,
 	opampRegistryRecords,
 	powerAmpRegistryRecords,
 	regulatorRegistryRecords,
@@ -81,8 +83,10 @@ import type { PartClassName } from "./registry-data/schema";
 // re-exported here so their existing import sites keep working.
 export {
 	opampGainBandwidthAbsent,
+	opampInputBiasAbsent,
 	opampOutputSwingAbsent,
 	opampRegistryRecords,
+	type OpampInputBiasDirection,
 	type OpampRegistryRecord,
 	type OpampSwingPrinted,
 } from "./registry-data";
@@ -10549,6 +10553,119 @@ function withDatasheetGainBandwidth(base: readonly PartEntry[]): readonly PartEn
 	return out;
 }
 
+// --- Op-amp input bias current: stamped from the data registry -----------------------------------
+//
+// The same rules as the gain-bandwidth pass above, one pass further. A record states the printed
+// TYP input bias current (a magnitude) and the cited direction the datasheet's own schematic or text
+// gives; this pass stamps `inputBiasPlusAmps` and `inputBiasMinusAmps` onto the op-amp sections of
+// exactly the ids it covers: `+typ` for `into-pin` (an NPN-style input pair), `-typ` for `out-of-pin`
+// (PNP), both inputs the same (the datasheet prints one average figure). A record whose direction is
+// `unsigned` states magnitudes for the tolerance read and stamps nothing. No pass stamps an offset
+// voltage: its sign is random per unit, so the registry never states a nominal one. An entry whose ids
+// have different rows (or none) is split into one entry per row, so no id changes behaviour except by
+// gaining its own figure.
+//
+// Loud on any mismatch: a record or absent id the catalog holds no op-amp entry for, an id in both
+// lists, an id in two records, a base entry that already carries a bias field (every figure comes
+// through the registry), or an absent row that states no reason throws at load.
+export function withDatasheetInputBias(
+	base: readonly PartEntry[],
+	rows: readonly OpampRegistryRecord[] = opampRegistryRecords,
+	absentRows: ReadonlyArray<{ readonly partIds: readonly string[]; readonly reason: string }> = opampInputBiasAbsent,
+): readonly PartEntry[] {
+	const rowOf = new Map<string, OpampRegistryRecord>();
+	const stated = new Set<string>();
+	for (const row of rows) {
+		if (!opampRecordStatesInputFigures(row)) continue;
+		for (const id of row.partIds) {
+			const folded = foldPartId(id);
+			stated.add(folded);
+			if (row.inputBiasCurrentTypAmps === undefined || row.inputBiasDirection === undefined) continue;
+			if (row.inputBiasDirection.direction === "unsigned") continue;
+			if (rowOf.has(folded)) throw new Error(`input-bias table names ${id} twice`);
+			rowOf.set(folded, row);
+		}
+	}
+	const absent = new Set<string>();
+	for (const { partIds, reason } of absentRows) {
+		if (reason.length === 0) throw new Error(`input-bias absent row for ${partIds.join(",")} states no reason`);
+		for (const id of partIds) {
+			const folded = foldPartId(id);
+			if (stated.has(folded)) throw new Error(`${id} is both given input-bias figures and listed absent`);
+			absent.add(folded);
+		}
+	}
+	const seen = new Set<string>();
+	const out: PartEntry[] = [];
+	for (const entry of base) {
+		const sections = entry.model.kind === "sections" ? entry.model.sections : null;
+		const isOpamp =
+			sections !== null && sections.length > 0 && sections.every((section) => section.law.kind === "ideal-opamp");
+		if (!isOpamp || sections === null || entry.model.kind !== "sections") {
+			out.push(entry);
+			continue;
+		}
+		for (const section of sections) {
+			const law = section.law;
+			if (
+				law.kind === "ideal-opamp" &&
+				(law.inputBiasPlusAmps !== undefined ||
+					law.inputBiasMinusAmps !== undefined ||
+					law.inputOffsetVolts !== undefined)
+			) {
+				throw new Error(
+					`${entry.partIds.join(",")}: an op-amp entry states an input imperfection in place; it must come through the registry`,
+				);
+			}
+		}
+		const groups = new Map<OpampRegistryRecord | null, string[]>();
+		for (const id of entry.partIds) {
+			const folded = foldPartId(id);
+			seen.add(folded);
+			const row = rowOf.get(folded) ?? null;
+			const group = groups.get(row);
+			if (group === undefined) groups.set(row, [id]);
+			else group.push(id);
+		}
+		const model = entry.model;
+		for (const [row, partIds] of groups) {
+			if (row === null) {
+				out.push(groups.size === 1 ? entry : { ...entry, partIds });
+				continue;
+			}
+			const typ = row.inputBiasCurrentTypAmps?.value;
+			const direction = row.inputBiasDirection?.direction;
+			if (typ === undefined || !(typ > 0) || (direction !== "into-pin" && direction !== "out-of-pin")) {
+				throw new Error(`${partIds.join(",")}: an input-bias record stamps without a positive TYP and a direction`);
+			}
+			const signed = direction === "into-pin" ? typ : -typ;
+			out.push({
+				...entry,
+				partIds,
+				model: {
+					...model,
+					sections: model.sections.map((section) =>
+						section.law.kind === "ideal-opamp"
+							? {
+									...section,
+									law: {
+										...section.law,
+										inputBiasPlusAmps: signed,
+										inputBiasMinusAmps: signed,
+									},
+								}
+							: section,
+					),
+				},
+			});
+		}
+	}
+	for (const folded of [...stated, ...absent]) {
+		if (!seen.has(folded)) throw new Error(`input-bias table names ${folded}, which no op-amp entry holds`);
+	}
+	return out;
+}
+
 // --- Op-amp output swing: stamped from the data registry -------------------------------------------------
 //
 // The same rules as the gain-bandwidth pass above. A record states the drop from each rail at
@@ -10717,7 +10834,7 @@ export const gateOnlyFetPartIds: ReadonlySet<string> = new Set(
  * The catalog the corpus-facing scripts inject.
  */
 export const pedalPartCatalog: PartRegistry = {
-	entries: withDatasheetOutputSwing(withDatasheetGainBandwidth(entries)),
+	entries: withDatasheetInputBias(withDatasheetOutputSwing(withDatasheetGainBandwidth(entries))),
 };
 
 // A stated package pin table that is not a whole-digit bijection as long as its pinout would

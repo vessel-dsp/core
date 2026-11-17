@@ -1,0 +1,161 @@
+=== Running V2 C++/WASM Console Parity Harness ===
+Found 124 pedal and 23 amp .vdsp documents in artifact corpus.
+  ✓ PASS [analog-man-prince-of-tone]: r=1.000000, maxDelta=2.657e-12 | TS: 72610ns/samp, WASM: 20148ns/samp (3.60x speedup) | iters TS=37 WASM=37
+  ✓ PASS [belton-brick-reverb]: r=1.000000, maxDelta=0.000e+0 | TS: 39584ns/samp, WASM: 4962ns/samp (7.98x speedup) | iters TS=5 WASM=5
+  ✓ PASS [big-muff-pi-ec3003-rev-f]: r=1.000000, maxDelta=6.254e-12 | TS: 56073ns/samp, WASM: 10936ns/samp (5.13x speedup) | iters TS=12 WASM=12
+  ✓ PASS [big-muff-pi-v3]: r=1.000000, maxDelta=1.541e-11 | TS: 52458ns/samp, WASM: 10256ns/samp (5.11x speedup) | iters TS=12 WASM=12
+  ✓ PASS [big-muff-pi]: r=1.000000, maxDelta=2.307e-12 | TS: 32137ns/samp, WASM: 5937ns/samp (5.41x speedup) | iters TS=12 WASM=12
+  ✓ PASS [bk-butler-tube-driver]: r=1.000000, maxDelta=9.189e-12 | TS: 78415ns/samp, WASM: 7085ns/samp (11.07x speedup) | iters TS=6 WASM=6
+  ✓ PASS [boss-aw-2]: r=1.000000, maxDelta=4.119e-10 | TS: 161485ns/samp, WASM: 16823ns/samp (9.60x speedup) | iters TS=15 WASM=15
+  ✓ PASS [boss-bd-2-blues-driver-keeley-mod]: r=1.000000, maxDelta=2.121e-12 | TS: 360499ns/samp, WASM: 14445ns/samp (24.96x speedup) | iters TS=4 WASM=4
+  ✓ PASS [boss-bd-2-blues-driver]: r=1.000000, maxDelta=2.214e-12 | TS: 323874ns/samp, WASM: 14509ns/samp (22.32x speedup) | iters TS=4 WASM=4
+  ✓ PASS [boss-bf-2]: r=1.000000, maxDelta=0.000e+0 | TS: 43078ns/samp, WASM: 3272ns/samp (13.17x speedup) | iters TS=2 WASM=2
+  ✓ PASS [boss-bf-3] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 435ns/samp, WASM: 27ns/samp (16.30x speedup) | iters TS=0 WASM=0
+  ✓ PASS [boss-ce-1] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 9160ns/samp, WASM: 987ns/samp (9.28x speedup) | iters TS=2 WASM=2
+  ✓ PASS [boss-ce-2]: r=1.000000, maxDelta=2.197e-13 | TS: 117408ns/samp, WASM: 10581ns/samp (11.10x speedup) | iters TS=14 WASM=14
+  ✓ PASS [boss-ce-2b]: r=1.000000, maxDelta=2.679e-12 | TS: 102768ns/samp, WASM: 11751ns/samp (8.75x speedup) | iters TS=9 WASM=9
+  ✓ PASS [boss-ce-5]: r=1.000000, maxDelta=7.808e-13 | TS: 136864ns/samp, WASM: 17903ns/samp (7.64x speedup) | iters TS=33 WASM=33
+  ✓ PASS [boss-ch-1]: r=1.000000, maxDelta=3.644e-11 | TS: 929042ns/samp, WASM: 15476ns/samp (60.03x speedup) | iters TS=11 WASM=11
+  ✓ PASS [boss-cs-2]: r=1.000000, maxDelta=1.625e-13 | TS: 292345ns/samp, WASM: 10949ns/samp (26.70x speedup) | iters TS=12 WASM=12
+  ✓ PASS [boss-cs-3]: r=1.000000, maxDelta=9.848e-14 | TS: 95319ns/samp, WASM: 9389ns/samp (10.15x speedup) | iters TS=2 WASM=2
+  ✓ PASS [boss-dd-2] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 9743ns/samp, WASM: 995ns/samp (9.79x speedup) | iters TS=1 WASM=1
+  ✓ PASS [boss-dd-3a]: r=1.000000, maxDelta=4.793e-18 | TS: 7947ns/samp, WASM: 1200ns/samp (6.62x speedup) | iters TS=2 WASM=2
+  ✓ PASS [boss-dd-3b]: r=1.000000, maxDelta=4.087e-14 | TS: 92345ns/samp, WASM: 6433ns/samp (14.36x speedup) | iters TS=84 WASM=201 [ITERS-DIFFER]
+  ✓ PASS [boss-dd-5]: r=1.000000, maxDelta=3.999e-12 | TS: 97480ns/samp, WASM: 6835ns/samp (14.26x speedup) | iters TS=6 WASM=6
+  ✓ PASS [boss-dm-2]: r=1.000000, maxDelta=1.783e-9 | TS: 113137ns/samp, WASM: 8610ns/samp (13.14x speedup) | iters TS=5 WASM=5
+  ✓ PASS [boss-dm-3]: r=1.000000, maxDelta=1.008e-11 | TS: 253801ns/samp, WASM: 19905ns/samp (12.75x speedup) | iters TS=39 WASM=39
+  ✓ PASS [boss-ds-1]: r=1.000000, maxDelta=6.794e-13 | TS: 64583ns/samp, WASM: 9645ns/samp (6.70x speedup) | iters TS=12 WASM=12
+  ✓ PASS [boss-ds-2]: r=1.000000, maxDelta=2.315e-13 | TS: 80025ns/samp, WASM: 14390ns/samp (5.56x speedup) | iters TS=3 WASM=3
+  ✓ PASS [boss-dsd-3] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 2602ns/samp, WASM: 258ns/samp (10.08x speedup) | iters TS=1 WASM=1
+  ✓ PASS [boss-fa-1]: r=1.000000, maxDelta=0.000e+0 | TS: 36971ns/samp, WASM: 6551ns/samp (5.64x speedup) | iters TS=8 WASM=8
+  ✓ PASS [boss-ge-7]: r=1.000000, maxDelta=3.145e-11 | TS: 54102ns/samp, WASM: 7659ns/samp (7.06x speedup) | iters TS=3 WASM=3
+  ✓ PASS [boss-hm-2]: r=1.000000, maxDelta=2.066e-7 | TS: 435592ns/samp, WASM: 25297ns/samp (17.22x speedup) | iters TS=37 WASM=37
+  ✓ PASS [boss-hr-2] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 7538ns/samp, WASM: 26ns/samp (289.27x speedup) | iters TS=0 WASM=0
+  ✓ PASS [boss-lm-2]: r=1.000000, maxDelta=1.550e-13 | TS: 62951ns/samp, WASM: 10390ns/samp (6.06x speedup) | iters TS=7 WASM=7
+  ✓ PASS [boss-md-2]: r=1.000000, maxDelta=2.569e-13 | TS: 66795ns/samp, WASM: 10890ns/samp (6.13x speedup) | iters TS=6 WASM=6
+  ✓ PASS [boss-mt-2]: r=1.000000, maxDelta=7.382e-12 | TS: 105256ns/samp, WASM: 15997ns/samp (6.58x speedup) | iters TS=12 WASM=12
+  ✓ PASS [boss-nf-1-noise-gate]: r=1.000000, maxDelta=1.343e-11 | TS: 74302ns/samp, WASM: 9922ns/samp (7.49x speedup) | iters TS=45 WASM=45
+  ✓ PASS [boss-oc-2]: r=1.000000, maxDelta=3.627e-11 | TS: 131381ns/samp, WASM: 14482ns/samp (9.07x speedup) | iters TS=15 WASM=15
+  ✓ PASS [boss-oc-3] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 67ns/samp, WASM: 25ns/samp (2.64x speedup) | iters TS=0 WASM=0
+  ✓ PASS [boss-od-1]: r=1.000000, maxDelta=4.446e-11 | TS: 53343ns/samp, WASM: 5275ns/samp (10.11x speedup) | iters TS=17 WASM=17
+  ✓ PASS [boss-od-3]: r=1.000000, maxDelta=3.099e-11 | TS: 49637ns/samp, WASM: 8341ns/samp (5.95x speedup) | iters TS=4 WASM=4
+  ✓ PASS [boss-os-2]: r=1.000000, maxDelta=3.830e-12 | TS: 58559ns/samp, WASM: 9916ns/samp (5.91x speedup) | iters TS=26 WASM=26
+  ✓ PASS [boss-ph-1r]: r=1.000000, maxDelta=1.523e-11 | TS: 55181ns/samp, WASM: 8962ns/samp (6.16x speedup) | iters TS=3 WASM=3
+  ✓ PASS [boss-ph-2] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 1360ns/samp, WASM: 224ns/samp (6.06x speedup) | iters TS=1 WASM=1
+  ✓ PASS [boss-ph-3]: r=1.000000, maxDelta=0.000e+0 | TS: 7050ns/samp, WASM: 1443ns/samp (4.88x speedup) | iters TS=2 WASM=2
+  ✓ PASS [boss-pq-4]: r=1.000000, maxDelta=2.714e-13 | TS: 85479ns/samp, WASM: 15422ns/samp (5.54x speedup) | iters TS=7 WASM=7
+  ✓ PASS [boss-ps-2] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 1329ns/samp, WASM: 79ns/samp (16.79x speedup) | iters TS=0 WASM=0
+  ✓ PASS [boss-rt-2] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 844ns/samp, WASM: 160ns/samp (5.27x speedup) | iters TS=1 WASM=1
+  ✓ PASS [boss-rv-3] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 1358ns/samp, WASM: 224ns/samp (6.07x speedup) | iters TS=1 WASM=1
+  ✓ PASS [boss-rv-5] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 1707ns/samp, WASM: 227ns/samp (7.54x speedup) | iters TS=1 WASM=1
+  ✓ PASS [boss-rv-6] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 1357ns/samp, WASM: 222ns/samp (6.12x speedup) | iters TS=1 WASM=1
+  ✓ PASS [boss-sd-1]: r=1.000000, maxDelta=1.190e-12 | TS: 44523ns/samp, WASM: 7467ns/samp (5.96x speedup) | iters TS=13 WASM=13
+  ✓ PASS [boss-sg-1-slow-gear]: r=1.000000, maxDelta=8.243e-14 | TS: 33245ns/samp, WASM: 6064ns/samp (5.48x speedup) | iters TS=15 WASM=15
+  ✓ PASS [boss-sp-1-spectrum]: r=1.000000, maxDelta=4.170e-12 | TS: 34645ns/samp, WASM: 6115ns/samp (5.67x speedup) | iters TS=6 WASM=6
+  ✓ PASS [boss-st-2] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 40ns/samp, WASM: 27ns/samp (1.49x speedup) | iters TS=0 WASM=0
+  ✓ PASS [boss-tr-2]: r=1.000000, maxDelta=3.668e-12 | TS: 42195ns/samp, WASM: 6567ns/samp (6.43x speedup) | iters TS=3 WASM=3
+  ✓ PASS [boss-tu-3]: r=1.000000, maxDelta=1.562e-12 | TS: 8585ns/samp, WASM: 1643ns/samp (5.23x speedup) | iters TS=3 WASM=3
+  ✓ PASS [boss-tw-1]: r=1.000000, maxDelta=2.315e-7 | TS: 340456ns/samp, WASM: 47310ns/samp (7.20x speedup) | iters TS=575 WASM=570 [ITERS-DIFFER]
+  ✓ PASS [boss-vb-2]: r=1.000000, maxDelta=0.000e+0 | TS: 5792ns/samp, WASM: 687ns/samp (8.44x speedup) | iters TS=1 WASM=1
+  ✓ PASS [dallas-arbiter-fuzz-face-ac128]: r=1.000000, maxDelta=2.539e-13 | TS: 11119ns/samp, WASM: 1289ns/samp (8.62x speedup) | iters TS=15 WASM=15
+  ✓ PASS [dallas-rangemaster-original-treble-booster]: r=1.000000, maxDelta=4.619e-12 | TS: 12253ns/samp, WASM: 1618ns/samp (7.57x speedup) | iters TS=15 WASM=15
+  ✓ PASS [dan-armstrong-green-ringer]: r=1.000000, maxDelta=1.392e-12 | TS: 14939ns/samp, WASM: 1749ns/samp (8.54x speedup) | iters TS=6 WASM=6
+  ✓ PASS [digitech-drop] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 1680ns/samp, WASM: 225ns/samp (7.48x speedup) | iters TS=1 WASM=1
+  ✓ PASS [dod-envelope-filter-440-vintage-green] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 14346ns/samp, WASM: 1936ns/samp (7.41x speedup) | iters TS=2 WASM=2
+  ✓ PASS [dod-fx59-thrashmaster]: r=1.000000, maxDelta=8.855e-13 | TS: 59168ns/samp, WASM: 9248ns/samp (6.40x speedup) | iters TS=3 WASM=3
+  ✓ PASS [dod-preamp-250]: r=1.000000, maxDelta=2.293e-13 | TS: 12382ns/samp, WASM: 2149ns/samp (5.76x speedup) | iters TS=3 WASM=3
+  ✓ PASS [earthquaker-devices-plumes]: r=1.000000, maxDelta=4.219e-14 | TS: 21346ns/samp, WASM: 3624ns/samp (5.89x speedup) | iters TS=13 WASM=13
+  ✓ PASS [electro-harmonix-bad-stone]: r=1.000000, maxDelta=3.361e-18 | TS: 307869ns/samp, WASM: 39826ns/samp (7.73x speedup) | iters TS=104 WASM=104
+  ✓ PASS [electro-harmonix-deluxe-memory-man-eh7550]: r=1.000000, maxDelta=2.009e-14 | TS: 25708ns/samp, WASM: 2013ns/samp (12.77x speedup) | iters TS=2 WASM=2
+  ✓ PASS [electro-harmonix-deluxe-memory-man]: r=1.000000, maxDelta=1.417e-13 | TS: 169407ns/samp, WASM: 10765ns/samp (15.74x speedup) | iters TS=7 WASM=7
+  ✓ PASS [electro-harmonix-electric-mistress]: r=1.000000, maxDelta=0.000e+0 | TS: 5579ns/samp, WASM: 678ns/samp (8.23x speedup) | iters TS=1 WASM=1
+  ✓ PASS [electro-harmonix-frequency-analyzer]: r=1.000000, maxDelta=9.090e-16 | TS: 44547ns/samp, WASM: 3749ns/samp (11.88x speedup) | iters TS=16 WASM=16
+  ✓ PASS [electro-harmonix-holy-grail]: r=1.000000, maxDelta=0.000e+0 | TS: 31558ns/samp, WASM: 7160ns/samp (4.41x speedup) | iters TS=3 WASM=3
+  ✓ PASS [electro-harmonix-lpb-1]: r=1.000000, maxDelta=1.488e-13 | TS: 13221ns/samp, WASM: 1288ns/samp (10.26x speedup) | iters TS=6 WASM=6
+  ✓ PASS [electro-harmonix-q-tron]: r=1.000000, maxDelta=5.229e-11 | TS: 96619ns/samp, WASM: 5914ns/samp (16.34x speedup) | iters TS=9 WASM=9
+  ✓ PASS [electro-harmonix-slapback-echo]: r=1.000000, maxDelta=4.619e-14 | TS: 94489ns/samp, WASM: 4290ns/samp (22.02x speedup) | iters TS=6 WASM=6
+  ✓ PASS [electro-harmonix-small-stone]: r=1.000000, maxDelta=4.891e-10 | TS: 144499ns/samp, WASM: 2951ns/samp (48.97x speedup) | iters TS=2 WASM=2
+  ✓ PASS [ernie-ball-vp-jr]: r=1.000000, maxDelta=0.000e+0 | TS: 2114ns/samp, WASM: 351ns/samp (6.03x speedup) | iters TS=1 WASM=1
+  ✓ PASS [foxx-tone-machine]: r=1.000000, maxDelta=2.396e-10 | TS: 28981ns/samp, WASM: 4746ns/samp (6.11x speedup) | iters TS=12 WASM=12
+  ✓ PASS [fulltone-ocd-v1.4]: r=1.000000, maxDelta=7.322e-13 | TS: 22111ns/samp, WASM: 3355ns/samp (6.59x speedup) | iters TS=15 WASM=15
+  ✓ PASS [ibanez-dl5]: r=1.000000, maxDelta=9.610e-12 | TS: 55409ns/samp, WASM: 6190ns/samp (8.95x speedup) | iters TS=3 WASM=3
+  ✓ PASS [ibanez-pql]: r=1.000000, maxDelta=0.000e+0 | TS: 24101ns/samp, WASM: 3236ns/samp (7.45x speedup) | iters TS=2 WASM=2
+  ✓ PASS [ibanez-ts808]: r=1.000000, maxDelta=4.679e-10 | TS: 40243ns/samp, WASM: 7206ns/samp (5.58x speedup) | iters TS=9 WASM=9
+  ✓ PASS [ibanez-ts9-reissue]: r=1.000000, maxDelta=6.865e-13 | TS: 41249ns/samp, WASM: 6985ns/samp (5.91x speedup) | iters TS=8 WASM=8
+  ✓ PASS [ibanez-ts9]: r=1.000000, maxDelta=6.083e-10 | TS: 40009ns/samp, WASM: 5217ns/samp (7.67x speedup) | iters TS=8 WASM=8
+  ✓ PASS [interfax-harmonic-percolator]: r=1.000000, maxDelta=4.823e-12 | TS: 10920ns/samp, WASM: 2091ns/samp (5.22x speedup) | iters TS=13 WASM=13
+  ✓ PASS [jhs-424-gain-stage]: r=1.000000, maxDelta=2.355e-9 | TS: 23866ns/samp, WASM: 3396ns/samp (7.03x speedup) | iters TS=5 WASM=5
+  ✓ PASS [jhs-clover] [silent]: r=1.000000, maxDelta=0.000e+0 | TS: 1330ns/samp, WASM: 230ns/samp (5.78x speedup) | iters TS=1 WASM=1
+  ✓ PASS [jhs-morning-glory]: r=1.000000, maxDelta=1.147e-10 | TS: 21024ns/samp, WASM: 3503ns/samp (6.00x speedup) | iters TS=6 WASM=6
+  ✓ PASS [jim-dunlop-cry-baby-gcb-95]: r=1.000000, maxDelta=2.220e-14 | TS: 11287ns/samp, WASM: 2424ns/samp (4.66x speedup) | iters TS=2 WASM=2
+  ✓ PASS [jim-dunlop-fuzz-face-jh2]: r=1.000000, maxDelta=1.234e-13 | TS: 10699ns/samp, WASM: 1699ns/samp (6.30x speedup) | iters TS=20 WASM=20
+  ✓ PASS [jim-dunlop-fuzz-face]: r=1.000000, maxDelta=1.234e-13 | TS: 11053ns/samp, WASM: 1345ns/samp (8.21x speedup) | iters TS=20 WASM=20
+  ✓ PASS [keeley-compressor-plus]: r=1.000000, maxDelta=1.015e-11 | TS: 182134ns/samp, WASM: 23093ns/samp (7.89x speedup) | iters TS=3 WASM=3
+  ✓ PASS [klon-centaur]: r=1.000000, maxDelta=1.859e-13 | TS: 93573ns/samp, WASM: 11664ns/samp (8.02x speedup) | iters TS=4 WASM=4
+  ✓ PASS [maestro-discoverer-delay]: r=1.000000, maxDelta=2.220e-15 | TS: 44702ns/samp, WASM: 4804ns/samp (9.31x speedup) | iters TS=8 WASM=8
+  ✓ PASS [maestro-fz-1a]: r=1.000000, maxDelta=6.706e-13 | TS: 11852ns/samp, WASM: 1712ns/samp (6.92x speedup) | iters TS=16 WASM=16
+  ✓ PASS [marshall-blues-breaker]: r=1.000000, maxDelta=1.713e-8 | TS: 19473ns/samp, WASM: 3749ns/samp (5.19x speedup) | iters TS=5 WASM=5
+  ✓ PASS [marshall-guvnor-drivemaster]: r=1.000000, maxDelta=6.743e-11 | TS: 37621ns/samp, WASM: 6491ns/samp (5.80x speedup) | iters TS=15 WASM=15
+  ✗ FAIL [moogerfooger-mf-102] [at-cap] [chaotic: TS self-diverges under 1e-12 poke; sample parity unadjudicable]: r=0.000000, maxDelta=3.711e+3 | TS: 64039754ns/samp, WASM: 16199ns/samp (3953.29x speedup) | iters TS=1024 WASM=35 [ITERS-DIFFER]
+  ✓ PASS [mxr-blue-box]: r=1.000000, maxDelta=1.453e-16 | TS: 67684ns/samp, WASM: 8912ns/samp (7.59x speedup) | iters TS=166 WASM=166
+  ✓ PASS [mxr-carbon-copy]: r=1.000000, maxDelta=5.114e-8 | TS: 1235618ns/samp, WASM: 20566ns/samp (60.08x speedup) | iters TS=5 WASM=5
+  ✓ PASS [mxr-distortion-plus]: r=1.000000, maxDelta=4.163e-17 | TS: 17673ns/samp, WASM: 2035ns/samp (8.68x speedup) | iters TS=9 WASM=9
+  ✓ PASS [mxr-dyna-comp]: r=1.000000, maxDelta=5.408e-14 | TS: 22371ns/samp, WASM: 3747ns/samp (5.97x speedup) | iters TS=291 WASM=291
+  ✓ PASS [mxr-m117r-flanger]: r=1.000000, maxDelta=0.000e+0 | TS: 221512ns/samp, WASM: 5070ns/samp (43.69x speedup) | iters TS=2 WASM=2
+  ✓ PASS [mxr-micro-amp]: r=1.000000, maxDelta=0.000e+0 | TS: 6699ns/samp, WASM: 1040ns/samp (6.44x speedup) | iters TS=2 WASM=2
+  ✓ PASS [mxr-micro-flanger]: r=1.000000, maxDelta=1.091e-24 | TS: 148418ns/samp, WASM: 5908ns/samp (25.12x speedup) | iters TS=5 WASM=5
+  ✓ PASS [mxr-noise-gate-line-driver]: r=1.000000, maxDelta=1.750e-11 | TS: 35160ns/samp, WASM: 5353ns/samp (6.57x speedup) | iters TS=11 WASM=11
+  ✓ PASS [mxr-phase-45]: r=1.000000, maxDelta=3.682e-9 | TS: 21940ns/samp, WASM: 3802ns/samp (5.77x speedup) | iters TS=3 WASM=3
+  ✓ PASS [mxr-phase-90-early-block]: r=1.000000, maxDelta=7.632e-12 | TS: 26024ns/samp, WASM: 4574ns/samp (5.69x speedup) | iters TS=3 WASM=3
+  ✓ PASS [mxr-phase-90-script]: r=1.000000, maxDelta=1.066e-11 | TS: 27096ns/samp, WASM: 8481ns/samp (3.19x speedup) | iters TS=3 WASM=3
+  ✓ PASS [mxr-phase-90]: r=1.000000, maxDelta=8.824e-12 | TS: 36834ns/samp, WASM: 4608ns/samp (7.99x speedup) | iters TS=3 WASM=3
+  ✓ PASS [nobels-odr-1]: r=1.000000, maxDelta=0.000e+0 | TS: 8280ns/samp, WASM: 1068ns/samp (7.75x speedup) | iters TS=4 WASM=4
+  ✓ PASS [pigtronix-philosophers-tone]: r=1.000000, maxDelta=1.003e-14 | TS: 35647ns/samp, WASM: 6560ns/samp (5.43x speedup) | iters TS=8 WASM=8
+  ✓ PASS [pro-co-rat-2-v4b-op07cp]: r=1.000000, maxDelta=9.429e-11 | TS: 20042ns/samp, WASM: 3869ns/samp (5.18x speedup) | iters TS=11 WASM=11
+  ✓ PASS [pro-co-rat]: r=1.000000, maxDelta=5.467e-13 | TS: 19395ns/samp, WASM: 3715ns/samp (5.22x speedup) | iters TS=13 WASM=13
+  ✓ PASS [pt2399-delay]: r=1.000000, maxDelta=0.000e+0 | TS: 34569ns/samp, WASM: 5269ns/samp (6.56x speedup) | iters TS=3 WASM=3
+  ✓ PASS [runoffgroove-tremulus-lune]: r=1.000000, maxDelta=6.017e-14 | TS: 22657ns/samp, WASM: 3610ns/samp (6.28x speedup) | iters TS=4 WASM=4
+  ✓ PASS [schaller-tremolo]: r=1.000000, maxDelta=1.588e-11 | TS: 13906ns/samp, WASM: 2372ns/samp (5.86x speedup) | iters TS=3 WASM=3
+  ✓ PASS [sola-sound-tone-bender-professional-mkii]: r=1.000000, maxDelta=6.634e-15 | TS: 17317ns/samp, WASM: 2002ns/samp (8.65x speedup) | iters TS=21 WASM=21
+  ✓ PASS [tape-echo]: r=1.000000, maxDelta=8.608e-11 | TS: 19676ns/samp, WASM: 2812ns/samp (7.00x speedup) | iters TS=2 WASM=2
+  ✓ PASS [tycobrahe-octavia]: r=1.000000, maxDelta=1.232e-12 | TS: 22741ns/samp, WASM: 5046ns/samp (4.51x speedup) | iters TS=16 WASM=16
+  ✓ PASS [univox-super-fuzz]: r=1.000000, maxDelta=2.802e-11 | TS: 43048ns/samp, WASM: 5083ns/samp (8.47x speedup) | iters TS=22 WASM=22
+  ✓ PASS [vemuram-jan-ray]: r=1.000000, maxDelta=3.038e-13 | TS: 21318ns/samp, WASM: 4261ns/samp (5.00x speedup) | iters TS=7 WASM=7
+  ✓ PASS [zvex-fuzz-factory]: r=1.000000, maxDelta=1.568e-14 | TS: 15746ns/samp, WASM: 2663ns/samp (5.91x speedup) | iters TS=8 WASM=8
+  ✗ FAIL [dumble-overdrive-special]: r=1.000000, maxDelta=7.914e-3 | TS: 223006ns/samp, WASM: 17885ns/samp (12.47x speedup) | iters TS=49 WASM=49
+  ✓ PASS [fender-5e3-deluxe-tweed]: r=1.000000, maxDelta=1.304e-11 | TS: 91260ns/samp, WASM: 6714ns/samp (13.59x speedup) | iters TS=4 WASM=4
+  ✓ PASS [fender-5f1-champ]: r=1.000000, maxDelta=2.189e-12 | TS: 50019ns/samp, WASM: 4000ns/samp (12.50x speedup) | iters TS=3 WASM=3
+  ✓ PASS [fender-bassman]: r=1.000000, maxDelta=7.416e-12 | TS: 127292ns/samp, WASM: 9475ns/samp (13.43x speedup) | iters TS=5 WASM=5
+  ✓ PASS [fender-super-reverb-aa1069]: r=1.000000, maxDelta=7.536e-8 | TS: 139546ns/samp, WASM: 10257ns/samp (13.61x speedup) | iters TS=6 WASM=6
+  ✓ PASS [fender-super-reverb]: r=1.000000, maxDelta=1.466e-7 | TS: 151066ns/samp, WASM: 8125ns/samp (18.59x speedup) | iters TS=7 WASM=7
+  ✗ FAIL [fender-twin-reverb] [chaotic: TS self-diverges under 1e-12 poke; sample parity unadjudicable]: r=1.000000, maxDelta=5.905e-4 | TS: 323308ns/samp, WASM: 23878ns/samp (13.54x speedup) | iters TS=30 WASM=42 [ITERS-DIFFER]
+  ✓ PASS [hiwatt-dr103]: r=1.000000, maxDelta=2.988e-8 | TS: 194624ns/samp, WASM: 12720ns/samp (15.30x speedup) | iters TS=52 WASM=32 [ITERS-DIFFER]
+  ✗ FAIL [marshall-1959-super-lead-plexi] [at-cap]: r=-0.048996, maxDelta=3.826e+1 | TS: 635512ns/samp, WASM: 13881ns/samp (45.78x speedup) | iters TS=1024 WASM=26 [ITERS-DIFFER]
+  ✗ FAIL [marshall-jcm800]: r=0.988765, maxDelta=2.186e-2 | TS: 82594ns/samp, WASM: 10907ns/samp (7.57x speedup) | iters TS=22 WASM=27 [ITERS-DIFFER]
+  ✗ FAIL [marshall-jtm45] [at-cap]: r=0.990509, maxDelta=2.699e-1 | TS: 47068ns/samp, WASM: 10039ns/samp (4.69x speedup) | iters TS=11 WASM=1024 [ITERS-DIFFER]
+  ✓ PASS [mesa-boogie-dual-rectifier]: r=1.000000, maxDelta=3.644e-13 | TS: 133484ns/samp, WASM: 20006ns/samp (6.67x speedup) | iters TS=26 WASM=26
+  ✓ PASS [mesa-boogie-mark-v]: r=1.000000, maxDelta=2.175e-7 | TS: 50507ns/samp, WASM: 11225ns/samp (4.50x speedup) | iters TS=8 WASM=8
+  ✓ PASS [orange-gro100]: r=1.000000, maxDelta=3.814e-11 | TS: 221079ns/samp, WASM: 57606ns/samp (3.84x speedup) | iters TS=33 WASM=33
+  ✗ FAIL [orange-rockerverb]: r=0.900038, maxDelta=3.355e+1 | TS: 104166ns/samp, WASM: 18826ns/samp (5.53x speedup) | iters TS=8 WASM=8
+  ✓ PASS [peavey-5150]: r=1.000000, maxDelta=3.499e-7 | TS: 88650ns/samp, WASM: 16322ns/samp (5.43x speedup) | iters TS=27 WASM=27
+  ✓ PASS [roland-jc-120-jazz-chorus]: r=1.000000, maxDelta=3.816e-16 | TS: 23556ns/samp, WASM: 3088ns/samp (7.63x speedup) | iters TS=2 WASM=2
+  ✓ PASS [soldano-slo-100]: r=1.000000, maxDelta=1.292e-11 | TS: 46296ns/samp, WASM: 10000ns/samp (4.63x speedup) | iters TS=11 WASM=11
+  ✓ PASS [sunn-beta-lead]: r=1.000000, maxDelta=2.017e-13 | TS: 1173103ns/samp, WASM: 18658ns/samp (62.87x speedup) | iters TS=7 WASM=7
+  ✓ PASS [trainwreck-express]: r=1.000000, maxDelta=1.367e-12 | TS: 53967ns/samp, WASM: 8561ns/samp (6.30x speedup) | iters TS=8 WASM=8
+  ✓ PASS [vox-ac15-ef86-channel]: r=1.000000, maxDelta=1.044e-11 | TS: 7701ns/samp, WASM: 1146ns/samp (6.72x speedup) | iters TS=3 WASM=3
+  ✓ PASS [vox-ac15-top-boost]: r=1.000000, maxDelta=1.511e-10 | TS: 89375ns/samp, WASM: 14424ns/samp (6.20x speedup) | iters TS=8 WASM=8
+  ✗ FAIL [vox-ac30-top-boost]: r=0.998547, maxDelta=8.628e-2 | TS: 50536ns/samp, WASM: 9234ns/samp (5.47x speedup) | iters TS=7 WASM=7
+=================================================
+Summary: 137 passed, 8 failed, 2 skipped (out of 147 tested).
+  Weak passes: 16 both-silent (two silences agreeing), 0 at the iteration cap (agreement about an unconverged solve), 3 with differing TS/WASM peak iteration counts, 0 with diverging startup (steady state agrees).
+
+NEW PARITY FAILURES (8) -- not in the recorded baseline:
+  moogerfooger-mf-102: r=0.000000, maxDelta=3.711e+3, iters TS=1024 WASM=35
+  dumble-overdrive-special: r=1.000000, maxDelta=7.914e-3, iters TS=49 WASM=49
+  fender-twin-reverb: r=1.000000, maxDelta=5.905e-4, iters TS=30 WASM=42
+  marshall-1959-super-lead-plexi: r=-0.048996, maxDelta=3.826e+1, iters TS=1024 WASM=26
+  marshall-jcm800: r=0.988765, maxDelta=2.186e-2, iters TS=22 WASM=27
+  marshall-jtm45: r=0.990509, maxDelta=2.699e-1, iters TS=11 WASM=1024
+  orange-rockerverb: r=0.900038, maxDelta=3.355e+1, iters TS=8 WASM=8
+  vox-ac30-top-boost: r=0.998547, maxDelta=8.628e-2, iters TS=7 WASM=7
+Internal error: directory mismatch for directory "/tmp/claude-1000/-home-joseph-projects-VesselDSP-workbench/ac41494b-f443-4fd5-baf4-27c9002df7fe/scratchpad/opamp-bias/tsconfig.mine.json", fd 4. You don't need to do anything, but this indicates a bug.

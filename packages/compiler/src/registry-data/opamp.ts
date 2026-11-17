@@ -19,6 +19,24 @@
 //   The judgment call -- how the pair is carried to a pedal on another supply -- stays
 //   exactly where it was, in `outputSwingPrinted.translation`, untouched by this move.
 // 
+// - `inputBiasCurrentTypAmps` / `inputBiasCurrentMaxAmps` / `inputOffsetVoltageMaxVolts` /
+//   `inputOffsetCurrentMaxAmps`: the printed TYP or MAX cell of the input-bias-current,
+//   input-offset-voltage and input-offset-current rows at Ta = 25 C, **as a magnitude as
+//   printed** (never MIN, never a full-temperature-range row, never a graph). Basis
+//   `datasheet`; `source` quotes the printed row and the column it was read from. The TYP
+//   bias current is the only one of the four that reaches a stamp, signed by the cited
+//   direction below; the three MAX figures are the datasheet's tolerance ranges and feed the
+//   tolerance read, not the nominal render. No record states a nominal offset voltage: its sign
+//   is random from unit to unit, so a MAX magnitude cannot be a nominal value.
+// - `inputBiasDirection`: which way the bias current flows at the pins, cited from the
+//   datasheet's own equivalent schematic or text. `into-pin` (an NPN/NMOS-style input: current
+//   from the external circuit into the pin, the stamp's positive sign), `out-of-pin` (a PNP
+//   input: current into the circuit, negative), or `unsigned` (the datasheet prints a +-
+//   figure or the stage cancels its own bias current, so no direction is a fact and the nominal
+//   stamp carries none). Required beside every bias-current figure, TYP or MAX. A sheet that prints a
+//   MAX bias current and no TYP (the Mitsubishi M5218's IIB row) states the MAX and the direction and
+//   stamps no nominal current: the nominal is the printed TYP or nothing, never a fraction of the MAX.
+//
 // A part whose datasheet prints no TYP figure is not in `opampRegistryRecords`; it is
 // listed in the matching `...Absent` list with the reason, and stays `null` at the stamp.
 // Both lists live here (they are data: id lists with reasons, validated non-empty), and
@@ -39,9 +57,23 @@ export type OpampSwingPrinted = {
 };
 
 /**
+ * Which way a part's input bias current flows at the pins, with the datasheet evidence for it.
+ * `unsigned` is an explicit statement that no direction is a fact for this part (a +- printed
+ * figure, or an input stage that cancels its own bias current); it stamps no nominal current.
+ */
+export type OpampInputBiasDirection = {
+	readonly direction: "into-pin" | "out-of-pin" | "unsigned";
+	readonly basis: "datasheet";
+	/** The page and what it shows (the input devices' symbols, or a printed sign/note quoted whole). */
+	readonly source: string;
+};
+
+/**
  * Every datasheet-stated parameter for one row of part ids. A record states a
- * gain-bandwidth product, a swing pair, or both; a record with neither is a table error.
- * Drops are both or neither, with the printed condition exactly when the pair is.
+ * gain-bandwidth product, a swing pair, input-imperfection figures, or any of them; a record
+ * with none is a table error. Drops are both or neither, with the printed condition exactly
+ * when the pair is. A bias current, TYP or MAX, is stated with its direction, always; only a printed
+ * TYP gives a nominal stamp.
  */
 export type OpampRegistryRecord = {
 	readonly partIds: readonly string[];
@@ -49,7 +81,40 @@ export type OpampRegistryRecord = {
 	readonly outputSwingDropHighVolts?: CitedParam;
 	readonly outputSwingDropLowVolts?: CitedParam;
 	readonly outputSwingPrinted?: OpampSwingPrinted;
+	/** Printed TYP input bias current at 25 C, a magnitude in amperes. */
+	readonly inputBiasCurrentTypAmps?: CitedParam;
+	/** Printed MAX input bias current at 25 C, a magnitude in amperes. */
+	readonly inputBiasCurrentMaxAmps?: CitedParam;
+	/** Printed MAX input offset voltage at 25 C, a magnitude in volts. */
+	readonly inputOffsetVoltageMaxVolts?: CitedParam;
+	/** Printed MAX input offset current at 25 C, a magnitude in amperes. */
+	readonly inputOffsetCurrentMaxAmps?: CitedParam;
+	readonly inputBiasDirection?: OpampInputBiasDirection;
 };
+
+/** The registry names of the four printed input-imperfection magnitudes, in record order. */
+export const OPAMP_INPUT_FIGURE_NAMES = [
+	"inputBiasCurrentTypAmps",
+	"inputBiasCurrentMaxAmps",
+	"inputOffsetVoltageMaxVolts",
+	"inputOffsetCurrentMaxAmps",
+] as const;
+
+/** The printed column each input-imperfection figure must quote in its `source`. */
+const OPAMP_INPUT_FIGURE_COLUMN: Readonly<Record<(typeof OPAMP_INPUT_FIGURE_NAMES)[number], "TYP" | "MAX">> = {
+	inputBiasCurrentTypAmps: "TYP",
+	inputBiasCurrentMaxAmps: "MAX",
+	inputOffsetVoltageMaxVolts: "MAX",
+	inputOffsetCurrentMaxAmps: "MAX",
+};
+
+/** True when the record states any input-imperfection figure or direction. */
+export function opampRecordStatesInputFigures(record: OpampRegistryRecord): boolean {
+	return (
+		OPAMP_INPUT_FIGURE_NAMES.some((name) => record[name] !== undefined) ||
+		record.inputBiasDirection !== undefined
+	);
+}
 
 /** Validate op-amp records and freeze them. Throws at module load on any violation. */
 export function defineOpampRecords(
@@ -106,9 +171,68 @@ export function defineOpampRecords(
 				throw new Error(`${label}: an op-amp output swing states no printed column`);
 			}
 		}
+		// The printed input-imperfection figures: TYP/MAX magnitudes at 25 C, datasheet basis only,
+		// each quoting the column it was read from, and a TYP bias current always with its direction.
+		for (const name of OPAMP_INPUT_FIGURE_NAMES) {
+			const figure = record[name];
+			if (figure === undefined) continue;
+			validateCitedParam(label, name, figure);
+			if (figure.basis !== "datasheet") {
+				throw new Error(
+					`${label}: ${name} must be a printed datasheet cell (basis "datasheet"), not "${figure.basis}"`,
+				);
+			}
+			if (!(figure.value > 0)) {
+				throw new Error(
+					`${label}: ${name} is a printed magnitude and must be positive, not ${String(figure.value)} ` +
+						"(the sign of a bias current is the cited inputBiasDirection, never the value)",
+				);
+			}
+			const column = OPAMP_INPUT_FIGURE_COLUMN[name];
+			if (!figure.source.includes(column)) {
+				throw new Error(
+					`${label}: ${name}'s source must quote the printed row with its ${column} column`,
+				);
+			}
+		}
+		const biasTyp = record.inputBiasCurrentTypAmps;
+		const biasMax = record.inputBiasCurrentMaxAmps;
+		if (biasTyp !== undefined && biasMax !== undefined && biasTyp.value > biasMax.value) {
+			throw new Error(
+				`${label}: the printed TYP input bias current ${biasTyp.value} A exceeds the printed MAX ${biasMax.value} A`,
+			);
+		}
+		const direction = record.inputBiasDirection;
+		if (direction !== undefined) {
+			if (
+				direction.direction !== "into-pin" &&
+				direction.direction !== "out-of-pin" &&
+				direction.direction !== "unsigned"
+			) {
+				throw new Error(
+					`${label}: inputBiasDirection must be "into-pin", "out-of-pin" or "unsigned", not ${String(direction.direction)}`,
+				);
+			}
+			if (direction.basis !== "datasheet") {
+				throw new Error(`${label}: inputBiasDirection must cite the datasheet (basis "datasheet")`);
+			}
+			if (typeof direction.source !== "string" || direction.source.length === 0) {
+				throw new Error(`${label}: inputBiasDirection is missing its source citation`);
+			}
+		}
+		if ((biasTyp !== undefined || biasMax !== undefined) && direction === undefined) {
+			throw new Error(
+				`${label}: an input bias current is stated without its direction (cite "into-pin", ` +
+					'"out-of-pin" or "unsigned" from the datasheet)',
+			);
+		}
+		if (direction !== undefined && biasTyp === undefined && biasMax === undefined) {
+			throw new Error(`${label}: an input-bias direction is stated with no input bias current to sign`);
+		}
 		if (
 			record.gainBandwidthHz === undefined &&
-			high === undefined
+			high === undefined &&
+			!opampRecordStatesInputFigures(record)
 		) {
 			throw new Error(`${label}: an op-amp record states no parameter`);
 		}
@@ -129,9 +253,92 @@ export function defineOpampRecords(
 	return Object.freeze(records.map((record) => Object.freeze(record)));
 }
 
+/** One printed cell pair (or either one) of a bias-current row, a magnitude in amperes. */
+type PrintedBias = {
+	readonly typAmps?: number;
+	readonly maxAmps: number;
+	/** The printed row, quoted whole with its TYP and MAX cells (a blank cell is quoted as blank). */
+	readonly row: string;
+};
+
+/** The printed rows of one datasheet column, quoted once and turned into the record's cited fields. */
+type PrintedInputRows = {
+	/** The vendored or fetched document the rows were read from, with its identifying edition. */
+	readonly document: string;
+	/** The page, table and conditions every row below was read under (Ta = 25 C). */
+	readonly conditions: string;
+	readonly bias: PrintedBias;
+	readonly offsetVoltage: { readonly maxVolts: number; readonly row: string };
+	readonly offsetCurrent: { readonly maxAmps: number; readonly row: string };
+	readonly direction: OpampInputBiasDirection["direction"];
+	/** What the sheet shows that fixes the direction (or why it cannot), quoted. */
+	readonly directionSource: string;
+};
+
+/**
+ * The cited input-imperfection fields of one record, built from the printed rows. Every field is a
+ * `datasheet`-basis cell whose `source` is the sheet's own conditions plus the row quoted whole, the
+ * convention the gain-bandwidth rows use; the loader's validation then checks each source names the
+ * column it was read from.
+ */
+function printedInputRows(
+	rows: PrintedInputRows,
+): Pick<
+	OpampRegistryRecord,
+	| "inputBiasCurrentTypAmps"
+	| "inputBiasCurrentMaxAmps"
+	| "inputOffsetVoltageMaxVolts"
+	| "inputOffsetCurrentMaxAmps"
+	| "inputBiasDirection"
+> {
+	const cell = (value: number, row: string): CitedParam => ({
+		value,
+		basis: "datasheet",
+		source: `${rows.document} ${rows.conditions}: ${row}`,
+	});
+	return {
+		...(rows.bias.typAmps === undefined
+			? {}
+			: { inputBiasCurrentTypAmps: cell(rows.bias.typAmps, rows.bias.row) }),
+		inputBiasCurrentMaxAmps: cell(rows.bias.maxAmps, rows.bias.row),
+		inputOffsetVoltageMaxVolts: cell(rows.offsetVoltage.maxVolts, rows.offsetVoltage.row),
+		inputOffsetCurrentMaxAmps: cell(rows.offsetCurrent.maxAmps, rows.offsetCurrent.row),
+		inputBiasDirection: {
+			direction: rows.direction,
+			basis: "datasheet",
+			source: `${rows.document}: ${rows.directionSource}`,
+		},
+	};
+}
+
 export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampRecords([
 	{
 		partIds: ["NJM4558DD", "NJM4558D", "JRC4558D", "JRC4558", "JRC4558DD", "NJM4558M", "NJM4558E", "NJM4558V", "NJM4558L", "NJM4558"],
+		...printedInputRows({
+			document: "NJM4558/datasheets/nisshinbo-njm4558.pdf (Nisshinbo NJM4558, date code 20250303)",
+			conditions:
+				"p2, ELECTRICAL CHARACTERISTICS (V+/V-=+-15V, Ta=25C), one column for every suffix (the D rank changes " +
+				"the noise row only)",
+			bias: {
+				typAmps: 25e-9,
+				maxAmps: 500e-9,
+				row: "'Input Bias Current | IB | MIN - | TYP 25 | MAX 500 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 6e-3,
+				row: "'Input Offset Voltage | VIO | RS<=10kOhm | MIN - | TYP 0.5 | MAX 6 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 200e-9,
+				row: "'Input Offset Current | IIO | MIN - | TYP 5 | MAX 200 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p1 EQUIVALENT CIRCUIT (1/2 Shown), read at 800 dpi: the input pair's emitter arrowheads point into the " +
+				"base bars (PNP) and the emitters tie to a node fed from V+ through a PNP source, the -INPUT and +INPUT " +
+				"pins on the bases, the collectors to an NPN mirror to V-. The table prints no sign and the sheet draws no " +
+				"bias cancellation. The ids are the gain-bandwidth row's, including its JRC4558D ruling.",
+		}),
 		gainBandwidthHz: {
 			value: 3e6,
 			basis: "datasheet",
@@ -149,6 +356,34 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["RC4558", "RC4558P", "RC4558D"],
+		...printedInputRows({
+			document:
+				"RC4558/datasheets/rc4558-ti.pdf and RC4558P/datasheets/rc4558p-ti.pdf (TI SLOS073H, rev Oct 2024; identical " +
+				"through p35)",
+			conditions:
+				"5.5 p6, VCC+-=+-15V, TA=25C, RL=2k, VO=0 (the 25C rows leave the TA cell blank; footnote 2 gives the full " +
+				"range, 0 to 70C for RC4558 and -40 to 85C for RC4558I, so one table serves both grades)",
+			bias: {
+				typAmps: 80e-9,
+				maxAmps: 500e-9,
+				row: "'IIB | Input bias current | VO = 0V | MIN - | TYP 80 | MAX 500 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 6e-3,
+				row: "'VOS | Input offset voltage | VO = 0V | MIN - | TYP 0.3 | MAX 6 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 200e-9,
+				row: "'IIO | Input offset current | VO = 0V | MIN - | TYP 5 | MAX 200 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p12 6.2 Functional Block Diagram: the pair's tied leads sit on a node fed from VCC+ through a source " +
+				"transistor and a resistor, the collectors go to a mirror with resistors to VCC-, and the pins are on the " +
+				"bases. A pair whose tied leads hang from VCC+ is PNP. The arrowheads are small filled triangles of one " +
+				"shape that cannot be told apart at 1200 dpi, so PNP is read from this connectivity (the same drawing as " +
+				"the legible NJM4558 and NE5532 ones), not from an arrow. The table prints no sign.",
+		}),
 		gainBandwidthHz: {
 			value: 4e6,
 			basis: "datasheet",
@@ -160,6 +395,34 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["TL061", "TL061CP", "TL061CN", "TL062", "TL062C", "TL062CP", "TL062CN"],
+		...printedInputRows({
+			document: "TL062/datasheets/tl062.pdf (TI SLOS078N, rev Aug 2023)",
+			conditions:
+				"Table 6.7 p8, VCC+-=+-15V, RL = 10k, TA = 25C, the TL061C/TL062C/TL064C column (the C-suffixed ids are that " +
+				"column; the bare TL061 and TL062 name no grade and take it too, the widest MAX: the AC, BC, I and M " +
+				"columns print tighter MAX figures, and TYP is the same in every grade). The 25C IIO and IIB rows are in " +
+				"pA, the full-range rows in nA and are not taken",
+			bias: {
+				typAmps: 30e-12,
+				maxAmps: 400e-12,
+				row: "'IIB | Input bias current | VO = 0, TA = 25C | TL061C, TL062C, TL064C MIN - TYP 30 MAX 400 | pA'",
+			},
+			offsetVoltage: {
+				maxVolts: 15e-3,
+				row:
+					"'VIO | Input offset voltage | VO = 0, RS = 50 Ohm, TA = 25C | TL061C, TL062C, TL064C MIN - TYP 3 MAX 15 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 200e-12,
+				row: "'IIO | Input offset current | VO = 0, TA = 25C | TL061C, TL062C, TL064C MIN - TYP 5 MAX 200 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"p15 8.2 Functional Block Diagram draws the input pair with MOSFET-style symbols whose arrows disagree with " +
+				"the wiring, so no channel polarity is decidable from it; the tables' note says only 'Input bias currents of " +
+				"an FET-input operational amplifier are normal junction reverse currents, which are temperature " +
+				"sensitive' and no row prints a sign. No direction is a fact in this sheet.",
+		}),
 		gainBandwidthHz: {
 			value: 1e6,
 			basis: "datasheet",
@@ -200,6 +463,33 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["TL071CP", "TL072CP", "TL082CP"],
+		...printedInputRows({
+			document:
+				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025); " +
+				"TL082CP: TL082/datasheets/tl082.pdf (TI SLOS081O, rev Sep 2025), 5.8 p14, the same numbers",
+			conditions:
+				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
+				"VO = 0 V, the legacy-die table (the TL07xH table prints +- on the same rows and is a different id): a -CP " +
+				"part is the C grade",
+			bias: {
+				typAmps: 65e-12,
+				maxAmps: 200e-12,
+				row: "'IB | Input bias current | TL07xC, TL07xAC, TL07xBC, TL07xI TYP 65 MAX 200 | pA'",
+			},
+			offsetVoltage: {
+				maxVolts: 10e-3,
+				row: "'VOS | Input offset voltage | RS = 50 Ohm | TL07xC TYP 3 MAX 10 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 100e-12,
+				row: "'IOS | Input offset current | TL07xC TYP 5 MAX 100 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"p29 7.2 Functional Block Diagram (TL082: p24) draws the input pair with MOSFET-style symbols whose arrows " +
+				"disagree with the wiring, so no channel polarity is decidable; the legacy-die table prints no sign and no " +
+				"note or prose states a bias direction.",
+		}),
 		gainBandwidthHz: {
 			value: 5.25e6,
 			basis: "datasheet",
@@ -214,6 +504,31 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["NE5532", "NE5532P", "NE5532D"],
+		...printedInputRows({
+			document: "NE5532/datasheets/ne5532.pdf (TI SLOS075K, rev Dec 2025)",
+			conditions:
+				"5.5 p4, VCC+-=+-15V, TA=25C, one set of DC rows for NE5532, NE5532A, SA5532 and SA5532A (no per-grade DC " +
+				"column; the 5.6 grade columns carry slew rate and noise only)",
+			bias: {
+				typAmps: 200e-9,
+				maxAmps: 800e-9,
+				row: "'IIB | Input bias current | TA = 25C | TYP 200 | MAX 800 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 4e-3,
+				row: "'VIO | Input offset voltage | VO = 0, TA = 25C | TYP 0.5 | MAX 4 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 150e-9,
+				row: "'IIO | Input offset current | TA = 25C | TYP 10 | MAX 150 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p6 6.2 Functional Block Diagram, read at 600 dpi: the input pair's tied leads carry arrowheads pointing into " +
+				"the base bars (PNP), fed from a current source down from VCC+, the collectors to an NPN mirror with " +
+				"resistors to VCC-, IN- and IN+ on the bases. The table prints no sign and the sheet draws no bias " +
+				"cancellation (the prose mentions input-protection diodes, none drawn).",
+		}),
 		gainBandwidthHz: {
 			value: 12e6,
 			basis: "datasheet",
@@ -225,6 +540,32 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["LM358", "LM358N", "LM358P"],
+		...printedInputRows({
+			document: "LM358/datasheets/lm358-ti.pdf (TI SLOS068AB, rev Oct 2024)",
+			conditions:
+				"5.7 p10 (LM358, LM358A), VS = 5V, TA = 25C, VO = 1.4V, the LM358 column (the LM358A column prints IB TYP -15 " +
+				"MAX -100 nA and is a different id; the B/BA table 5.5 p6 is a different part). The IB rows print a minus " +
+				"sign, which is dropped here into the cited direction and not kept in the magnitude",
+			bias: {
+				typAmps: 20e-9,
+				maxAmps: 250e-9,
+				row: "'IB | Input bias current | VO = 1.4 V | LM358 TYP -20 MAX -250 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 7e-3,
+				row: "'VOS | Input offset voltage | VS = 5 V to 30 V, VCM = 0 V, VO = 1.4 V | LM358 TYP 3 MAX 7 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 50e-9,
+				row: "'IOS | Input offset current | VO = 1.4 V | LM358 TYP 2 MAX 50 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"the IB rows print a minus sign (LM358 TYP -20, MAX -250 nA) and the signed axes of Figures 5-7 and 5-9 (p16) " +
+				"tick -5 to -15 nA and -6 to -12 nA, against unsigned IOS rows: the sheet's own convention marks a current " +
+				"flowing out of the pin as negative. The only schematic (p25 7.2, titled for the B/BA parts) draws PNP input " +
+				"transistors with the pins on their bases, which agrees; no cancellation is drawn.",
+		}),
 		gainBandwidthHz: {
 			value: 0.7e6,
 			basis: "datasheet",
@@ -236,6 +577,33 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["M5218AL", "M5218AP", "M5218AFP"],
+		...printedInputRows({
+			document:
+				"5218/datasheets/mitsubishi-m5218.pdf (Mitsubishi M5218AL/P/FP, image scan at 300 ppi; the mitsubishi-m5218p-retroamplis.pdf " +
+				"copy's table is identical)",
+			conditions: "p2 (folio 2-468), ELECTRICAL CHARACTERISTICS (Ta=25C, Vcc=+-15V), Limits Min. | Typ. | Max.",
+			bias: {
+				maxAmps: 500e-9,
+				row:
+					"'Input bias current | IIB | MIN blank | TYP blank | MAX 500 | nA' (the TYP cell is empty on the page image " +
+					"and the OCR layer shows only 500, under Max.: no TYP is printed, so this record stamps no nominal current)",
+			},
+			offsetVoltage: {
+				maxVolts: 6e-3,
+				row: "'Input offset voltage | VIO | Rs<=10kOhm | MIN blank | TYP 0.5 | MAX 6.0 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 200e-9,
+				row: "'Input offset current | IIO | MIN blank | TYP 5 | MAX 200 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p1 (folio 2-467) BLOCK DIAGRAM, channel-1 input stage zoomed 5x (channel 2 mirrors it): pin 2 (-) to the base " +
+				"of Q1 and pin 3 (+) to the base of Q2, their emitters joined at a node fed by the collector of Q5, a PNP " +
+				"whose emitter goes through R1 to +Vcc, the collectors to the Q3/Q4 mirror to -Vcc. In the 300 ppi pixel dump " +
+				"the Q2 emitter arrowhead widens into the base bar (PNP) and the NPN Q4 in the same dump points away from its " +
+				"base, the control in the other direction. The sheet prints no sign.",
+		}),
 		gainBandwidthHz: {
 			value: 7e6,
 			basis: "datasheet",
@@ -247,6 +615,31 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["TL022", "TL022C", "TL022CP", "TL022CD", "TL022CN"],
+		...printedInputRows({
+			document: "TL022/datasheets/ti-tl022.pdf (TI SLOS076, Sep 1973, rev Sep 1990)",
+			conditions:
+				"p3, electrical characteristics at VCC+-=+-15V, TA = 25C, the TL022C column (the TL022M column prints IIB TYP " +
+				"50 MAX 100, IIO TYP 5 MAX 40 and is a different id; the bare TL022 names no grade and takes the C column, " +
+				"as the gain-bandwidth row does)",
+			bias: {
+				typAmps: 100e-9,
+				maxAmps: 250e-9,
+				row: "'IIB | Input bias current | VO = 0 | 25C | TL022C MIN - TYP 100 MAX 250 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 5e-3,
+				row: "'VIO | Input offset voltage | VO = 0, RS = 50 Ohm | 25C | TL022C MIN - TYP 1 MAX 5 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 80e-9,
+				row: "'IIO | Input offset current | VO = 0 | 25C | TL022C MIN - TYP 15 MAX 80 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p2 schematic, read at 700 and 1800 dpi: the IN- and IN+ input transistors each have an emitter arrow pointing " +
+				"toward the base (PNP), the emitters at the top and the collectors running down into an NPN mirror. The " +
+				"table prints no sign.",
+		}),
 		gainBandwidthHz: {
 			value: 0.5e6,
 			basis: "datasheet",
@@ -334,6 +727,34 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["NE5534", "NJM5534", "NJM5534D", "NJM5534M", "JRC5534"],
+		...printedInputRows({
+			document: "NJM5534D/datasheets/NE5534_TI.pdf (TI SLOS070D, rev Nov 2014)",
+			conditions:
+				"7.5 p5, VCC+-=+-15V, TA=25C, one column for NE5534, NE5534A, SA5534 and SA5534A. The NJM5534 ids ride this " +
+				"row: the New Japan Radio scan njrc-njm5534d-page-2.png (folio 4-236, 1-bit 108 ppi) reads the same three " +
+				"rows at its legible digits (VIO 0.5/4 mV, IIO 20/300 nA, IB 500/1500 nA) but several digits are degraded, " +
+				"so only the TI sheet is quoted",
+			bias: {
+				typAmps: 500e-9,
+				maxAmps: 1500e-9,
+				row: "'IIB | Input bias current | VO = 0 | TA = 25C | MIN - TYP 500 MAX 1500 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 4e-3,
+				row: "'VIO | Input offset voltage | VO = 0, RS = 50 Ohm | TA = 25C | MIN - TYP 0.5 MAX 4 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 300e-9,
+				row: "'IIO | Input offset current | VO = 0 | TA = 25C | MIN - TYP 20 MAX 300 | nA'",
+			},
+			direction: "into-pin",
+			directionSource:
+				"p9 8.2 Functional Block Diagram, read at 500 dpi: the input pair are NPN transistors, emitter arrows " +
+				"pointing away from the bases and the emitters tied at the bottom, the collectors through 12 kOhm to VCC+, " +
+				"IN- and IN+ on the bases with a back-to-back pair of diode-connected transistors between them. The table " +
+				"prints no sign. The NJM5534 scan's arrowheads are illegible (1-2 pixel runs), so its NPN pair is read from " +
+				"connectivity alone and agrees.",
+		}),
 		gainBandwidthHz: {
 			value: 10e6,
 			basis: "datasheet",
@@ -353,6 +774,28 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// same AV 110 dB TYP) but carries its own GBW row below: the LM833-N sheet prints
 		// GBW TYP 15 MHz, not this row's 16, so the gain-bandwidth pass splits the entry.
 		partIds: ["LM833"],
+		...printedInputRows({
+			document: "LM833/datasheets/lm833-ti.pdf (TI SLOS481B, rev Oct 2014)",
+			conditions: "7.5 p5, Electrical Characteristics, VCC- = -15V, VCC+ = 15V, TA = 25C",
+			bias: {
+				typAmps: 300e-9,
+				maxAmps: 750e-9,
+				row: "'IIB | Input bias current | VO = 0, VCM = 0 | TA = 25C | MIN - TYP 300 MAX 750 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 2e-3,
+				row: "'VIO | Input offset voltage | VO = 0, RS = 10 Ohm, VCM = 0 | TA = 25C | MIN - TYP 0.15 MAX 2 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 150e-9,
+				row: "'IIO | Input offset current | VO = 0, VCM = 0 | TA = 25C | MIN - TYP 25 MAX 150 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p13 8.2 Functional Block Diagram: the IN- and IN+ pins go to the bases of the input pair, each emitter arrow " +
+				"points toward its base (PNP), and the emitters tie to a PNP current source from VCC. The table prints no sign " +
+				"and no polarity note.",
+		}),
 		gainBandwidthHz: {
 			value: 16e6,
 			basis: "datasheet",
@@ -413,6 +856,31 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// the PDIP-N (TL074CN) and SOIC-D (TL074CD) orderables, both 'all other devices' for GBW;
 		// the I grade prints MIN-only AOL and is not covered. Bare TL074 carries the C TYP.
 		partIds: ["TL074", "TL074CN", "TL074CD"],
+		...printedInputRows({
+			document: "TL072/datasheets/tl072.pdf (TI SLOS080W, rev Jul 2025, the TL071/TL072/TL074 sheet)",
+			conditions:
+				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
+				"VO = 0 V, the legacy-die table, TL07xC rows (the C grade; the bare TL074 carries it, as the gain-bandwidth " +
+				"row does)",
+			bias: {
+				typAmps: 65e-12,
+				maxAmps: 200e-12,
+				row: "'IB | Input bias current | TL07xC, TL07xAC, TL07xBC, TL07xI TYP 65 MAX 200 | pA'",
+			},
+			offsetVoltage: {
+				maxVolts: 10e-3,
+				row: "'VOS | Input offset voltage | RS = 50 Ohm | TL07xC TYP 3 MAX 10 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 100e-12,
+				row: "'IOS | Input offset current | TL07xC TYP 5 MAX 100 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"p29 7.2 Functional Block Diagram draws the input pair with MOSFET-style symbols whose arrows disagree with " +
+				"the wiring, so no channel polarity is decidable; the legacy-die table prints no sign and no note or prose " +
+				"states a bias direction.",
+		}),
 		gainBandwidthHz: {
 			value: 5.25e6,
 			basis: "datasheet",
@@ -432,6 +900,30 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// (owner decision 2026-10-15: the NJR/JRC marking rides the NJM sheet). The gain and
 		// GBW rows are rank-independent (only the noise row splits by D rank).
 		partIds: ["JRC4580D", "JRC4580", "NJM4580D", "NJM4580"],
+		...printedInputRows({
+			document: "JRC4580/datasheets/njm4580d-njr.pdf (NJR NJM4580, Ver. 2012-09-14)",
+			conditions:
+				"p2, ELECTRICAL CHARACTERISTICS (V+/V-=+-15V, Ta=25C), one column for every suffix (the D rank changes the " +
+				"noise row only); the JRC ids ride the NJM sheet as in the gain-bandwidth row",
+			bias: {
+				typAmps: 100e-9,
+				maxAmps: 500e-9,
+				row: "'Input Bias Current | IB | MIN - | TYP 100 | MAX 500 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 3e-3,
+				row: "'Input Offset Voltage | VIO | RS<=10kOhm | MIN - | TYP 0.3 | MAX 3 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 200e-9,
+				row: "'Input Offset Current | IIO | MIN - | TYP 5 | MAX 200 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p1 EQUIVALENT CIRCUIT (1/2 Shown), read at 600 dpi: the input pair's emitter arrows point toward the bases " +
+				"(PNP) and the emitters tie to a PNP current source from V+, the -INPUT pin on the left base and the +INPUT " +
+				"pin on the right. The table prints no sign.",
+		}),
 		gainBandwidthHz: {
 			value: 15e6,
 			basis: "datasheet",
@@ -448,6 +940,32 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// orderable of the same die (orderable table, marking OPA2134PA); the specs are
 		// family-wide with no per-orderable split.
 		partIds: ["OPA2134", "OPA2134PA"],
+		...printedInputRows({
+			document: "OPA2134/datasheets/opa2134-ti.pdf (TI SBOS058B, Dec 1997, rev Nov 2024)",
+			conditions:
+				"5.7 p7, Electrical Characteristics, TA = 25C, VS = +-15V, RL = 2 kOhm, VCM = VOUT = midsupply, one column for " +
+				"OPA134, OPA2134 and OPA4134 (the TA = -40 to +85C IB row prints TYP 'See Section 5.8', MAX +-5 nA and is not " +
+				"taken). Every figure is printed with +-, and the magnitude is recorded",
+			bias: {
+				typAmps: 5e-12,
+				maxAmps: 100e-12,
+				row: "'IB | Input bias current(3) | MIN - TYP +-5 MAX +-100 | pA' (footnote 3: 'High-speed test at TJ = 25C')",
+			},
+			offsetVoltage: {
+				maxVolts: 3.5e-3,
+				row: "'VOS | Input offset voltage | MIN - TYP +-1 MAX +-3.5 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 50e-12,
+				row: "'IOS | Input offset current(3) | MIN - TYP +-2 MAX +-50 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"every bias and offset figure is printed with +-. p1 says 'A true FET input stage is incorporated' and p14 " +
+				"6.2.3 says 'The p-channel JFETs in the FET input stage exhibit a varying input capacitance', but the p15 " +
+				"6.3 Functional Block Diagram is an op-amp symbol with a Compensation box and nothing states which way the " +
+				"bias current flows, so no direction is a fact in this sheet.",
+		}),
 		gainBandwidthHz: {
 			value: 8e6,
 			basis: "datasheet",
@@ -553,6 +1071,32 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// orderable of the single OPA134 (same die, family-wide specs with no
 		// per-orderable split; the OPA2134 dual precedent).
 		partIds: ["OPA134PA"],
+		...printedInputRows({
+			document: "OPA2134/datasheets/opa2134-ti.pdf (TI SBOS058B, Dec 1997, rev Nov 2024)",
+			conditions:
+				"5.7 p7, Electrical Characteristics, TA = 25C, VS = +-15V, RL = 2 kOhm, VCM = VOUT = midsupply, one column for " +
+				"OPA134, OPA2134 and OPA4134 with no per-orderable split (OPA134PA is the printed PDIP-8 single). Every " +
+				"figure is printed with +-, and the magnitude is recorded",
+			bias: {
+				typAmps: 5e-12,
+				maxAmps: 100e-12,
+				row: "'IB | Input bias current(3) | MIN - TYP +-5 MAX +-100 | pA' (footnote 3: 'High-speed test at TJ = 25C')",
+			},
+			offsetVoltage: {
+				maxVolts: 3.5e-3,
+				row: "'VOS | Input offset voltage | MIN - TYP +-1 MAX +-3.5 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 50e-12,
+				row: "'IOS | Input offset current(3) | MIN - TYP +-2 MAX +-50 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"every bias and offset figure is printed with +-. p14 6.2.3 says 'The p-channel JFETs in the FET input stage " +
+				"exhibit a varying input capacitance', but the p15 6.3 Functional Block Diagram is an op-amp symbol with a " +
+				"Compensation box and nothing states which way the bias current flows, so no direction is a fact in this " +
+				"sheet.",
+		}),
 		gainBandwidthHz: {
 			value: 8e6,
 			basis: "datasheet",
@@ -619,6 +1163,131 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 				"the guaranteed table (same supply/temp): 'Large-Signal Voltage Gain AOL, VO = " +
 				"26VP-P, RL = 2 kOhm (Note 3): MIN 20 TYP 100 kV/V' both grades.",
 		},
+	},
+	{
+		// Input imperfections only (X21): no gain-bandwidth row is printed for these ids (see
+		// `opampGainBandwidthAbsent`), so the record states the bias figures and nothing else.
+		// uPC4558C is the vintage NEC DIP suffix and is not printed on this sheet; it rides the
+		// entry's family grouping exactly as its open-loop gain does (`UPC4558.md`: family
+		// evidence, not proof of that vintage's own column).
+		partIds: ["uPC4558C", "uPC4558G2", "uPC4558"],
+		...printedInputRows({
+			document: "UPC4558/datasheets/renesas-upc258-upc4558.pdf (Renesas R03DS0145EJ0200 Rev 2.00, Feb 2025)",
+			conditions:
+				"p3, table 'UPC258, UPC4558 (TA = 25 C, V+- = +-15 V)', the standard grade (the DC-sorted 'UPC258(5), " +
+				"UPC4558(5)' table prints tighter MAX figures and is a different orderable); uPC4558C is not an orderable " +
+				"printed on this sheet and takes the family's row",
+			bias: {
+				typAmps: 60e-9,
+				maxAmps: 500e-9,
+				row: "'Input Bias Current Note 6 | IB | MIN - | TYP 60 | MAX 500 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 6e-3,
+				row: "'Input Offset Voltage | VIO | RS <= 10 kOhm | MIN - | TYP +-0.5 | MAX +-6.0 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 200e-9,
+				row: "'Input Offset Current | IIO | MIN - | TYP +-5 | MAX +-200 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"p3 Note 6, verbatim: 'The direction of the input bias current is the same direction that flows out from the " +
+				"IC because the first stage is composed of PNP transistor.' The p2 schematic agrees: Q1 and Q2 are PNP " +
+				"symbols with their emitters tied to the PNP source Q5 through R1 from V+, the pins II and IN on their bases.",
+		}),
+	},
+	{
+		// Input imperfections only (X21): the sheet prints no gain-bandwidth row.
+		partIds: ["LM1458", "LM1458N"],
+		...printedInputRows({
+			document: "LM1458/datasheets/lm1458.pdf (TI SNOSBU4D, Apr 1998, rev Mar 2013)",
+			conditions:
+				"p2, Electrical Characteristics (1), VS = +-15V, TA = 25C, the LM1458 column (footnote 1 limits the LM1458 to " +
+				"0 to 70C; LM1458N/NOPB is the printed PDIP orderable). The LM1558 column prints the same IB and IIO " +
+				"and MAX VIO 5.0 mV",
+			bias: {
+				typAmps: 200e-9,
+				maxAmps: 500e-9,
+				row: "'Input Bias Current | TA = 25C | LM1558 MIN - TYP 200 MAX 500 | LM1458 MIN - TYP 200 MAX 500 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 6e-3,
+				row: "'Input Offset Voltage | TA = 25C, RS <= 10 kOhm | LM1458 MIN - TYP 1.0 MAX 6.0 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 200e-9,
+				row: "'Input Offset Current | TA = 25C | LM1458 MIN - TYP 80 MAX 200 | nA'",
+			},
+			direction: "into-pin",
+			directionSource:
+				"p3 SCHEMATIC DIAGRAM, read at 500 dpi: Q1 (non-inverting input, pins 3/5) and Q2 (inverting input, pins 2/6) " +
+				"are NPN symbols with their emitter arrows pointing away from the bases, the pins on those bases, the " +
+				"collectors to V+ through the Q8/Q9 PNP mirror and the emitters feeding the PNP level shifters Q3/Q4 " +
+				"(arrows toward the base). The table prints no sign.",
+		}),
+	},
+	{
+		// Input imperfections only (X21). The legacy-die TL07x/TL08x C-grade rows, the same
+		// numbers as the TL071CP/TL072CP/TL082CP record's. The bare ids and the C-suffixed ids
+		// name no grade other than C and take that column, the widest MAX (the AC, BC, I and M
+		// columns print tighter VOS figures; IB and IOS TYP and MAX are the same). TL081 is the
+		// TL08x single on the SLOS081O sheet, the same C column.
+		partIds: ["TL071", "TL071CN", "TL072", "TL072C", "TL072CN", "TL072D", "TL081", "TL082"],
+		...printedInputRows({
+			document:
+				"TL072/datasheets/tl072.pdf (TI SLOS080W, rev Jul 2025); TL082/TL081: TL082/datasheets/tl082.pdf (TI SLOS081O, " +
+				"rev Sep 2025), 5.8 p14, the same numbers under 'TL08xC'",
+			conditions:
+				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
+				"VO = 0 V, the legacy-die table (the TL07xH table prints +- on the same rows and is a different id), TL07xC rows",
+			bias: {
+				typAmps: 65e-12,
+				maxAmps: 200e-12,
+				row: "'IB | Input bias current | TL07xC, TL07xAC, TL07xBC, TL07xI TYP 65 MAX 200 | pA'",
+			},
+			offsetVoltage: {
+				maxVolts: 10e-3,
+				row: "'VOS | Input offset voltage | RS = 50 Ohm | TL07xC TYP 3 MAX 10 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 100e-12,
+				row: "'IOS | Input offset current | TL07xC TYP 5 MAX 100 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"p29 7.2 Functional Block Diagram (TL082: p24) draws the input pair with MOSFET-style symbols whose arrows " +
+				"disagree with the wiring, so no channel polarity is decidable; the legacy-die table prints no sign and no " +
+				"note or prose states a bias direction.",
+		}),
+	},
+	{
+		// Input imperfections only (X21). The I grade: same IB and IOS as the C grade, a tighter MAX VOS.
+		partIds: ["TL072IP"],
+		...printedInputRows({
+			document: "TL072/datasheets/tl072.pdf (TI SLOS080W, rev Jul 2025)",
+			conditions:
+				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
+				"VO = 0 V, the legacy-die table, TL07xI rows (TL072IP is the I-grade PDIP)",
+			bias: {
+				typAmps: 65e-12,
+				maxAmps: 200e-12,
+				row: "'IB | Input bias current | TL07xC, TL07xAC, TL07xBC, TL07xI TYP 65 MAX 200 | pA'",
+			},
+			offsetVoltage: {
+				maxVolts: 6e-3,
+				row: "'VOS | Input offset voltage | RS = 50 Ohm | TL07xI TYP 3 MAX 6 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 100e-12,
+				row: "'IOS | Input offset current | TL07xAC, TL07xBC, TL07xI TYP 5 MAX 100 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"p29 7.2 Functional Block Diagram draws the input pair with MOSFET-style symbols whose arrows disagree with " +
+				"the wiring, so no channel polarity is decidable; the legacy-die table prints no sign and no note or prose " +
+				"states a bias direction.",
+		}),
 	},
 ]);
 
@@ -865,6 +1534,89 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 		],
 		reason:
 			"The vendored Mitsubishi sheets are image-only or package drawings; no swing row was read, and none is claimed.",
+	},
+	{
+		partIds: ["TL022CP2", "AK4552VT", "AK4552", "AK4552VT13", "AK4552VT8"],
+		reason: "Not an op-amp datasheet part: a converter or macro shell modelled with an op-amp section.",
+	},
+];
+
+/**
+ * Op-amp ids this catalog holds that carry no nominal input bias current, and why. An id is here
+ * when no datasheet row was read for it, when its datasheet prints no TYP bias figure, when the
+ * datasheet prints no input-stage direction or prints a +- figure (a record then states the
+ * magnitudes with direction `unsigned` instead, and the id is NOT listed here), or when the id is
+ * not a part a datasheet owns. The reason says which; a bias current is never guessed.
+ */
+export const opampInputBiasAbsent: ReadonlyArray<{
+	readonly partIds: readonly string[];
+	readonly reason: string;
+}> = [
+	{
+		partIds: ["RC4558C", "4558", "4559", "4580"],
+		reason:
+			"Generic names no datasheet owns, and RC4558C is not an orderable printed in SLOS073H. The 4558 family does " +
+			"not agree on one figure: the NJM4558 sheet prints IB TYP 25 nA, the uPC4558 sheet 60 nA and the TI RC4558 " +
+			"sheet 80 nA, so a bare '4558' has no single bias current to state (the gain-bandwidth list's verdict, and " +
+			"likewise for 4559 and 4580).",
+	},
+	{
+		partIds: [
+			"M5218A", "M5218L", "M5218P", "M5218FP", "M5218",
+			"M5216AL", "M5216AP", "M5216AFP", "M5216A", "M5216L", "M5216P", "M5216FP", "M5216",
+			"M5281AL", "M5281AP", "M5281AFP", "M5281A", "M5281L", "M5281P", "M5281FP", "M5281",
+		],
+		reason:
+			"The vendored Mitsubishi sheet is the M5218AL/P/FP document, whose table is stated on that record; the plain " +
+			"M5218 L/P/FP, the bare 'A' and 'M5218' ids are not printed on it, and M5216/M5281 appear in no vendored " +
+			"datasheet. (Even there the sheet prints no TYP bias current, so no nominal would be stamped.)",
+	},
+	{
+		partIds: ["M5223L", "M5223P", "M5223FP", "M5223"],
+		reason:
+			"M5223AL/datasheets/m5223al-page-2.png is a 108-ppi 1-bit scan whose bias, offset-current and condition digits " +
+			"are degraded (the IIO TYP and first MAX digit are the same broken glyph, 5 or 6; the IIB TYP first digit reads 3 " +
+			"but 8 is not excluded; the condition 'VCM=?.5V' and the header's '+5V' contradict the same table's VOH and " +
+			"VCM maxima). A figure that cannot be read is not transcribed. The p1 block diagram and the p4 text describe a " +
+			"PNP input stage, but with no legible TYP there is nothing to sign.",
+	},
+	{
+		partIds: ["OP07", "OP07CP", "OP07DP", "OP07DN"],
+		reason:
+			"OP07/datasheets/op07-ti.pdf (TI SLOS099H) 6.5 p5 prints every bias and offset figure with +- and draws an " +
+			"'Input Bias Cancellation' block between the bases (7.2 p7), so no net direction is a fact and no nominal " +
+			"current is stamped. The C and D grades also split the cells: OP07C prints IB TYP +-1.8 nA with no MAX, OP07D " +
+			"prints MAX +-12 nA with no TYP, and the shared record cannot carry both. The bare OP07 id names no column.",
+	},
+	{
+		partIds: ["LM833N"],
+		reason:
+			"The LM833N/NOPB sheet (TI LM833-N SNOSBD8E) is a fetched manufacturer sheet with no vendored copy, and its " +
+			"bias rows were not read in this change; the vendored LM833 sheet is a different document with its own " +
+			"figures, which an alias must not borrow.",
+	},
+	{
+		partIds: ["LF353", "LF353N", "LF353M", "LM741", "LM741CN", "uA741", "UA741CP", "TA7504S", "TA7504", "MC33178", "MC33178P", "MC33178D", "BA718"],
+		reason:
+			"No vendored datasheet for these ids (the LM741, uA741 and UA741CP gain rows rest on a fetched TI sheet whose " +
+			"bias rows were not read in this change). A bias current is never quoted from memory.",
+	},
+	{
+		partIds: ["CA1458", "CA1458E", "CA1458T"],
+		reason:
+			"The datasheet this file cites for open-loop gain (Harris File Number 531.2) is not vendored in the artifacts " +
+			"library, so no bias row can be quoted.",
+	},
+	{
+		partIds: [
+			"LM324", "MC33174", "MC1458P", "CA3240EZ", "TLC2262", "TLC2262C", "OPA1678", "OPA604AP", "AD712",
+			"LF347", "LF347N", "LF351", "LF351N", "L272", "L272M", "L272D", "LM308", "LM301AN", "CA3130EZ",
+		],
+		reason:
+			"Each id's gain-bandwidth or open-loop-gain row rests on a fetched manufacturer sheet with no vendored " +
+			"copy, and the bias, offset-voltage and offset-current rows of those sheets were not read in this change. A " +
+			"bias current is never quoted from memory; reading each sheet (and its input-stage polarity) is the step " +
+			"that would move an id off this list.",
 	},
 	{
 		partIds: ["TL022CP2", "AK4552VT", "AK4552", "AK4552VT13", "AK4552VT8"],

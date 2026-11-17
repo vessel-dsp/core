@@ -1,0 +1,4 @@
+ vemuram-jan-ray close corr=0.9362 gain=0.992
+ jhs-morning-glory gain diverges corr=0.9977 gain=0.915
+ boss-sd-1 agrees corr=0.9998 gain=0.999
+ ibanez-ts808 agrees corr=0.9999 gain=0.999

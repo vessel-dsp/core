@@ -31,6 +31,7 @@ export {
 	findPartData,
 	findPartRegistryData,
 	opampGainBandwidthAbsent,
+	opampInputBiasAbsent,
 	opampOutputSwingAbsent,
 	opampRegistryRecords,
 	bjtRegistryRecords,

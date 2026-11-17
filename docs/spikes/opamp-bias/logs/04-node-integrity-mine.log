@@ -1,0 +1,30 @@
+# Artifact root: /tmp/claude-1000/-home-joseph-projects-VesselDSP-workbench/ac41494b-f443-4fd5-baf4-27c9002df7fe/scratchpad/opamp-bias/artifacts (external-directory)
+# Artifact git: unknown dirty=null
+
+=== NODE INTEGRITY & FRONT-MATTER REPORT ===
+Found 3 packet(s) with integrity or front-matter anomalies:
+
+Packet: boss-bf-2 (max supply: 9V)
+  [EXTREME DC VOLTAGES] (6 node(s)):
+    node 361  = 100000.00 V  (touching: ideal-opamp)
+    node 364  = 100000.00 V  (touching: ideal-opamp)
+    node 343  =  60000.00 V  (touching: ideal-opamp)
+    node 346  =  60000.00 V  (touching: ideal-opamp)
+    node 351  =  60000.00 V  (touching: ideal-opamp)
+    node 354  =  60000.00 V  (touching: ideal-opamp)
+
+Packet: boss-tw-1 (max supply: 9V)
+  [EXTREME DC VOLTAGES] (5 node(s)):
+    node 14   = -27868.34 V  (touching: capacitor, fet, diode)
+    node 15   = -27868.35 V  (touching: capacitor, fet, diode)
+    node 28   =   5340.07 V  (touching: conductance, bjt, bjt, capacitor)
+    node 30   =   5340.88 V  (touching: optocoupler, bjt, controlled-conductance)
+    node 31   = -53177.12 V  (touching: optocoupler, fet, diode, diode, bjt, controlled-conductance, controlled-conductance, capacitor)
+
+Packet: electro-harmonix-deluxe-memory-man (max supply: 24V)
+  [EXTREME DC VOLTAGES] (4 node(s)):
+    node 32   =    -17.11 V  (touching: conductance, controlled-conductance, controlled-conductance)
+    node 33   =    -24.23 V  (touching: conductance, capacitor, capacitor, conductance)
+    node 34   =    -15.25 V  (touching: conductance, controlled-conductance)
+    node 38   =    -16.40 V  (touching: conductance, capacitor)
+

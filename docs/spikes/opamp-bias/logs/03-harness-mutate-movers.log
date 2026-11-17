@@ -1,0 +1,12 @@
+MODE: --mutate (Negative Control: Verifying divergence detection)
+  ✓ PASS (Mutated) [boss-sd-1]: r=0.964967, maxDelta=1.435e-1 | Mutation caught=true
+Summary: 1 passed, 0 failed, 0 skipped (out of 1 tested).
+RATCHET PASS -- and the baseline is clean: no recorded failures remain.
+MODE: --mutate (Negative Control: Verifying divergence detection)
+  ✓ PASS (Mutated) [ibanez-ts808]: r=0.997492, maxDelta=6.590e-2 | Mutation caught=true
+Summary: 1 passed, 0 failed, 0 skipped (out of 1 tested).
+RATCHET PASS -- and the baseline is clean: no recorded failures remain.
+MODE: --mutate (Negative Control: Verifying divergence detection)
+  ✓ PASS (Mutated) [vemuram-jan-ray]: r=0.942574, maxDelta=6.704e-1 | Mutation caught=true
+Summary: 1 passed, 0 failed, 0 skipped (out of 1 tested).
+RATCHET PASS -- and the baseline is clean: no recorded failures remain.

@@ -732,6 +732,19 @@ export function lowerRegion(
 					railLow: law.railLow,
 					openLoopGain: law.openLoopGain,
 					gainBandwidthHz: law.gainBandwidthHz ?? null,
+					// Stated facts only, each omitted when absent so a section without them lowers to a
+					// stamp byte-identical to one compiled before these fields existed. A stated zero is the
+					// absent value (no current, no offset), so it is omitted too: an `Ib = 0` override
+					// reproduces the old program byte for byte, not just sample for sample.
+					...(law.inputBiasPlusAmps === undefined || law.inputBiasPlusAmps === 0
+						? {}
+						: { inputBiasPlusAmps: law.inputBiasPlusAmps }),
+					...(law.inputBiasMinusAmps === undefined || law.inputBiasMinusAmps === 0
+						? {}
+						: { inputBiasMinusAmps: law.inputBiasMinusAmps }),
+					...(law.inputOffsetVolts === undefined || law.inputOffsetVolts === 0
+						? {}
+						: { inputOffsetVolts: law.inputOffsetVolts }),
 				});
 				auxCount += 1;
 				break;

@@ -502,6 +502,9 @@ Stamp parseStamp(const JsonValue& obj) {
     st.turnsRatio = obj.getDouble("turnsRatio", 1.0);
     st.openLoopGain = obj.getDouble("openLoopGain", 100000.0);
     st.gainBandwidthHz = obj.getOptionalDouble("gainBandwidthHz");
+    st.inputBiasPlusAmps = obj.getDouble("inputBiasPlusAmps", 0.0);
+    st.inputBiasMinusAmps = obj.getDouble("inputBiasMinusAmps", 0.0);
+    st.inputOffsetVolts = obj.getDouble("inputOffsetVolts", 0.0);
     st.inputSiemens = obj.getDouble("inputSiemens", 0.0);
     st.vrefVolts = obj.getDouble("vrefVolts", 1.0);
     st.minGain = obj.getDouble("minGain", 0.0);

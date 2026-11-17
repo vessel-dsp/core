@@ -1,0 +1,6 @@
+(fail) TS console: input bias current and offset voltage reach the solver > a bias current on the - pin shifts the output by Ib * Rf, in the stated direction [55.15ms]
+(fail) TS console: input bias current and offset voltage reach the solver > a + bias current through a series resistor shifts the output by the closed form [22.35ms]
+(fail) TS console: input bias current and offset voltage reach the solver > equal bias on both pins cancels when Rp = Rf || Rg, and does not without it [37.72ms]
+(fail) the two consoles agree on input imperfections > a railed dynamic stage with both bias currents and an offset matches to the operation [19.87ms]
+ 15 pass
+ 4 fail

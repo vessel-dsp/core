@@ -303,7 +303,12 @@ describe("the shipping catalog's gain-bandwidth table is applied exactly", () =>
 	});
 
 	it("never lists an id both given a figure and absent", () => {
-		const given = new Set(opampRegistryRecords.flatMap((row) => row.partIds.map((id) => id.toLowerCase())));
+		// Only records that state a gain-bandwidth figure: a bias-only record (X21) names ids this list holds.
+		const given = new Set(
+			opampRegistryRecords
+				.filter((row) => row.gainBandwidthHz !== undefined)
+				.flatMap((row) => row.partIds.map((id) => id.toLowerCase())),
+		);
 		for (const { partIds } of opampGainBandwidthAbsent) {
 			for (const id of partIds) expect(given.has(id.toLowerCase())).toBe(false);
 		}

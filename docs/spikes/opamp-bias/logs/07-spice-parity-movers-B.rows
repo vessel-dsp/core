@@ -1,0 +1,25 @@
+nobels-odr-1 disagrees corr=0.8666 gain=1.007
+boss-ph-1r gain diverges corr=0.9249 gain=1.222
+dod-envelope-filter-440-vintage-green both silent ours=1.42e-6 ngspice=2.40e-7 rms
+boss-ge-7 agrees corr=1.0000 gain=1.000
+boss-bf-2 agrees corr=1.0000 gain=1.000
+boss-dm-3 not expressible compandor,clock-driver,macro-audio-source
+analog-man-prince-of-tone close corr=0.9877 gain=1.010
+maestro-discoverer-delay not expressible macro-audio-source
+ibanez-ts9-reissue gain diverges corr=0.9414 gain=1.656
+boss-ce-2b not expressible clock-driver,macro-audio-source
+keeley-compressor-plus not expressible ota
+pigtronix-philosophers-tone not expressible optocoupler
+marshall-blues-breaker agrees corr=1.0000 gain=0.999
+vemuram-jan-ray agrees corr=0.9999 gain=0.998
+ibanez-pql agrees corr=1.0000 gain=1.000
+boss-dm-2 not expressible compandor,clock-driver,macro-audio-source
+jhs-morning-glory agrees corr=1.0000 gain=0.999
+boss-sd-1 agrees corr=0.9999 gain=0.998
+boss-tw-1 not expressible optocoupler
+mxr-blue-box not expressible d-flip-flop
+boss-vb-2 not expressible macro-audio-source
+ibanez-ts808 agrees corr=0.9999 gain=0.998
+electro-harmonix-slapback-echo not expressible optocoupler,d-flip-flop,macro-audio-source
+boss-oc-2 not expressible d-flip-flop
+boss-ce-2 not expressible clock-driver,macro-audio-source
