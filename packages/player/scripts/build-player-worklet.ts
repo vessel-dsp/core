@@ -38,12 +38,16 @@ const dspGlue = resolve(packageRoot, "../runtime/dist/wasm/v2_dsp.cjs");
 const dspWasm = resolve(packageRoot, "../runtime/dist/wasm/v2_dsp.wasm");
 const namGlue = resolve(packageRoot, "../chain/nam-engine/nam-engine.js");
 const namWasm = resolve(packageRoot, "../chain/nam-engine/nam-engine.wasm");
+const irGlue = resolve(packageRoot, "../chain/ir-convolver/ir-convolver.js");
+const irWasm = resolve(packageRoot, "../chain/ir-convolver/ir-convolver.wasm");
 
 for (const [label, path] of [
 	["v2 DSP glue", dspGlue],
 	["v2 DSP wasm", dspWasm],
 	["NAM glue", namGlue],
 	["NAM wasm", namWasm],
+	["IR convolver glue", irGlue],
+	["IR convolver wasm", irWasm],
 ] as const) {
 	if (!existsSync(path)) {
 		console.error(
@@ -88,6 +92,7 @@ await build({
 	alias: {
 		"@vessel-dsp/runtime/wasm/v2_dsp.cjs": dspGlue,
 		"@vessel-dsp/chain/nam-engine.js": namGlue,
+		"@vessel-dsp/chain/ir-convolver.js": irGlue,
 	},
 	// The NAM glue reads `import.meta.url` for its fetch fallback; this
 	// scope always receives bytes instead, so the value is a constant.
@@ -118,6 +123,9 @@ if (!bundled.includes("vessel-player-processor")) {
 if (!bundled.includes("_nam_process") || !bundled.includes("_v2_engine_process_internal")) {
 	failures.push("bundle is missing the NAM or v2 DSP engine entry points");
 }
+if (!bundled.includes("_ir_process")) {
+	failures.push("bundle is missing the IR convolver entry point");
+}
 if (failures.length > 0) {
 	console.error(`build-player-worklet: ${failures.join("; ")}: ${out}`);
 	process.exit(1);
@@ -130,8 +138,9 @@ for (const sidecar of ["player-worklet.js.map"]) {
 }
 console.log(`build-player-worklet: wrote ${out} (${bundled.length} bytes, no external imports)`);
 
-// The player serves three files itself (design §5): the worklet bundle
-// above plus both wasm binaries, copied from the packages that build them.
+// The player serves five files itself (design §5): the worklet bundle
+// above, both wasm binaries and the two glues the main-thread probes
+// dynamic-import by URL.
 const wasmDir = resolve(packageRoot, "dist/wasm");
 mkdirSync(wasmDir, { recursive: true });
 copyFileSync(dspWasm, resolve(wasmDir, "v2_dsp.wasm"));
@@ -139,6 +148,8 @@ copyFileSync(namWasm, resolve(wasmDir, "nam-engine.wasm"));
 // The main-thread NAM probe dynamic-imports the glue by URL (no import map
 // needed), so the glue ships beside the binaries under the same export.
 copyFileSync(namGlue, resolve(wasmDir, "nam-engine-glue.js"));
+copyFileSync(irWasm, resolve(wasmDir, "ir-convolver.wasm"));
+copyFileSync(irGlue, resolve(wasmDir, "ir-convolver-glue.js"));
 console.log(
-	`build-player-worklet: staged dist/wasm/ (${readFileSync(resolve(wasmDir, "v2_dsp.wasm")).length} + ${readFileSync(resolve(wasmDir, "nam-engine.wasm")).length} wasm bytes)`,
+	`build-player-worklet: staged dist/wasm/ (${readFileSync(resolve(wasmDir, "v2_dsp.wasm")).length} + ${readFileSync(resolve(wasmDir, "nam-engine.wasm")).length} + ${readFileSync(resolve(wasmDir, "ir-convolver.wasm")).length} wasm bytes)`,
 );

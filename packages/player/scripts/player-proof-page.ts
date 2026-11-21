@@ -38,6 +38,8 @@ registerPlayerEngine({
 	dspWasmUrl: "/v2_dsp.wasm",
 	namWasmUrl: "/nam-engine.wasm",
 	namGlueUrl: "/nam-engine-glue.js",
+	irWasmUrl: "/ir-convolver.wasm",
+	irGlueUrl: "/ir-convolver-glue.js",
 	inputs: [{ id: "stim", label: "Stimulus", src: "/stim.wav" }],
 	onEngine: (engine) => {
 		win.__engine = engine;

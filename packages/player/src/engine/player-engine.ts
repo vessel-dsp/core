@@ -31,8 +31,10 @@ import {
 } from "@vessel-dsp/runtime";
 import {
 	CabinetIrNode,
+	instantiateIrConvolver,
 	instantiateNamEngine,
 	loadNamModel,
+	type IrConvolverModule,
 	type NamEngineModule,
 } from "@vessel-dsp/chain";
 import { downmixToMono, loadWavInput } from "../inputs/wav.js";
@@ -51,10 +53,11 @@ import {
 	type PlayerEngineEventName,
 	type SourceItem,
 } from "../types.js";
-import { resolvePlayerAssetUrls, type PlayerAssetUrls } from "./asset-urls.js";
+import { resolvePlayerAssetUrls, type ResolvedPlayerAssetUrls } from "./asset-urls.js";
 import { createChainNamProbe } from "./chain-probe.js";
 import { playerWorkletProcessorName } from "./processor-name.js";
 import type {
+	PlayerIrSlotWasm,
 	PlayerLoadedMeasurement,
 	PlayerLoadMeasurementFlag,
 	PlayerProgramScheduleEntry,
@@ -90,6 +93,8 @@ export type RealPlayerEngineOptions = {
 	readonly dspWasmUrl?: string;
 	readonly namWasmUrl?: string;
 	readonly namGlueUrl?: string;
+	readonly irWasmUrl?: string;
+	readonly irGlueUrl?: string;
 	/** Precompiled Program (object or JSON) to skip fetching and compiling. */
 	readonly program?: Program | string;
 	readonly registry?: PartRegistry;
@@ -258,7 +263,7 @@ export const ADMISSION_CPU_FRACTION = 0.25;
 
 export class RealPlayerEngine implements PlayerEngine {
 	private readonly options: RealPlayerEngineOptions;
-	private readonly assetUrls: { workletUrl: string; dspWasmUrl: string; namWasmUrl: string; namGlueUrl: string };
+	private readonly assetUrls: ResolvedPlayerAssetUrls;
 	private readonly listeners = new Map<PlayerEngineEventName, Set<(payload?: unknown) => void>>();
 	private chain: LoadedChain | null = null;
 	private vdspSource: string | null = null;
@@ -927,16 +932,19 @@ export class RealPlayerEngine implements PlayerEngine {
 	private buildSlots(
 		program: Program,
 		nam: { id: string; wasmBytes: ArrayBuffer; modelJson: string } | null,
-		ir: { id: string; taps: Float32Array } | null,
+		ir: { id: string; taps: Float32Array; wasmBytes: ArrayBuffer } | null,
 	): V2WorkletSlot[] {
-		const slots: V2WorkletSlot[] = [
+		// IR slots carry the convolver's bytes as a player-only field (the
+		// runtime protocol's IR descriptor is taps-only), exactly as the
+		// NAM slot carries its engine's.
+		const slots: Array<V2WorkletSlot & PlayerIrSlotWasm> = [
 			{ kind: "program", program, bypassMode: this.options.bypassMode ?? "effect" },
 		];
 		if (nam !== null) {
 			slots.push({ kind: "nam", id: nam.id, wasmBytes: nam.wasmBytes, modelJson: nam.modelJson });
 		}
 		if (ir !== null) {
-			slots.push({ kind: "ir", id: ir.id, taps: ir.taps });
+			slots.push({ kind: "ir", id: ir.id, taps: ir.taps, wasmBytes: ir.wasmBytes });
 		}
 		return slots;
 	}
@@ -1031,7 +1039,9 @@ export class RealPlayerEngine implements PlayerEngine {
 		return { id: selection.id, wasmBytes, modelJson, nsPerSample };
 	}
 
-	private async resolveIr(rate: number): Promise<{ id: string; taps: Float32Array; nsPerSample: number } | null> {
+	private async resolveIr(
+		rate: number,
+	): Promise<{ id: string; taps: Float32Array; wasmBytes: ArrayBuffer; nsPerSample: number } | null> {
 		const selection = this.irSelection;
 		if (selection === null) {
 			return null;
@@ -1050,8 +1060,13 @@ export class RealPlayerEngine implements PlayerEngine {
 		} catch (error) {
 			throw toPlayerError(error, `Loading the IR ${selection.src} failed`);
 		}
-		const nsPerSample = this.measureIrNsPerSample(taps, rate);
-		return { id: selection.id, taps, nsPerSample };
+		// Both halves of the cabinet: the convolver's bytes (the worklet
+		// cannot fetch) and its measured cost (a cabinet is never priced
+		// free -- the probe runs the same C++ convolver the audio thread
+		// will).
+		const wasmBytes = await this.fetchWasmBytes(this.assetUrls.irWasmUrl, "IR convolver");
+		const nsPerSample = await this.measureIrNsPerSample(taps, rate, wasmBytes);
+		return { id: selection.id, taps, wasmBytes, nsPerSample };
 	}
 
 	private staticAdmission(
@@ -1242,9 +1257,35 @@ export class RealPlayerEngine implements PlayerEngine {
 		}
 	}
 
-	private measureIrNsPerSample(taps: Float32Array, rate: number): number {
+	private async measureIrNsPerSample(
+		taps: Float32Array,
+		rate: number,
+		wasmBytes: ArrayBuffer,
+	): Promise<number> {
+		// The engine is instantiated from the same bytes the audio thread
+		// will be given, through the same glue it will instantiate -- so
+		// the cabinet priced here is the cabinet that runs, and a failure
+		// to build it is a load failure rather than a free cabinet.
+		let engine: IrConvolverModule;
 		try {
-			const node = new CabinetIrNode("admission-probe", "admission probe", { ir: taps, irSampleRate: rate });
+			const glueModule = (await import(/* @vite-ignore */ this.assetUrls.irGlueUrl)) as {
+				default: (options: { readonly wasmBinary?: ArrayBufferLike }) => Promise<IrConvolverModule>;
+			};
+			engine = await instantiateIrConvolver(wasmBytes, (options) =>
+				glueModule.default({ wasmBinary: options.wasmBinary }),
+			);
+		} catch (error) {
+			throw new PlayerError(
+				"load-failed",
+				`Pricing the cabinet failed: the IR convolver engine could not be instantiated from ${this.assetUrls.irGlueUrl}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		try {
+			const node = new CabinetIrNode("admission-probe", "admission probe", {
+				ir: taps,
+				irSampleRate: rate,
+				engine,
+			});
 			node.prepare(rate);
 			const now = this.options.now;
 			const clock: () => number = now ?? defaultNowNs;
@@ -1264,6 +1305,7 @@ export class RealPlayerEngine implements PlayerEngine {
 					samples.push(elapsed / (blocks * 128));
 				}
 			}
+			node.dispose();
 			if (samples.length === 0) {
 				return 0;
 			}

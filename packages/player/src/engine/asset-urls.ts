@@ -1,19 +1,22 @@
 // Default asset URLs for the real player engine.
 //
-// All three files ship inside `@vessel-dsp/player` itself (see
+// All five files ship inside `@vessel-dsp/player` itself (see
 // `scripts/build-player-worklet.ts`, which bundles the worklet and copies
-// both wasm binaries into `dist/`), so the defaults resolve relative to
-// THIS module's `import.meta.url` and work from `node_modules` without a
-// bundler rewrite. A host that pins or CDN-hosts its assets (notably a
-// Next.js static export, where `node_modules` is not served) copies the
-// files to its public dir and passes the `*Url` overrides instead; see the
-// player README. Every override is optional and independent.
+// every wasm binary and both probe glues into `dist/`), so the defaults
+// resolve relative to THIS module's `import.meta.url` and work from
+// `node_modules` without a bundler rewrite. A host that pins or CDN-hosts
+// its assets (notably a Next.js static export, where `node_modules` is not
+// served) copies the files to its public dir and passes the `*Url`
+// overrides instead; see the player README. Every override is optional and
+// independent.
 
 export type PlayerAssetUrls = {
 	readonly workletUrl?: string;
 	readonly dspWasmUrl?: string;
 	readonly namWasmUrl?: string;
 	readonly namGlueUrl?: string;
+	readonly irWasmUrl?: string;
+	readonly irGlueUrl?: string;
 };
 
 export type ResolvedPlayerAssetUrls = {
@@ -21,6 +24,8 @@ export type ResolvedPlayerAssetUrls = {
 	readonly dspWasmUrl: string;
 	readonly namWasmUrl: string;
 	readonly namGlueUrl: string;
+	readonly irWasmUrl: string;
+	readonly irGlueUrl: string;
 };
 
 // Basename lookups, so a bundler that rewrites `import.meta.url` to a blob
@@ -39,5 +44,7 @@ export function resolvePlayerAssetUrls(
 		dspWasmUrl: overrides?.dspWasmUrl ?? siblingOf(moduleUrl, "../wasm/v2_dsp.wasm"),
 		namWasmUrl: overrides?.namWasmUrl ?? siblingOf(moduleUrl, "../wasm/nam-engine.wasm"),
 		namGlueUrl: overrides?.namGlueUrl ?? siblingOf(moduleUrl, "../wasm/nam-engine-glue.js"),
+		irWasmUrl: overrides?.irWasmUrl ?? siblingOf(moduleUrl, "../wasm/ir-convolver.wasm"),
+		irGlueUrl: overrides?.irGlueUrl ?? siblingOf(moduleUrl, "../wasm/ir-convolver-glue.js"),
 	};
 }

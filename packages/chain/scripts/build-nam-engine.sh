@@ -62,17 +62,22 @@ mapfile -t NAM_SOURCES < <(find core/NAM -name '*.cpp' | sort)
 echo "Compiling ${#NAM_SOURCES[@]} core sources + nam-engine.cpp"
 
 mkdir -p "$WORK/out"
-# Flags transcribed from wasm/CMakeLists.txt at the pinned revision, with ONE deliberate change:
-# `-sENVIRONMENT=web,worker` where upstream has `web,worker,node`. Dropping `node` removes the
-# glue's `require`/`node:module` paths, and it has to go: bundling the glue into our single-file
-# worklet made Vite externalise `node:module` into a SECOND chunk, which an AudioWorkletGlobalScope
-# cannot load -- it has no module loader. The engine still runs fine under Bun for
-# `scripts/check-nam-engine.ts`, because we always pass `wasmBinary` and never fetch or read a file.
+# Flags transcribed from wasm/CMakeLists.txt at the pinned revision, with TWO deliberate changes:
+#
+# 1. `-O3 -flto` where upstream has `-Os`. Measured on the three bundled captures (board-p2 row 78/79):
+#    bit-identical output on the chord and riff takes of all three, and 14-23 % cheaper per block in
+#    headless Chromium (rows at 0.5-1.1 % spread); the wasm grows 420,095 -> 557,502 B, a one-off
+#    download and compile, not a per-block cost. `-flto` alone is a further 5-7 % over `-O3`.
+# 2. `-sENVIRONMENT=web,worker` where upstream has `web,worker,node`. Dropping `node` removes the
+#    glue's `require`/`node:module` paths, and it has to go: bundling the glue into our single-file
+#    worklet made Vite externalise `node:module` into a SECOND chunk, which an AudioWorkletGlobalScope
+#    cannot load -- it has no module loader. The engine still runs fine under Bun for
+#    `scripts/check-nam-engine.ts`, because we always pass `wasmBinary` and never fetch or read a file.
 # Keep the rest in step when bumping the pinned revision.
 em++ wasm/nam-engine.cpp "${NAM_SOURCES[@]}" \
 	-I core -I core/Dependencies/eigen -I core/Dependencies/nlohmann \
 	-DNAM_SAMPLE_FLOAT -DEIGEN_STACK_ALLOCATION_LIMIT=0 -DNAM_USE_INLINE_GEMM \
-	-std=c++20 -Os -msimd128 -fwasm-exceptions -fvisibility=hidden \
+	-std=c++20 -O3 -flto -msimd128 -fwasm-exceptions -fvisibility=hidden \
 	-sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createNamEngine \
 	-sENVIRONMENT=web,worker -sALLOW_MEMORY_GROWTH=1 \
 	-sINITIAL_MEMORY=64MB -sMAXIMUM_MEMORY=512MB -sSTACK_SIZE=4MB \

@@ -1,6 +1,6 @@
 {
   "name": "@vessel-dsp/chain",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "description": "Headless audio signal chain graph engine for VesselDSP circuits, guitar profiling, amp shaping, and cabinet IRs.",
   "keywords": [
     "dsp",
@@ -36,6 +36,8 @@
     "./nam-engine.wasm": "./nam-engine/nam-engine.wasm",
     "./nam-engine.js": "./nam-engine/nam-engine.js",
     "./nam-engine.NOTICE.md": "./nam-engine/NOTICE.md",
+    "./ir-convolver.wasm": "./ir-convolver/ir-convolver.wasm",
+    "./ir-convolver.js": "./ir-convolver/ir-convolver.js",
     "./package.json": {
       "default": "./package.json"
     }
@@ -45,6 +47,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "ir-convolver",
     "nam-engine",
     "README.md",
     "LICENSE.md"

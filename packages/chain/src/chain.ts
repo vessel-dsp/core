@@ -1,8 +1,9 @@
 import { AmpShaperNode } from "./nodes/amp-shaper-node.js";
 import { GainNode } from "./nodes/gain-node.js";
-import { InputProfileNode } from "./nodes/input-profile-node.js";
 import { CabinetIrNode } from "./nodes/ir-node.js";
+import { InputProfileNode } from "./nodes/input-profile-node.js";
 import { MasterNode } from "./nodes/master-node.js";
+import type { IrConvolverModule } from "./ir-convolver.js";
 import { validateOversample } from "./oversample.js";
 import type {
 	ChainNode,
@@ -234,6 +235,8 @@ export class SignalChain {
 		options?: {
 			sampleRate?: number;
 			nodeFactory?: (snap: NodeSnapshot) => ChainNode | undefined;
+			/** The instantiated IR convolver, for a preset that carries a cabinet slot. */
+			irEngine?: IrConvolverModule;
 		},
 	): SignalChain {
 		const preset = JSON.parse(jsonStr) as ChainPreset;
@@ -243,17 +246,22 @@ export class SignalChain {
 			if (snap.kind === "amp-shaper") {
 				return new AmpShaperNode(snap.id, snap.name);
 			}
-			if (snap.kind === "cabinet-ir") {
-				return new CabinetIrNode(snap.id, snap.name);
-			}
 			if (snap.kind === "gain") {
 				return new GainNode(snap.id, snap.name);
 			}
-			// A `nam` snapshot is deliberately NOT recreated here. A NamNode needs an instantiated
-			// engine and the model's JSON text, and a preset carries neither -- the model file is
-			// the user's, not the preset's. A host that can supply both passes its own
-			// `nodeFactory`; the snapshot's params are still applied to any NamNode the host
-			// already has under that id.
+			if (snap.kind === "cabinet-ir") {
+				// A cabinet slot comes back only when the host supplies the convolver: an impulse
+				// response and its engine are the host's, not the preset's, and a node with no
+				// engine refuses to prepare rather than convolving differently.
+				return options?.irEngine
+					? new CabinetIrNode(snap.id, snap.name, { engine: options.irEngine })
+					: undefined;
+			}
+			// A `nam` snapshot is deliberately NOT recreated here. A NamNode needs the model's JSON
+			// text as well as an instantiated engine, and a preset carries neither -- the model file
+			// is the user's, not the preset's. A host that can supply both passes its own
+			// `nodeFactory`; the snapshot's params are still applied to any NamNode the host already
+			// has under that id.
 			return undefined;
 		};
 

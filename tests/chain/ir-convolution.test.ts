@@ -1,5 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import { CabinetIrNode } from "@vessel-dsp/chain";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+	CabinetIrNode,
+	instantiateIrConvolver,
+	type IrConvolverModule,
+} from "@vessel-dsp/chain";
+
+const GLUE_PATH = join(
+	import.meta.dir,
+	"../../packages/chain/ir-convolver/ir-convolver.js",
+);
+const WASM_PATH = join(
+	import.meta.dir,
+	"../../packages/chain/ir-convolver/ir-convolver.wasm",
+);
+
+// The convolution runs in WebAssembly; the node refuses to prepare without an engine rather than
+// running a second implementation. One module, many instances -- the same contract as NAM's.
+const factory = (await import(GLUE_PATH)).default as (options: {
+	wasmBinary: ArrayBufferLike;
+}) => Promise<IrConvolverModule>;
+const engine = await instantiateIrConvolver(readFileSync(WASM_PATH), factory);
 
 function mulberry32(seed: number): () => number {
 	let a = seed >>> 0;
@@ -56,7 +78,7 @@ describe("CabinetIrNode partitioned convolution", () => {
 				input[i] = rngIn() * 2 - 1;
 			}
 
-			const node = new CabinetIrNode(`cab-${irLen}`, `Cab ${irLen}`, { ir });
+			const node = new CabinetIrNode(`cab-${irLen}`, `Cab ${irLen}`, { ir, engine });
 			node.prepare(48000);
 
 			const sizes = splitIntoBlocks(inputLen, blockPattern);
@@ -93,7 +115,7 @@ describe("CabinetIrNode partitioned convolution", () => {
 		for (let i = 0; i < irLen; i++) {
 			ir[i] = (rng() * 2 - 1) * Math.exp(-i / 64);
 		}
-		const node = new CabinetIrNode("cab-latency", "Latency", { ir });
+		const node = new CabinetIrNode("cab-latency", "Latency", { ir, engine });
 		node.prepare(48000);
 
 		const total = 512;
@@ -127,7 +149,7 @@ describe("CabinetIrNode partitioned convolution", () => {
 				Math.sin((2 * Math.PI * 100 * i) / 48000) * 0.5 + (rng() - 0.5) * 0.01;
 		}
 
-		const transparent = new CabinetIrNode("cab-flat", "Flat", { ir: [1] });
+		const transparent = new CabinetIrNode("cab-flat", "Flat", { ir: [1], engine });
 		transparent.prepare(48000);
 		const flatOut = transparent.process(input);
 		expect(flatOut.length).toBe(len);
@@ -138,6 +160,7 @@ describe("CabinetIrNode partitioned convolution", () => {
 		const lowCut = new CabinetIrNode("cab-hp", "Highpassed", {
 			ir: [1],
 			lowCutHz: 500,
+			engine,
 		});
 		lowCut.prepare(48000);
 		const hpOut = lowCut.process(input);
@@ -150,6 +173,7 @@ describe("CabinetIrNode partitioned convolution", () => {
 		const highCut = new CabinetIrNode("cab-lp", "Lowpassed", {
 			ir: [1],
 			highCutHz: 1000,
+			engine,
 		});
 		highCut.prepare(48000);
 		const lpOut = highCut.process(input);
@@ -167,7 +191,7 @@ describe("CabinetIrNode partitioned convolution", () => {
 		for (let i = 0; i < irLen; i++) {
 			ir[i] = (rng() * 2 - 1) * Math.exp(-i / 8000);
 		}
-		const node = new CabinetIrNode("cab-big", "Big", { ir });
+		const node = new CabinetIrNode("cab-big", "Big", { ir, engine });
 		node.prepare(48000);
 
 		const total = 48000;
@@ -199,6 +223,7 @@ describe("CabinetIrNode partitioned convolution", () => {
 		const node = new CabinetIrNode("cab-rs", "Resampled", {
 			ir,
 			irSampleRate: 96000,
+			engine,
 		});
 		node.prepare(48000);
 		const effective = node.getIr();

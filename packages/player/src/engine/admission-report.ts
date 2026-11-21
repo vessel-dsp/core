@@ -81,3 +81,17 @@ export type PlayerLoadedMeasurement = {
 		readonly latencyHostSamples: number | null;
 	} | null;
 };
+
+/**
+ * Player extension on an inbound `ir` slot. The runtime protocol's IR
+ * descriptor carries taps and nothing else: it was written for a chain that
+ * convolved in TypeScript, where a filter needed no engine. The convolution
+ * now runs in `@vessel-dsp/chain`'s C++/WASM convolver, and an
+ * `AudioWorkletGlobalScope` cannot fetch, so the player posts the engine's
+ * bytes beside the taps -- the same contract as the `nam` slot's
+ * `wasmBytes` (which the runtime owns because NAM was always WASM). The
+ * runtime worklet never reads this field.
+ */
+export type PlayerIrSlotWasm = {
+	readonly wasmBytes?: ArrayBuffer;
+};

@@ -1,12 +1,29 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
 	AmpShaperNode,
 	CabinetIrNode,
 	GainNode,
+	instantiateIrConvolver,
 	InputProfileNode,
+	type IrConvolverModule,
 	MasterNode,
 	SignalChain,
 } from "@vessel-dsp/chain";
+
+const GLUE_PATH = join(
+	import.meta.dir,
+	"../../packages/chain/ir-convolver/ir-convolver.js",
+);
+const WASM_PATH = join(
+	import.meta.dir,
+	"../../packages/chain/ir-convolver/ir-convolver.wasm",
+);
+const irFactory = (await import(GLUE_PATH)).default as (options: {
+	wasmBinary: ArrayBufferLike;
+}) => Promise<IrConvolverModule>;
+const irEngine = await instantiateIrConvolver(readFileSync(WASM_PATH), irFactory);
 
 describe("Phase 2: Signal Chain Engine", () => {
 	test("InputProfileNode shapes frequency response based on pickup type", () => {
@@ -28,7 +45,7 @@ describe("Phase 2: Signal Chain Engine", () => {
 	});
 
 	test("CabinetIrNode convolves input signal with impulse response", () => {
-		const cab = new CabinetIrNode("test-cab", "4x12 V30");
+		const cab = new CabinetIrNode("test-cab", "4x12 V30", { engine: irEngine });
 		cab.prepare(48000);
 
 		const impulse = new Float64Array(64);
@@ -125,13 +142,13 @@ describe("Phase 2: Signal Chain Engine", () => {
 		chain.inputProfile.setInputGainDb(4);
 		chain.addNode(new GainNode("boost", "Clean Boost", 12));
 		chain.addNode(new AmpShaperNode("amp", "JCM800"));
-		chain.addNode(new CabinetIrNode("cab", "4x12 Greenback"));
+		chain.addNode(new CabinetIrNode("cab", "4x12 Greenback", { engine: irEngine }));
 
 		const json = chain.toJson("Classic Rock Rig");
 		expect(json).toContain("Classic Rock Rig");
 		expect(json).toContain("humbucker");
 
-		const restored = SignalChain.fromJson(json);
+		const restored = SignalChain.fromJson(json, { irEngine });
 		expect(restored.inputProfile.getConfig().pickupType).toBe("humbucker");
 		expect(restored.inputProfile.getConfig().inputGainDb).toBe(4);
 		expect(restored.length).toBe(3);

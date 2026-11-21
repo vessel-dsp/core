@@ -32,7 +32,9 @@ import {
 import {
 	CabinetIrNode,
 	NamNode,
+	instantiateIrConvolver,
 	instantiateNamEngine,
+	type IrConvolverModule,
 	type NamEngineModule,
 } from "@vessel-dsp/chain";
 
@@ -228,9 +230,25 @@ const irTaps = syntheticIr();
 const irWav = Buffer.from(writeWavFloat32(irTaps, RATE));
 const namText = syntheticNam();
 
+// The C++ convolver, from the chain's vendored files: the bun-side oracles
+// and the page's own engine (posted its bytes below) are the same build.
+const irPackageRoot = resolve(repoRoot, "packages/chain/ir-convolver");
+const irWasm = readFileSync(resolve(irPackageRoot, "ir-convolver.wasm"));
+const irGlueText = readFileSync(resolve(irPackageRoot, "ir-convolver.js"), "utf8");
+const irGlueUrl = pathToFileURL(resolve(irPackageRoot, "ir-convolver.js")).href;
+const irGlueModule = (await import(irGlueUrl)).default as (options: {
+	readonly wasmBinary: ArrayBufferLike;
+}) => Promise<IrConvolverModule>;
+const irEngine: IrConvolverModule = await instantiateIrConvolver(
+	irWasm.buffer.slice(irWasm.byteOffset, irWasm.byteOffset + irWasm.byteLength),
+	irGlueModule,
+);
+
 // The blog circuits the proof plays; override when the website checkout lives elsewhere.
 const BLOG = process.env.BLOG_CIRCUITS ?? "/home/joseph/projects/VesselDSP/website/apps/blog/content/circuits";
-const HEAVY = "/home/joseph/projects/VesselDSP/artifacts/schematics/vessel-dsp/mxr-phase-90.vdsp";
+const HEAVY =
+	process.env.PHASE90_CIRCUIT ??
+	"/home/joseph/projects/VesselDSP/artifacts/schematics/vessel-dsp/mxr-phase-90.vdsp";
 const circuitBufferText = readFileSync(resolve(BLOG, "pickup-buffer-cable-6m.vdsp"), "utf8");
 const circuitFuzzText = readFileSync(resolve(BLOG, "pickup-cable-6m-fuzz.vdsp"), "utf8");
 const circuitPhaseText = readFileSync(HEAVY, "utf8");
@@ -314,6 +332,12 @@ const server = Bun.serve({
 		if (url.pathname === "/nam-engine-glue.js") {
 			return new Response(namGlue, { headers: { "content-type": "text/javascript" } });
 		}
+		if (url.pathname === "/ir-convolver.wasm") {
+			return new Response(irWasm, { headers: { "content-type": "application/wasm" } });
+		}
+		if (url.pathname === "/ir-convolver-glue.js") {
+			return new Response(irGlueText, { headers: { "content-type": "text/javascript" } });
+		}
 		if (url.pathname === "/stim.wav") {
 			return new Response(stimWav, { headers: { "content-type": "audio/wav" } });
 		}
@@ -362,7 +386,7 @@ async function buildOracle(leg: Leg, frames: number): Promise<Oracle> {
 	// TS reference oracle: the TS console through the same chain topology.
 	const tsSlots: ChainSlot[] = [programSlot(program)];
 	if (leg.ir) {
-		const node = new CabinetIrNode("room", "room", { ir: new Float64Array(irTaps), irSampleRate: RATE });
+		const node = new CabinetIrNode("room", "room", { ir: new Float64Array(irTaps), irSampleRate: RATE, engine: irEngine });
 		const irProcessor: ExternalProcessor = {
 			id: "room",
 			produces: "miked",
@@ -429,7 +453,7 @@ async function buildOracle(leg: Leg, frames: number): Promise<Oracle> {
 		wasmSlots.push({ kind: "processor", processor: wrapped.processor, bypassMode: "effect", program } as unknown as ChainSlot);
 	}
 	if (leg.ir) {
-		const node = new CabinetIrNode("room", "room", { ir: new Float64Array(irTaps), irSampleRate: RATE });
+		const node = new CabinetIrNode("room", "room", { ir: new Float64Array(irTaps), irSampleRate: RATE, engine: irEngine });
 		const wasmIrProcessor: ExternalProcessor = {
 			id: "room",
 			produces: "miked",
@@ -497,7 +521,11 @@ async function buildOracle(leg: Leg, frames: number): Promise<Oracle> {
 // loop period, keep the top candidates (periodic content has many
 // near-equal correlation peaks), refine, and decide by maxAbs with a
 // fractional Catmull-Rom refinement.
-function alignWindow(chunk: number[], reference: Float64Array): { shift: number; normalizedMaxAbs: number } {
+function alignWindow(chunk: number[], reference: Float64Array): {
+	shift: number;
+	normalizedMaxAbs: number;
+	correlation: number;
+} {
 	const refPeak = peak(reference);
 	// Zero-mean the chunk: a 2048-sample window holds a non-integer
 	// number of 440 Hz periods, so its DC varies with phase and would
@@ -575,7 +603,27 @@ function alignWindow(chunk: number[], reference: Float64Array): { shift: number;
 			}
 		}
 	}
-	return { shift: bestShift, normalizedMaxAbs: bestDelta / Math.max(refPeak, 1e-9) };
+	// Zero-mean Pearson correlation at the chosen integer shift, for the
+	// cabinet leg's > 0.95 gate: max-abs alone says nothing about whether
+	// the mixed output is the rendered sound or an unrelated quiet signal.
+	const pearson = (shift: number): number => {
+		let refMean = 0;
+		for (let i = 0; i < chunk.length; i += 1) refMean += reference[(shift + i) % reference.length] as number;
+		refMean /= Math.max(1, chunk.length);
+		let num = 0;
+		let denChunk = 0;
+		let denRef = 0;
+		for (let i = 0; i < chunk.length; i += 1) {
+			const a = (chunk[i] as number) - chunkMean;
+			const b = (reference[(shift + i) % reference.length] as number) - refMean;
+			num += a * b;
+			denChunk += a * a;
+			denRef += b * b;
+		}
+		const den = Math.sqrt(denChunk * denRef);
+		return den > 0 ? num / den : 0;
+	};
+	return { shift: bestShift, normalizedMaxAbs: bestDelta / Math.max(refPeak, 1e-9), correlation: pearson(bestShift) };
 }
 
 // ---------------------------------------------------------------------------
@@ -701,6 +749,18 @@ async function runLeg(
 		const steady = chunks.slice(24);
 		const tightPerChunk = steady.map((chunk) => alignWindow(chunk, oracle.wasmChain));
 		const tsPerChunk = steady.map((chunk) => alignWindow(chunk, oracle.tsRef));
+		// The cabinet leg's own proof: an aligned, zero-mean Pearson
+		// correlation of the mixed output against the offline render, and
+		// how many steady windows are actually audible. A loud peak can be
+		// the wrong signal, so the correlation is gated separately.
+		const correlations = tightPerChunk.map((entry) => entry.correlation);
+		const minCorrelation = Math.min(...correlations);
+		const refPeakOverall = peak(oracle.wasmChain);
+		const windowPeakOf = (chunk: number[]): number =>
+			chunk.reduce((best, value) => Math.max(best, Math.abs(value)), 0);
+		const audibleWindows = steady.filter((chunk) => windowPeakOf(chunk) >= 0.05 * refPeakOverall).length;
+		const mostWindows = Math.ceil(steady.length * 0.75);
+		const irProofOk = leg.ir !== true || (minCorrelation >= 0.95 && audibleWindows >= mostWindows);
 		const mean = (values: number[]): number => values.reduce((a, b) => a + b, 0) / Math.max(1, values.length);
 		const normalizedMaxAbs = Math.max(...tightPerChunk.map((entry) => entry.normalizedMaxAbs));
 		const vsTs = Math.max(...tsPerChunk.map((entry) => entry.normalizedMaxAbs));
@@ -747,10 +807,13 @@ async function runLeg(
 		}
 		const waveOk = leg.skipWaveform === true || (normalizedMaxAbs <= tightBound && vsTs <= tsBound);
 		const overrunOk = leg.harvestOnly === true || newOverruns === 0;
-		const pass = !silent && overrunOk && waveOk && cpuLoads.length > 0;
+		const pass = !silent && overrunOk && waveOk && irProofOk && cpuLoads.length > 0;
 		if (!pass) {
 			failures.push(
-				`leg failed: peak=${captured.peak.toFixed(4)} newOverruns=${newOverruns} tight=${normalizedMaxAbs.toExponential(2)} (bound ${tightBound}) ts=${vsTs.toExponential(2)} (bound ${tsBound.toExponential(2)})`,
+				`leg failed: peak=${captured.peak.toFixed(4)} newOverruns=${newOverruns} tight=${normalizedMaxAbs.toExponential(2)} (bound ${tightBound}) ts=${vsTs.toExponential(2)} (bound ${tsBound.toExponential(2)})` +
+					(leg.ir === true
+						? ` ir: corrMin=${minCorrelation.toFixed(4)} (>=0.95) audible=${audibleWindows}/${steady.length} (most=${mostWindows})`
+						: ""),
 			);
 		}
 		if (leg.harvestOnly === true) {
@@ -763,6 +826,7 @@ async function runLeg(
 			`player-proof: leg ${leg.name} peak=${captured.peak.toFixed(4)} rms=${captured.rms.toFixed(4)} ` +
 				`rate=${captured.rate} chunks=${chunks.length} tightMax=${normalizedMaxAbs.toExponential(2)} (<=${tightBound}) ` +
 				`vsTsMax=${vsTs.toExponential(2)} (<=${tsBound.toExponential(2)}, consoleDelta=${oracle.consoleDelta.toExponential(2)}) ` +
+				`corrMin=${minCorrelation.toFixed(4)} audible=${audibleWindows}/${steady.length} ` +
 				`cpuLoadMean=${mean(cpuLoads).toFixed(2)} cpuP95Max=${mean(p95s).toFixed(2)} cpuSessionPeak=${(sessionPeaks[sessionPeaks.length - 1] ?? -1).toFixed(2)} overruns=${lastOverruns} newOverruns=${newOverruns} firstOverrunWindow=${firstOverrunAt} ` +
 				`${pass ? "PASS" : "FAIL"}`,
 		);
@@ -805,7 +869,13 @@ const CAPTURE_SECONDS = 3.2;
 const FRAMES = Math.floor(RATE * CAPTURE_SECONDS);
 
 let failed = false;
-const browser = await playwright.chromium.launch({ headless: true, args: ["--no-sandbox"] });
+const browser = await playwright.chromium.launch({
+	headless: true,
+	// A host whose playwright-core and browser builds were installed apart sets this rather
+	// than relying on playwright's own browser registry.
+	...(process.env.PLAYER_PROOF_CHROMIUM ? { executablePath: process.env.PLAYER_PROOF_CHROMIUM } : {}),
+	args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"],
+});
 try {
 	console.log(`player-proof: chromium ${browser.version()}, worklet ${playerWorklet.length} bytes, dsp wasm ${dspWasm.length} bytes, nam wasm ${namWasm.length} bytes`);
 	for (const leg of legs) {

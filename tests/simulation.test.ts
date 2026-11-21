@@ -1,12 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
 	AmpShaperNode,
 	CabinetIrNode,
 	GainNode,
+	instantiateIrConvolver,
 	InputProfileNode,
+	type IrConvolverModule,
 	RuntimeNode,
 	SignalChain,
 } from "@vessel-dsp/chain";
+
+const IR_GLUE = join(import.meta.dir, "../packages/chain/ir-convolver/ir-convolver.js");
+const IR_WASM = join(import.meta.dir, "../packages/chain/ir-convolver/ir-convolver.wasm");
+const irFactory = (await import(IR_GLUE)).default as (options: {
+	wasmBinary: ArrayBufferLike;
+}) => Promise<IrConvolverModule>;
+const irEngine = await instantiateIrConvolver(readFileSync(IR_WASM), irFactory);
 import { compile, emptyRegistry } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "@vessel-dsp/runtime";
 
@@ -158,7 +169,7 @@ describe("Simulation & Signal Chain Packages", () => {
 			gain: 2.0,
 			master: 0.8,
 		});
-		const cabNode = new CabinetIrNode("cab-4x12", "Vintage 30 4x12");
+		const cabNode = new CabinetIrNode("cab-4x12", "Vintage 30 4x12", { engine: irEngine });
 
 		chain.addNode(pedalNode);
 		chain.addNode(ampNode);

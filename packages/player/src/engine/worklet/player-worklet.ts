@@ -23,6 +23,7 @@
 
 import type { ControlId, Program } from "@vessel-dsp/compiler";
 import type {
+	PlayerIrSlotWasm,
 	PlayerLoadedMeasurement,
 	PlayerLoadMeasurementFlag,
 	PlayerOversampleFlag,
@@ -61,15 +62,20 @@ import {
 } from "@vessel-dsp/runtime";
 import {
 	CabinetIrNode,
+	instantiateIrConvolver,
 	instantiateNamEngine,
 	loadNamModel,
 	namLoudness,
+	type IrConvolverModule,
 	type NamEngineModule,
 } from "@vessel-dsp/chain";
 import createV2DspModule from "@vessel-dsp/runtime/wasm/v2_dsp.cjs";
-// @ts-expect-error -- a vendored build output with no type declarations;
-// resolved by the bundle script's alias to the chain's published glue.
+// A vendored build output with no type declarations; the shape the worklet
+// calls is declared in ./glue-modules.d.ts and the specifier is pinned by
+// the bundle script's alias to the chain's published glue.
 import createNamEngine from "@vessel-dsp/chain/nam-engine.js";
+// Same contract as the NAM glue: its wasm arrives as slot bytes.
+import createIrConvolver from "@vessel-dsp/chain/ir-convolver.js";
 import { playerWorkletProcessorName } from "../processor-name.js";
 
 // A NAM stating a rate this far from the context rate is refused in the
@@ -199,6 +205,7 @@ function createPlayerNamProcessor(options: {
 function createPlayerIrProcessor(options: {
 	readonly id: string;
 	readonly taps: Float32Array;
+	readonly engine: IrConvolverModule;
 	readonly portFullScaleVolts: { readonly input: number | null; readonly output: number | null };
 	readonly produces?: StageCoverage;
 	readonly expects?: StageCoverage;
@@ -208,7 +215,9 @@ function createPlayerIrProcessor(options: {
 	// Partitioned FFT convolution from the chain, wrapped as a chain slot.
 	// Taps arrive already at the context rate (resampling is caller-side on
 	// the main thread), so the node's own rate conversion is a no-op and
-	// its filters stay off: this slot is a pure filter.
+	// its filters stay off: this slot is a pure filter. The convolution is
+	// the chain's C++/WASM engine (no TypeScript fallback exists); the
+	// bytes ride the slot descriptor because this scope cannot fetch.
 	const gain = options.gain ?? 1;
 	const scaled = new Float32Array(options.taps.length);
 	for (let index = 0; index < options.taps.length; index += 1) {
@@ -217,6 +226,7 @@ function createPlayerIrProcessor(options: {
 	const node = new CabinetIrNode(options.id, options.id, {
 		ir: scaled,
 		irSampleRate: options.contextSampleRate,
+		engine: options.engine,
 	});
 	return {
 		id: options.id,
@@ -408,22 +418,37 @@ class PlayerWorkletProcessor extends AudioWorkletProcessor {
 				upstreamOutputVolts = null;
 				continue;
 			}
-			const bypassMode = (descriptor as { readonly bypassMode?: BypassMode }).bypassMode ?? "effect";
-			const bounds = { input: upstreamOutputVolts, output: upstreamOutputVolts };
-			slots.push({
-				kind: "processor",
-				processor: createPlayerIrProcessor({
-					id: descriptor.id,
-					taps: descriptor.taps,
-					portFullScaleVolts: bounds,
-					produces: descriptor.produces,
-					expects: descriptor.expects,
-					gain: descriptor.gain,
-					contextSampleRate: sampleRate,
-				}),
-				bypassMode,
-			} as unknown as ChainSlot);
-			upstreamOutputVolts = bounds.output;
+			if (descriptor.kind === "ir") {
+				// One convolver module per scope, instantiated from the bytes
+				// the host posts on the first IR slot: the worklet memoises
+				// the module itself, so a later load pays a structured clone
+				// and nothing more. No bytes is a refusal by name, not a
+				// cabinet that silently cannot convolve.
+				const slotBytes = (descriptor as V2WorkletSlot & PlayerIrSlotWasm).wasmBytes;
+				if (slotBytes === undefined) {
+					throw new Error(
+						`player worklet: IR slot "${descriptor.id}" arrived without the convolver engine bytes`,
+					);
+				}
+				const irEngine = await instantiateIrConvolver(slotBytes, createIrConvolver);
+				const bypassMode = (descriptor as { readonly bypassMode?: BypassMode }).bypassMode ?? "effect";
+				const bounds = { input: upstreamOutputVolts, output: upstreamOutputVolts };
+				slots.push({
+					kind: "processor",
+					processor: createPlayerIrProcessor({
+						id: descriptor.id,
+						taps: descriptor.taps,
+						engine: irEngine,
+						portFullScaleVolts: bounds,
+						produces: descriptor.produces,
+						expects: descriptor.expects,
+						gain: descriptor.gain,
+						contextSampleRate: sampleRate,
+					}),
+					bypassMode,
+				} as unknown as ChainSlot);
+				upstreamOutputVolts = bounds.output;
+			}
 		}
 		return slots;
 	}
