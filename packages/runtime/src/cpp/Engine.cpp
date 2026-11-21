@@ -1938,6 +1938,21 @@ void Engine::prepare(const EngineOptions& options) {
             scratch.rawNlRhs.assign(size, 0.0);
             scratch.reducedJacobian.assign(pCount * pCount, 0.0);
             scratch.reducedRhs.assign(pCount, 0.0);
+            scratch.linearStampMatrixScratch.assign(static_cast<size_t>(size) * static_cast<size_t>(size), 0.0);
+            scratch.linearStampEmptySolution.assign(static_cast<size_t>(size), 0.0);
+            {
+                // Only the matrix half is kept: the RHS cells are not used (the discard target
+                // is never read), and an incomplete list here costs discard hygiene, not
+                // correctness.
+                std::vector<int32_t> touchedLinearRhsRows;
+                collectTouchedCells(
+                    block,
+                    size,
+                    scratch.nonConstantLinearStampIndices,
+                    scratch.touchedLinearMatrixOffsets,
+                    touchedLinearRhsRows
+                );
+            }
             scratch.cachedControlGeneration = -1;
         }
     }
@@ -3268,7 +3283,8 @@ void Engine::buildLinearBackground(
     double sourceScale,
     int32_t blockIndex,
     double* outMatrix,
-    double* outRhs
+    double* outRhs,
+    bool matrixCurrent
 ) {
     const auto& block = program_.blocks[blockIdx];
     auto& scratch = blockScratch_[blockIdx];
@@ -3277,28 +3293,45 @@ void Engine::buildLinearBackground(
     bool isStandardAudioPass = !dc && (sourceScale == 1.0) && (gmin == GMIN_SIEMENS) && !scratch.baseMatrix.empty();
 
     if (isStandardAudioPass) {
-        std::memcpy(outMatrix, scratch.baseMatrix.data(), size * size * sizeof(double));
         std::memcpy(outRhs, scratch.baseRhs.data(), size * sizeof(double));
+        // Board-p2 row 77: every non-constant linear stamp's matrix write is a function of its
+        // own constants, `dt` and the control positions -- never of the input, the capacitor
+        // state or the sample index (the sources and the companion state live in the RHS). On a
+        // cached standard pass `linearMatrix` therefore already holds every value the loop
+        // below would write, so the matrix copy and the stamps' matrix writes are skipped and
+        // only the RHS is rebuilt. `linearStampMatrixScratch` receives the writes (they are
+        // already in `linearMatrix`); its touched cells are cleared so it cannot grow across
+        // samples.
+        double* stampMatrix = matrixCurrent ? scratch.linearStampMatrixScratch.data() : outMatrix;
+        if (matrixCurrent) {
+            for (int32_t off : scratch.touchedLinearMatrixOffsets) {
+                stampMatrix[off] = 0.0;
+            }
+        } else {
+            std::memcpy(outMatrix, scratch.baseMatrix.data(), size * size * sizeof(double));
+        }
 
-        std::vector<double> emptySolution(size, 0.0);
+        const double* emptySolution = scratch.linearStampEmptySolution.data();
         for (int32_t idx : scratch.nonConstantLinearStampIndices) {
             const auto& stamp = block.stamps[idx];
-            applyStamp(stamp, outMatrix, outRhs, size, block, dt, state, emptySolution.data(), input, false, 1.0, blockIndex, idx);
+            applyStamp(stamp, stampMatrix, outRhs, size, block, dt, state, emptySolution, input, false, 1.0, blockIndex, idx);
         }
 
-        for (int32_t col = 0; col < size; ++col) {
-            outMatrix[0 * size + col] = 0.0;
+        if (!matrixCurrent) {
+            for (int32_t col = 0; col < size; ++col) {
+                outMatrix[0 * size + col] = 0.0;
+            }
+            outMatrix[0] = 1.0;
         }
-        outMatrix[0] = 1.0;
         outRhs[0] = 0.0;
     } else {
         std::memset(outMatrix, 0, size * size * sizeof(double));
         std::memset(outRhs, 0, size * sizeof(double));
 
-        std::vector<double> emptySolution(size, 0.0);
+        const double* emptySolution = scratch.linearStampEmptySolution.data();
         for (int32_t idx : stampIndices) {
             const auto& stamp = block.stamps[idx];
-            applyStamp(stamp, outMatrix, outRhs, size, block, dt, state, emptySolution.data(), input, dc, sourceScale, blockIndex, idx);
+            applyStamp(stamp, outMatrix, outRhs, size, block, dt, state, emptySolution, input, dc, sourceScale, blockIndex, idx);
         }
 
         for (int32_t node = 1; node < block.nodeCount; ++node) {
@@ -3333,6 +3366,13 @@ Engine::SolveResult Engine::iterateEliminated(
     const auto& portIndexOf = scratch.portIndexOf;
     const auto& lIndexOf = scratch.lIndexOf;
 
+    // Board-p2 row 77: the linear background's matrix is the same on every sample of a
+    // standard audio pass whose control generation has not moved, so it is rebuilt only when
+    // the elimination below is. The RHS (input, companion state, time-varying sources) is
+    // always rebuilt.
+    const bool standardAudioPass = !dc && (sourceScale == 1.0) && (gmin == GMIN_SIEMENS) && !scratch.baseMatrix.empty();
+    const bool rebuildElimination = dc || gmin != GMIN_SIEMENS || scratch.cachedControlGeneration != controlGeneration_;
+
     buildLinearBackground(
         blockIdx,
         scratch.linearStampIndices,
@@ -3344,10 +3384,11 @@ Engine::SolveResult Engine::iterateEliminated(
         sourceScale,
         static_cast<int32_t>(blockIdx),
         scratch.linearMatrix.data(),
-        scratch.linearRhs.data()
+        scratch.linearRhs.data(),
+        standardAudioPass && !rebuildElimination
     );
 
-    if (dc || gmin != GMIN_SIEMENS || scratch.cachedControlGeneration != controlGeneration_) {
+    if (rebuildElimination) {
         for (int32_t i = 0; i < lCount; ++i) {
             int32_t gRow = lRows[i];
             for (int32_t j = 0; j < lCount; ++j) {

@@ -322,6 +322,25 @@ struct BlockScratch {
 
     std::vector<double> linearMatrix;
     std::vector<double> linearRhs;
+    /**
+     * Board-p2 row 77: the standard audio pass's linear matrix depends only on the stamps'
+     * constants, `dt` and the control positions -- never on the input, the capacitor state or
+     * the sample index -- so once built for a `controlGeneration` it is kept and only the RHS
+     * is rebuilt per sample. The linear stamps still need a matrix pointer to write into, and
+     * their matrix writes are already in `linearMatrix`; this is that discard target. It holds
+     * no live state: the cells the linear stamps write are cleared before each use, only so the
+     * buffer does not accumulate across samples.
+     */
+    std::vector<double> linearStampMatrixScratch;
+    /** Cells the non-constant linear stamps write, from `collectTouchedCells`. */
+    std::vector<int32_t> touchedLinearMatrixOffsets;
+    /**
+     * Zero placeholder passed to linear stamps as the Newton iterate. Every linear stamp kind
+     * ignores it on the standard audio pass (the reference console's `EMPTY_SOLUTION` notes the
+     * same), and the one that reads it (macro-audio-source, DC only) reads a zero vector either
+     * way. Sized once in `prepare` so the audio thread stops allocating it per sample.
+     */
+    std::vector<double> linearStampEmptySolution;
     std::vector<double> llMatrix; // lCount * lCount
     std::vector<int32_t> permutation; // lCount
     std::vector<double> zMatrix; // portCount * lCount (flat)
@@ -736,7 +755,8 @@ private:
         double sourceScale,
         int32_t blockIndex,
         double* outMatrix,
-        double* outRhs
+        double* outRhs,
+        bool matrixCurrent
     );
 };
 
