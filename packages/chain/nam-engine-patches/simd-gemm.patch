@@ -1,0 +1,213 @@
+diff --git a/core/NAM/conv1d.cpp b/core/NAM/conv1d.cpp
+index 8ae8ff4..f1ea106 100644
+--- a/core/NAM/conv1d.cpp
++++ b/core/NAM/conv1d.cpp
+@@ -51,6 +51,11 @@ void Conv1D::set_weights_(std::vector<float>::iterator& weights)
+   }
+   for (long i = 0; i < this->_bias.size(); i++)
+     this->_bias(i) = *(weights++);
++#ifdef NAM_SIMD_GEMM
++  _simd_weights.resize(this->_weight.size());
++  for (std::size_t k = 0; k < this->_weight.size(); k++)
++    _simd_weights[k] = this->_weight[k].data();
++#endif
+ }
+ 
+ void Conv1D::set_size_(const int in_channels, const int out_channels, const int kernel_size, const bool do_bias,
+@@ -135,6 +140,9 @@ void Conv1D::SetMaxBufferSize(const int maxBufferSize)
+   // Reset() will calculate storage size as: 2 * max_lookback + max_buffer_size
+   _input_buffer.SetMaxLookback(receptive_field);
+   _input_buffer.Reset(in_channels, maxBufferSize);
++#ifdef NAM_SIMD_GEMM
++  _simd_taps.assign((std::size_t)get_kernel_size(), nullptr);
++#endif
+ 
+   // Pre-allocate output matrix
+   const long out_channels = get_out_channels();
+@@ -148,6 +156,27 @@ void Conv1D::Process(const Eigen::MatrixXf& input, const int num_frames)
+   // Write input to ring buffer
+   _input_buffer.Write(input, num_frames);
+ 
++#ifdef NAM_SIMD_GEMM
++  // Every non-depthwise convolution (any channel count, kernel size, dilation,
++  // gated or grouped) goes through one kernel. Grouped weights are stored as a
++  // block-diagonal full matrix, so the same product is correct, just sparse.
++  if (!this->_is_depthwise && !this->_weight.empty())
++  {
++    const int out_ch = (int)get_out_channels();
++    const int in_ch = (int)get_in_channels();
++    const int kernel_size = (int)this->_weight.size();
++    for (int k = 0; k < kernel_size; k++)
++    {
++      const long offset = this->_dilation * (k + 1 - (long)kernel_size);
++      _simd_taps[(std::size_t)k] = _input_buffer.Read(num_frames, -offset).data();
++    }
++    simd_gemm(_output.data(), out_ch, out_ch, num_frames, _simd_taps.data(), in_ch, in_ch,
++              _simd_weights.data(), kernel_size, this->_bias.size() > 0 ? this->_bias.data() : nullptr);
++    _input_buffer.Advance(num_frames);
++    return;
++  }
++#endif
++
+   // Note: setZero is deferred - only called for paths that need it (those using +=)
+   // Fused kernel paths use direct assignment (=) and skip setZero
+ 
+diff --git a/core/NAM/conv1d.h b/core/NAM/conv1d.h
+index 8f00686..4104583 100644
+--- a/core/NAM/conv1d.h
++++ b/core/NAM/conv1d.h
+@@ -3,6 +3,9 @@
+ #include <Eigen/Dense>
+ #include <vector>
+ #include "ring_buffer.h"
++#ifdef NAM_SIMD_GEMM
++  #include "simd_gemm.h"
++#endif
+ 
+ namespace nam
+ {
+@@ -132,6 +135,13 @@ protected:
+ private:
+   RingBuffer _input_buffer; // Ring buffer for input (channels x buffer_size)
+   Eigen::MatrixXf _output; // Pre-allocated output buffer (out_channels x maxBufferSize)
++#ifdef NAM_SIMD_GEMM
++  // One entry per kernel tap, filled in Process(). Sized at SetMaxBufferSize so the
++  // audio path never allocates.
++  std::vector<const float*> _simd_taps;
++  // One weight-matrix pointer per kernel tap, filled when the weights are loaded.
++  std::vector<const float*> _simd_weights;
++#endif
+   int _max_buffer_size = 0; // Stored maxBufferSize
+ };
+ } // namespace nam
+diff --git a/core/NAM/dsp.cpp b/core/NAM/dsp.cpp
+index c83bf0c..1d88f86 100644
+--- a/core/NAM/dsp.cpp
++++ b/core/NAM/dsp.cpp
+@@ -9,6 +9,9 @@
+ #include <unordered_set>
+ 
+ #include "dsp.h"
++#ifdef NAM_SIMD_GEMM
++  #include "simd_gemm.h"
++#endif
+ #define tanh_impl_ std::tanh
+ // #define tanh_impl_ fast_tanh_
+ 
+@@ -440,6 +443,18 @@ void nam::Conv1x1::process_(const Eigen::Ref<const Eigen::MatrixXf>& input, cons
+   bool bias_fused = false;
+ #endif
+ 
++#ifdef NAM_SIMD_GEMM
++  if (!this->_is_depthwise && this->_weight.size() > 0)
++  {
++    const float* taps[1] = {input.data()};
++    const float* weights[1] = {this->_weight.data()};
++    const int in_stride = (int)input.outerStride();
++    simd_gemm(_output.data(), (int)get_out_channels(), (int)get_out_channels(), num_frames, taps, in_stride,
++              (int)get_in_channels(), weights, 1, this->_do_bias ? this->_bias.data() : nullptr);
++    return;
++  }
++#endif
++
+   if (this->_is_depthwise)
+   {
+     // Depthwise convolution: efficient element-wise multiplication
+diff --git a/core/NAM/simd_gemm.h b/core/NAM/simd_gemm.h
+new file mode 100644
+index 0000000..99a65f2
+--- /dev/null
++++ b/core/NAM/simd_gemm.h
+@@ -0,0 +1,92 @@
++#pragma once
++// Row 82: one small-matrix float32 kernel for NAM's 1x1 and dilated convolutions.
++//
++// Both call sites compute the same thing:
++//
++//   out(o, f) = bias(o) + sum_k sum_i  W_k(o, i) * in_k(i, f)
++//
++// with column-major storage: out(o,f) at out[f * out_stride + o], W_k(o,i) at
++// weights[k][i * out_ch + o], in_k(i,f) at in_k[f * in_stride + i].
++//
++// A column of the output is computed as an outer product accumulation over the
++// input channels: one scalar is broadcast across four adjacent output rows and
++// multiplied by four contiguous weights.  Adjacent output rows are contiguous in
++// this layout, so the four lanes are useful work and no horizontal reduction is
++// needed.  Taps are fused into one accumulator, so the output column is written
++// once per call instead of once per tap.
++//
++// The summation order (taps outer, input channels inner, per output row) differs
++// from the Eigen/scalar reference; the harness grades that difference against the
++// baseline (peak |delta| and residual RMS), it is not bit-identical by design.
++#include <cstddef>
++
++#if defined(__wasm_simd128__)
++  #include <wasm_simd128.h>
++  #define NAM_SIMD_GEMM_AVAILABLE 1
++#endif
++
++namespace nam
++{
++#if defined(NAM_SIMD_GEMM_AVAILABLE)
++template <int ROWS>
++inline void simd_gemm_tile(float* out_col, const int out_ch, const int num_frames_unused, const int f,
++                           const float* const* in, const int in_stride, const int in_ch,
++                           const float* const* weights, const int kernel_size, const float* bias, const int o0)
++{
++  (void)num_frames_unused;
++  v128_t acc[ROWS / 4];
++  for (int r = 0; r < ROWS / 4; r++)
++    acc[r] = (bias != nullptr) ? wasm_v128_load(bias + o0 + 4 * r) : wasm_f32x4_const_splat(0.0f);
++
++  for (int k = 0; k < kernel_size; k++)
++  {
++    const float* ip = in[k] + (std::size_t)f * (std::size_t)in_stride;
++    const float* wp = weights[k];
++    for (int i = 0; i < in_ch; i++)
++    {
++      const v128_t va = wasm_f32x4_splat(ip[i]);
++      const float* wrow = wp + (std::size_t)i * (std::size_t)out_ch + o0;
++      for (int r = 0; r < ROWS / 4; r++)
++        acc[r] = wasm_f32x4_add(acc[r], wasm_f32x4_mul(va, wasm_v128_load(wrow + 4 * r)));
++    }
++  }
++
++  float* dst = out_col + o0;
++  for (int r = 0; r < ROWS / 4; r++)
++    wasm_v128_store(dst + 4 * r, acc[r]);
++}
++#endif
++
++inline void simd_gemm(float* out, const int out_stride, const int out_ch, const int num_frames,
++                      const float* const* in, const int in_stride, const int in_ch,
++                      const float* const* weights, const int kernel_size, const float* bias)
++{
++  for (int f = 0; f < num_frames; f++)
++  {
++    float* out_col = out + (std::size_t)f * (std::size_t)out_stride;
++#if defined(NAM_SIMD_GEMM_AVAILABLE)
++    int o = 0;
++    for (; o + 16 <= out_ch; o += 16)
++      simd_gemm_tile<16>(out_col, out_ch, num_frames, f, in, in_stride, in_ch, weights, kernel_size, bias, o);
++    for (; o + 8 <= out_ch; o += 8)
++      simd_gemm_tile<8>(out_col, out_ch, num_frames, f, in, in_stride, in_ch, weights, kernel_size, bias, o);
++    for (; o + 4 <= out_ch; o += 4)
++      simd_gemm_tile<4>(out_col, out_ch, num_frames, f, in, in_stride, in_ch, weights, kernel_size, bias, o);
++#else
++    int o = 0;
++#endif
++    for (; o < out_ch; o++)
++    {
++      float sum = (bias != nullptr) ? bias[o] : 0.0f;
++      for (int k = 0; k < kernel_size; k++)
++      {
++        const float* ip = in[k] + (std::size_t)f * (std::size_t)in_stride;
++        const float* wp = weights[k];
++        for (int i = 0; i < in_ch; i++)
++          sum += wp[(std::size_t)i * (std::size_t)out_ch + o] * ip[i];
++      }
++      out_col[o] = sum;
++    }
++  }
++}
++} // namespace nam

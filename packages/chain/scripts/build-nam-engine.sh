@@ -52,6 +52,18 @@ if [ "$CORE_REV" != "$EXPECT_CORE_REV" ]; then
 	exit 1
 fi
 
+# Row 82: one SIMD128 kernel for the 1x1 and dilated-convolution products (all non-depthwise
+# shapes), applied to the checked-out upstream source. It is a patch rather than a fork so the
+# pinned revision stays the pin. Reverse-check first, so re-running in the same workdir is
+# idempotent.
+SIMD_PATCH="$REPO_ROOT/nam-engine-patches/simd-gemm.patch"
+if git -C "$SRC" apply --reverse --check "$SIMD_PATCH" 2>/dev/null; then
+	echo "SIMD kernel patch already applied"
+else
+	git -C "$SRC" apply "$SIMD_PATCH"
+	echo "Applied $SIMD_PATCH"
+fi
+
 cd "$SRC"
 # **Recursive**, and this is the one thing that silently breaks the build if you get it wrong.
 # `core/NAM/wavenet/` holds model.cpp, a2_fast.cpp and slimmable.cpp -- the architecture
@@ -62,7 +74,7 @@ mapfile -t NAM_SOURCES < <(find core/NAM -name '*.cpp' | sort)
 echo "Compiling ${#NAM_SOURCES[@]} core sources + nam-engine.cpp"
 
 mkdir -p "$WORK/out"
-# Flags transcribed from wasm/CMakeLists.txt at the pinned revision, with TWO deliberate changes:
+# Flags transcribed from wasm/CMakeLists.txt at the pinned revision, with THREE deliberate changes:
 #
 # 1. `-O3 -flto` where upstream has `-Os`. Measured on the three bundled captures (board-p2 row 78/79):
 #    bit-identical output on the chord and riff takes of all three, and 14-23 % cheaper per block in
@@ -73,10 +85,13 @@ mkdir -p "$WORK/out"
 #    worklet made Vite externalise `node:module` into a SECOND chunk, which an AudioWorkletGlobalScope
 #    cannot load -- it has no module loader. The engine still runs fine under Bun for
 #    `scripts/check-nam-engine.ts`, because we always pass `wasmBinary` and never fetch or read a file.
+# 3. `-DNAM_SIMD_GEMM` enables the small-matrix kernel in `nam-engine-patches/simd-gemm.patch`;
+#    measured in board-p2 row 82: 62-63 % cheaper per 128-sample block on all three bundled
+#    captures, both takes, in-process and in Chromium, inside the 1e-4 peak / -80 dB bound.
 # Keep the rest in step when bumping the pinned revision.
 em++ wasm/nam-engine.cpp "${NAM_SOURCES[@]}" \
 	-I core -I core/Dependencies/eigen -I core/Dependencies/nlohmann \
-	-DNAM_SAMPLE_FLOAT -DEIGEN_STACK_ALLOCATION_LIMIT=0 -DNAM_USE_INLINE_GEMM \
+	-DNAM_SAMPLE_FLOAT -DEIGEN_STACK_ALLOCATION_LIMIT=0 -DNAM_USE_INLINE_GEMM -DNAM_SIMD_GEMM \
 	-std=c++20 -O3 -flto -msimd128 -fwasm-exceptions -fvisibility=hidden \
 	-sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createNamEngine \
 	-sENVIRONMENT=web,worker -sALLOW_MEMORY_GROWTH=1 \
