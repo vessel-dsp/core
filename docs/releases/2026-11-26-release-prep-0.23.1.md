@@ -1,6 +1,14 @@
 # Release prep: core 0.19.0 / compiler 0.23.1 / runtime 0.20.2 / chain 0.1.34 / player 0.2.32 (2026-11-26, ten registry parts)
 
-**Status: PREPARED (versions final). Publish by tag from main, one tag at a time, in the order below.**
+**Status: PUBLISHED 2026-11-26 (owner: "push and release").** Four tags live on npm, published by CI
+with provenance from main `859829e`, one at a time, each after the previous was visible on
+the registry: `compiler-v0.23.1` (run 45864528385), `runtime-v0.20.2` (45865083379, including
+its cross-console agreement step), `chain-v0.1.34` (45866138802), `player-v0.2.32`
+(45866655803). Checked from the published compiler tarball in a clean install: BC639, PN200,
+AC125, NTE85, 2N5484, OA91, BZX85C27, TL064, NTE778A and 1N456A resolve in the part catalog;
+NTE112 and 2N2097A do not, as intended. The website still pins compiler 0.22.0 / runtime
+0.19.1 / chain 0.1.29 and has not moved; moving it also pulls in the 0.23.0 op-amp bias and
+offset law and the runtime/chain changes since 0.19.1/0.1.29, so it is a separate step.
 Prepared 2026-11-26 on branch `indiejoseph/release-0231` from origin main `708f200`
 (chain 0.1.33 / player 0.2.31 prep) plus the registry commits `12141c4`, `a48a892`,
 `bd9b122`, `0ce8b8b` (the two worker branches merged) and `db8761a` (1N456A), plus this
