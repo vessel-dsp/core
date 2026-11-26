@@ -1299,7 +1299,7 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 			value: 1e6,
 			basis: "datasheet",
 			source:
-				"TL064/datasheets/tl064.pdf (TI SLOS078N, rev Aug 2023) 6.7 p8, Electrical " +
+				"TL062/datasheets/tl062.pdf (TI SLOS078N, rev Aug 2023; the one document covers the TL061, TL062 and TL064) 6.7 p8, Electrical " +
 				"Characteristics for TL06xC and TL06xxC (VCC+- = +-15 V, RL = 10 kOhm, TA = 25C): " +
 				"'B1 | Unity-gain bandwidth | RL = 10 kOhm, TA = 25C | TYP 1 | MHz' in the " +
 				"TL061C, TL062C, TL064C column.",
