@@ -1289,6 +1289,22 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 				"states a bias direction.",
 		}),
 	},
+	{
+		// TL06x sheet, same document as the TL061/TL062 record above: the TL064C column
+		// prints a TYP unity-gain bandwidth of 1 MHz. TL074's 5.25 MHz is a different
+		// part and is not borrowed. The bare TL064 and the two package orderables the
+		// sheet lists (TL064CN PDIP-N, TL064CD SOIC-D) take the C column.
+		partIds: ["TL064", "TL064CN", "TL064CD"],
+		gainBandwidthHz: {
+			value: 1e6,
+			basis: "datasheet",
+			source:
+				"TL064/datasheets/tl064.pdf (TI SLOS078N, rev Aug 2023) 6.7 p8, Electrical " +
+				"Characteristics for TL06xC and TL06xxC (VCC+- = +-15 V, RL = 10 kOhm, TA = 25C): " +
+				"'B1 | Unity-gain bandwidth | RL = 10 kOhm, TA = 25C | TYP 1 | MHz' in the " +
+				"TL061C, TL062C, TL064C column.",
+		},
+	},
 ]);
 
 /** Op-amp ids this catalog holds whose datasheet states no TYP gain-bandwidth figure, and why. */

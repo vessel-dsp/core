@@ -1290,6 +1290,78 @@ const entries: readonly PartEntry[] = [
 		}
 	},
 
+	// NTE Electronics NTE778A (and NTE778SM, same IC in SOIC-8), from the NTE datasheet
+	// "NTE778A & NTE778SM Integrated Circuit Dual Operational Amplifier" (p2; mechanical
+	// drawing p3):
+	// Large Signal Voltage Gain row, TA = +25 C: 'VO = ±10V, RL = 2kΩ | MIN 20 | TYP 200 | – |
+	// V/mV' (the sheet's only gain row; 200 V/mV = 200000 used as `openLoopGain`). The
+	// sheet's Pin Connection Diagram prints the standard dual-op-amp DIP-8 order:
+	// 'Output 1 1 ... 8 V (+) / Invert Input 1 2 ... 7 Output 2 / Non-Invert Input 1 3 ...
+	// 6 Invert Input 2 / V (-) 4 ... 5 Non-Invert Input 2'. The model is copied from the
+	// TL072 family entry, which is the same pinout; only the gain is NTE's printed TYP.
+	// NTE778SM is not registered (not requested); NTE778A is the 8-Lead DIP.
+	{
+		"partIds": [
+			"NTE778A"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [],
+		"model": {
+			"kind": "sections",
+			"pinout": [
+				"OUT_B",
+				"IN_B_MINUS",
+				"IN_B_PLUS",
+				"VEE",
+				"IN_A_PLUS",
+				"IN_A_MINUS",
+				"OUT_A",
+				"VCC"
+			],
+			"packagePinNumbers": {
+				"numbers": [
+				"7",
+				"6",
+				"5",
+				"4",
+				"3",
+				"2",
+				"1",
+				"8"
+				],
+				"source": "NTE778A datasheet p2 Pin Connection Diagram: Output 1-1, Invert Input 1-2, Non-Invert Input 1-3, V(-)-4, Non-Invert Input 2-5, Invert Input 2-6, Output 2-7, V(+)-8"
+			},
+			"sections": [
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 200000
+					},
+					"terminals": [
+						2,
+						1,
+						0
+					]
+				},
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 200000
+					},
+					"terminals": [
+						4,
+						5,
+						6
+					]
+				}
+			]
+		}
+	},
+
 // Mitsubishi M5218L, from "MITSUBISHI <LINEAR ICs> M5218L, P, FP / M5R4558P - DUAL LOW-NOISE
 	// OPERATIONAL AMPLIFIERS (DUAL POWER SUPPLY TYPE)", databook pages 2-50 to 2-54. The scan
 	// carries no document number or date; its pin-configuration box labels the SIP outline
@@ -9720,6 +9792,161 @@ const entries: readonly PartEntry[] = [
 						"railHigh": null,
 						"railLow": null,
 						"openLoopGain": 200000
+					},
+					"terminals": [
+						11,
+						12,
+						13
+					]
+				}
+			]
+		}
+	},
+
+	// TI TL064 quad JFET-input op-amp, from "TL061, TL061A, TL061B, TL062, TL062A,
+	// TL062B, TL064, TL064A, TL064B" SLOS078N (Nov 1978, revised Aug 2023):
+	// 6.7 Electrical Characteristics for TL06xC and TL06xxC (VCC+- = +-15 V, TA = 25C,
+	// VO = 0 V): 'AVD | Large-signal differential voltage amplification | VO = +-10 V,
+	// RL >= 2 kOhm | TA = 25C MIN 3 TYP 6 | V/mV' in the TL061C, TL062C, TL064C
+	// column. Used as `openLoopGain: 6000` (6 V/mV), the printed TYP -- not the TL074
+	// entry's 200 V/mV. Pinout: the sheet's own Table 5-1 Pin Functions TL064
+	// (D, J, N, NS, PW, W): 1 1OUT, 2 1IN-, 3 1IN+, 4 VCC+, 5 2IN+, 6 2IN-, 7 2OUT,
+	// 8 3OUT, 9 3IN-, 10 3IN+, 11 VCC-, 12 4IN+, 13 4IN-, 14 4OUT. TL064CN (PDIP-N)
+	// and TL064CD (SOIC-D) are orderables the sheet lists.
+	{
+		"partIds": [
+			"TL064",
+			"TL064CN",
+			"TL064CD"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [
+			[
+				"OUT_A_pin1"
+			],
+			[
+				"INVERTING_A_pin2"
+			],
+			[
+				"NONINVERTING_A_pin3"
+			],
+			[
+				"V_PLUS_pin4"
+			],
+			[
+				"NONINVERTING_B_pin5"
+			],
+			[
+				"INVERTING_B_pin6"
+			],
+			[
+				"OUT_B_pin7"
+			],
+			[
+				"OUT_C_pin8"
+			],
+			[
+				"INVERTING_C_pin9"
+			],
+			[
+				"NONINVERTING_C_pin10"
+			],
+			[
+				"V_MINUS_pin11"
+			],
+			[
+				"NONINVERTING_D_pin12"
+			],
+			[
+				"INVERTING_D_pin13"
+			],
+			[
+				"OUT_D_pin14"
+			]
+		],
+		"model": {
+			"kind": "sections",
+			"pinout": [
+				"OUT_A",
+				"IN_A_MINUS",
+				"IN_A_PLUS",
+				"VCC",
+				"IN_B_PLUS",
+				"IN_B_MINUS",
+				"OUT_B",
+				"OUT_C",
+				"IN_C_MINUS",
+				"IN_C_PLUS",
+				"VEE",
+				"IN_D_PLUS",
+				"IN_D_MINUS",
+				"OUT_D"
+			],
+			"packagePinNumbers": {
+				"numbers": [
+				"1",
+				"2",
+				"3",
+				"4",
+				"5",
+				"6",
+				"7",
+				"8",
+				"9",
+				"10",
+				"11",
+				"12",
+				"13",
+				"14"
+				],
+				"source": "TI SLOS078N Table 5-1 Pin Functions TL064 (D, J, N, NS, PW, W): 1OUT-1, 1IN-minus-2, 1IN-plus-3, VCC-plus-4, 2IN-plus-5, 2IN-minus-6, 2OUT-7, 3OUT-8, 3IN-minus-9, 3IN-plus-10, VCC-minus-11, 4IN-plus-12, 4IN-minus-13, 4OUT-14"
+			},
+			"sections": [
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 6000
+					},
+					"terminals": [
+						2,
+						1,
+						0
+					]
+				},
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 6000
+					},
+					"terminals": [
+						4,
+						5,
+						6
+					]
+				},
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 6000
+					},
+					"terminals": [
+						9,
+						8,
+						7
+					]
+				},
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 6000
 					},
 					"terminals": [
 						11,

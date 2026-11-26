@@ -925,19 +925,21 @@ describe("wave-4 fill inventory", () => {
 		// spelling in the DS-2 source, no Ge mark).
 		// Op-amp input imperfections (X21): 14 existing records gain bias/offset fields in place and four
 		// bias-only records join them (uPC4558, LM1458, the legacy TL07x/TL08x C grade, TL072IP), 26 + 4.
-		expect(opampRegistryRecords).toHaveLength(30);
-		expect(zenerRegistryRecords).toHaveLength(35);
+		// Diodes/opamp task (2026-11-26): one derived germanium diode row (Mullard OA91, form 4),
+		// one zener row (Vishay BZX85C27) and one op-amp GBW row (TL064, 1 MHz TYP).
+		expect(opampRegistryRecords).toHaveLength(31);
+		expect(zenerRegistryRecords).toHaveLength(36);
 		expect(jfetRegistryRecords).toHaveLength(28);
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
 		expect(bjtRegistryRecords).toHaveLength(120);
-		expect(diodeRegistryRecords).toHaveLength(22);
+		expect(diodeRegistryRecords).toHaveLength(23);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(30 + 120 + 22 + 2 + 35 + 28 + 7 + 8 + 1 + 5 + 2);
+		expect(partRegistryData).toHaveLength(31 + 120 + 23 + 2 + 36 + 28 + 7 + 8 + 1 + 5 + 2);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {

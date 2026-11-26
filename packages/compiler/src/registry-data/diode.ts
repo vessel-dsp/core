@@ -15,8 +15,9 @@
 //
 // Wave-1/2 verdict (empty by verdict, not by omission) is superseded for the eleven
 // parts below plus 1N914: every entry was read from a manufacturer-published model file
-// in this run. No entry is derived from a datasheet here (form 4 needs two printed
-// typical (If, Vf) points and never met). Typed aliases: one -- `1S-188FM` on the
+// in this run. The only datasheet-derived entry is OA91 at the end (form 4 met by the
+// Mullard March 1968 sheet's printed TYP points); the older rows have none.
+// Typed aliases: one -- `1S-188FM` on the
 // 1S188FM record below is the hyphenated spelling the BOSS OC-2 service notes print
 // for these same diodes (legend row L, Ge symbol); a `DI_` model-name prefix would
 // not be an equivalence claim, and no file below states one.
@@ -1481,6 +1482,55 @@ export const diodeRegistryRecords: readonly PartDataEntry[] = definePartData([
 					"packet-study/boss-oc-2/capture/d10-iv/2026-10-28-d10-d11-iv.json",
 				measurementEvidenceSha256:
 					"a28f4ad8df940a8df98490600956eeeb207693cd907444a4709117db0ea75b7a",
+			},
+		},
+	},
+	{
+		// Mullard OA91 germanium diode, DO-7 (March 1968 factory sheet). First
+		// datasheet-derived diode pair in the file: the sheet prints three TYP forward
+		// points, so form 4 is met without a community card. The low-current pair
+		// (0.1 mA, 10 mA) is used; the 30 mA row is not, because the sheet prints no
+		// series-resistance row and the no-RS two-point fit cannot carry it. The
+		// Bordodynov card below is a three-parameter fit to the same curve (Rs 65.98);
+		// it is recorded in the note, never used as the value.
+		partIds: ["OA91"],
+		class: "diode",
+		material: "germanium", // the cited sheet heads the part 'GERMANIUM DIODE'.
+		note:
+			"The sheet's 30 mA TYP point (2.1 V) is not reproduced by the no-RS two-point " +
+			"fit (model 1.473 V at 30 mA); the sheet prints no series-resistance row. " +
+			"Bordodynov's published card (http://bordodynov.ltwiki.org/lib.zip, " +
+			"lib/cmp/standard.dio line 86) is a three-parameter fit to the same diode " +
+			"(Is=19.43u, N=2.986, Rs=65.98): its N sits below this record's no-RS fit " +
+			"because the card carries Rs 65.98. Recorded as an alternative fit, not used.",
+		params: {
+			saturationCurrent: {
+				value: 4.4367e-5,
+				basis: "derived",
+				source:
+					"Mullard OA91 GERMANIUM DIODE factory sheet (March 1968, p1, scanned; read " +
+					"visually), CHARACTERISTICS (Tamb = 25 °C): 'IF = 0.1 mA VF typ. 0.18 0.1 to " +
+					"0.25'; 'IF = 10 mA VF typ. 1.2 0.65 to 1.9'; 'IF = 30 mA VF typ. 2.1 1.0 to " +
+					"3.3' V. Saved as oa91-mullard-1968.pdf (OCR transcription: " +
+					"oa91-mullard-1968-ocr.txt).",
+				derivation:
+					"Two printed typical (If,Vf) points (form 4): (0.1 mA, 0.18 V) and (10 mA, " +
+					"1.2 V). n = (1.2 - 0.18) / (Vt * ln(10/0.1)) = 1.02 / (0.025852 * 4.605170) " +
+					"= 8.5676; IS = 1e-4 / exp(0.18 / (8.5676 * 0.025852)) = 4.4367e-5 A. No RS " +
+					"row is printed, so the stamp keeps the class 1.0 ohm; the implied 30 mA Vf " +
+					"is 1.473 V against the printed TYP 2.1 V (disclosed in the note).",
+			},
+			emissionCoefficient: {
+				value: 8.5676,
+				basis: "derived",
+				source:
+					"Mullard OA91 GERMANIUM DIODE factory sheet (March 1968, p1, scanned; read " +
+					"visually), CHARACTERISTICS (Tamb = 25 °C): same two typical points, OA91 " +
+					"(0.18 V at 0.1 mA; 1.2 V at 10 mA). Saved as oa91-mullard-1968.pdf (OCR " +
+					"transcription: oa91-mullard-1968-ocr.txt).",
+				derivation:
+					"n = (1.2 - 0.18) / (Vt * ln(10/0.1)) = 8.5676 (form 4; a fit value, " +
+					"disclosed -- the 1N60 N 3.7531 precedent).",
 			},
 		},
 	},

@@ -661,4 +661,22 @@ export const zenerRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Vishay BZX85C27, 27 V nominal 1.3 W zener in the BZX85 series (DO-41). The
+		// sheet prints a NOM. column, so the nominal-voltage convention takes the printed
+		// 27 V directly (not a midpoint of the 25.1..28.9 V tolerance band).
+		partIds: ["BZX85C27"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 27,
+				basis: "datasheet",
+				source:
+					"Vishay BZX85 (document 85607, Rev. 2.9, 17-Sep-2025) p2, ELECTRICAL " +
+					"CHARACTERISTICS (Tamb = 25 °C, unless otherwise specified), ZENER VOLTAGE " +
+					"RANGE VZ at IZT1 'MIN. NOM. MAX.': 'BZX85C27 25.1 27 28.9 8 0.25 < 0.5 " +
+					"20 < 30 < 750 0.06 0.095 41' (NOM. 27 V at IZT1 = 8 mA)",
+			},
+		},
+	},
 ]);
