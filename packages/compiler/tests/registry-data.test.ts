@@ -925,19 +925,24 @@ describe("wave-4 fill inventory", () => {
 		// spelling in the DS-2 source, no Ge mark).
 		// Op-amp input imperfections (X21): 14 existing records gain bias/offset fields in place and four
 		// bias-only records join them (uPC4558, LM1458, the legacy TL07x/TL08x C grade, TL072IP), 26 + 4.
+		// Discrete registry task A (2026-11-26): BC639 BF-only (onsemi 40-160 bin geomean 80; the
+		// 150 mA bin disclosed off-point), PN200 BF-only (Fairchild PNP 100-450 geomean 212.13;
+		// PN200A is a different gain bin), AC125 Ge PNP BF 100 TYP + IS 3.44e-5 (Mullard 2 mA VBE
+		// TYP 105 mV), NTE85 IS 2.52e-14 + BF 173.2 (NTE 100-300 bin); 2N5484 full channel
+		// (Central 0.3-3.0 V and 1.0-5.0 mA midpoints).
 		expect(opampRegistryRecords).toHaveLength(30);
 		expect(zenerRegistryRecords).toHaveLength(35);
-		expect(jfetRegistryRecords).toHaveLength(28);
+		expect(jfetRegistryRecords).toHaveLength(29);
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
-		expect(bjtRegistryRecords).toHaveLength(120);
+		expect(bjtRegistryRecords).toHaveLength(124);
 		expect(diodeRegistryRecords).toHaveLength(22);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(30 + 120 + 22 + 2 + 35 + 28 + 7 + 8 + 1 + 5 + 2);
+		expect(partRegistryData).toHaveLength(30 + 124 + 22 + 2 + 35 + 29 + 7 + 8 + 1 + 5 + 2);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {

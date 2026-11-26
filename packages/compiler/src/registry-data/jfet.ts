@@ -1000,4 +1000,38 @@ export const jfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Discrete registry task A (2026-11-26). Central R1 (2-May-2014), same sheet as
+		// the 2N5485 row above: IDSS and VGS(off) print MIN/MAX only (no TYP), so both
+		// are arithmetic midpoints (form 2) and Beta follows by the square law (form 3).
+		// Gate terms stay class defaults (reverse IGSS only, never forward).
+		partIds: ["2N5484"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -1.65,
+				basis: "derived",
+				source:
+					"2N5485/datasheets/central-2n5484-2n5485-2n5486.pdf (Central Semiconductor " +
+					"2N5484/2N5485/2N5486, R1 2-May-2014) p1, ELECTRICAL CHARACTERISTICS (TA = 25C), " +
+					"MIN/MAX columns, no TYP column: 'VGS(off)' 'VDS=15V, ID=10nA' prints '0.3' " +
+					"and '3.0' V in the 2N5484 columns (magnitudes; N-channel, so Vt0 is negative)",
+				derivation:
+					"Printed 2N5484 VGS(off) range 0.3-3.0 V at VDS = 15 V, ID = 10 nA; arithmetic " +
+					"midpoint (form 2, volts are not gains): -(0.3 + 3.0) / 2 = -1.65 V.",
+			},
+			transconductance: {
+				value: 1.1019284e-3,
+				basis: "derived",
+				source:
+					"2N5485/datasheets/central-2n5484-2n5485-2n5486.pdf (Central R1 2-May-2014) p1: " +
+					"'IDSS' 'VDS=15V' prints '1.0' and '5.0' mA in the 2N5484 columns (no TYP; " +
+					"|yfs| at 1 kHz not used)",
+				derivation:
+					"Printed 2N5484 IDSS range 1.0-5.0 mA; arithmetic midpoint (form 2): " +
+					"(1.0 + 5.0) / 2 = 3.0 mA. Square law (form 3) with the derived Vt0 -1.65 V: " +
+					"Beta = IDSS / Vt0^2 = 3e-3 / 1.65^2 = 1.1019284e-3 S.",
+			},
+		},
+	},
 ]);

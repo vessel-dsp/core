@@ -3708,4 +3708,130 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Discrete registry task A (2026-11-26). Silicon NPN medium-power TO-92. The
+		// onsemi BC637/D sheet prints one full hFE bin (40-160 at IC = 150 mA); the
+		// 5 mA and 500 mA rows are MIN-only, so forwardBeta is that bin's geometric
+		// midpoint (form 2). The only Vbe figures are MAX-only limits (VBE(on) 1.0 V
+		// and VCE(sat) 0.5 V at IC = 500 mA), so no form-1 IS.
+		partIds: ["BC639"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 80,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (downloaded copy saved as sources-A/bc639-onsemi.pdf; " +
+					"onsemi BC637, BC639, BC639-16 'High Current Transistors', March 2026 Rev. 2, " +
+					"publication order BC637/D) p2, ELECTRICAL CHARACTERISTICS: 'DC Current Gain' " +
+					"hFE row '(IC = 150 mAdc, VCE = 2.0 Vdc)' under 'BC639' prints MIN 40 MAX 160 " +
+					"(the 5 mA and 500 mA rows are MIN-only 25; VBE(on) is MAX-only 1.0 V and " +
+					"VCE(sat) MAX-only 0.5 V at IC = 500 mA, so no IS)",
+				derivation:
+					"Printed hFE bin 40-160 at IC = 150 mA, VCE = 2.0 V; geometric midpoint " +
+					"(form 2, gains): sqrt(40 * 160) = 80. IC = 150 mA is the sheet's only full " +
+					"hFE bin and is off a pedal stage's ~1 mA point, disclosed (PN2222A precedent).",
+			},
+		},
+	},
+	{
+		// Discrete registry task A (2026-11-26). The Fairchild sheet is headed 'PNP
+		// General Purpose Amplifier': PN200 is a silicon PNP in TO-92 (the task note
+		// calling it NPN does not match the sheet; polarity is structural and not
+		// stored in a registry row). The IC = 10 mA row prints the full PN200 bin
+		// 100-450 (the PN200A sub-row prints 300-600, a different gain bin, not an
+		// alias); VBE(sat) is MAX-only, so no IS.
+		partIds: ["PN200"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 212.1320344,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (downloaded copy saved as sources-A/pn200-fairchild.pdf; " +
+					"Fairchild Semiconductor PN200/MMBT200/PN200A/MMBT200A 'PNP General Purpose " +
+					"Amplifier', 1997) p2, Electrical Characteristics: 'DC Current Gain' hFE row " +
+					"'IC = 10 mA, VCE = 1.0 V' prints '100' and '450' in the PN200 columns (the " +
+					"PN200A sub-row prints 300 and 600; the 150 mA PN200 row is 100-350); " +
+					"VBE(sat) at 10 mA and 200 mA is MAX-only 0.85 V and 1.0 V, so no IS",
+				derivation:
+					"Printed PN200 hFE bin 100-450 at IC = 10 mA, VCE = 1.0 V; geometric midpoint " +
+					"(form 2, gains): sqrt(100 * 450) = 212.1320344.",
+			},
+		},
+	},
+	{
+		// Discrete registry task A (2026-11-26). The Mullard sheet's title line reads
+		// 'Germanium p-n-p alloy junction transistor'. It prints hFE as TYP only at
+		// three DC points; the 2 mA row is transcribed (a TYP is already one value, per
+		// the NKT206/207/208 precedent). VBE at IE = 2 mA is a printed TYP 105 mV,
+		// within the form-1 IC <= 20 mA gate, so IS derives by form (1). Polarity is
+		// structural (PNP), not a registry value.
+		partIds: ["AC125"],
+		class: "bjt",
+		material: "germanium", // The cited Mullard sheet's title line reads "Germanium p-n-p alloy junction transistor".
+		params: {
+			saturationCurrent: {
+				value: 3.4443529e-5,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (downloaded copy saved as sources-A/mullard-preferred-types-1965.pdf; " +
+					"Mullard Preferred Types handbook, Valves, Tubes & Semiconductors, 1965) AC125 sheet p40, " +
+					"CHARACTERISTICS at Tamb = 25 C: 'Base voltage' VBE at IE = 2mA, VCB = -5V prints " +
+					"TYP '105' mV with Max '-' (the IE = 100mA, VCB = 0V row prints '400' mV as a " +
+					"MAX-only limit; the OCR text layer garbles the subscripts and drops the printed '<' " +
+					"sign, the page image was read visually)",
+				derivation:
+					"Printed VBE TYP 105 mV at IE = 2 mA, VCB = -5 V (active region, within the " +
+					"form-1 IC <= 20 mA gate; IC ~= IE = 2 mA at hFE 100). IS = IC * exp(-Vbe / Vt) " +
+					"with n = 1 (form 1): 0.002 * exp(-0.105 / 0.025852) = 3.4443529e-5 A.",
+			},
+			forwardBeta: {
+				value: 100,
+				basis: "datasheet",
+				source:
+					"Same AC125 sheet p40: 'D.C. current amplification factor' rows at VCB = -5V, " +
+					"IE = 2mA print TYP '100' (the 50 mA and 100 mA rows print 95 and 80); no MIN " +
+					"is printed for these rows (Typ./Max. columns only), so the printed TYP is " +
+					"transcribed (a TYP is already one value, per the NKT206/207/208 precedent). The " +
+					"1 kHz small-signal hfe = 125 row is excluded by rule",
+			},
+		},
+	},
+	{
+		// Discrete registry task A (2026-11-26). NTE Electronics' own NTE85 sheet:
+		// Silicon NPN, TO-92. One full hFE bin (100-300 at IC = 50 mA) and one full
+		// VBE(on) range (0.5-1.0 V at IC = 100 mA), both MIN-MAX, so forwardBeta is
+		// the geometric midpoint and IS derives by form (1) from the VBE(on)
+		// arithmetic midpoint (form 2).
+		partIds: ["NTE85"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 2.5150964e-14,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (downloaded copy saved as sources-A/nte85-ampheo.pdf; " +
+					"NTE Electronics NTE85, 'Silicon NPN Transistor' / 'General Purpose Amplifier', TO-92, " +
+					"Rev. 12-14) p2, Electrical Characteristics (Cont'd): 'VBE(on)' row " +
+					"'IC = 100mA, VCE = 2V' prints '0.5' to '1.0' V (the VCE(sat) row is MAX-only " +
+					"0.6 V, so no IS from it)",
+				derivation:
+					"Printed VBE(on) range 0.5-1.0 V at IC = 100 mA, VCE = 2 V; arithmetic midpoint " +
+					"0.75 V (form 2, volts are not gains); IS = IC * exp(-Vbe / Vt) with n = 1 " +
+					"(form 1): 0.1 * exp(-0.75 / 0.025852) = 2.5150964e-14 A.",
+			},
+			forwardBeta: {
+				value: 173.2050808,
+				basis: "derived",
+				source:
+					"Same NTE85 sheet p2, Electrical Characteristics (Cont'd): 'DC Current Gain' " +
+					"hFE row 'VCE = 2V, IC = 50mA' prints '100' to '300' (no other hFE row)",
+				derivation:
+					"Printed hFE bin 100-300 at VCE = 2 V, IC = 50 mA; geometric midpoint " +
+					"(form 2, gains): sqrt(100 * 300) = 173.2050808. IC = 50 mA is off a pedal " +
+					"stage's ~1 mA point, disclosed (PN2222A precedent).",
+			},
+		},
+	},
 ]);
