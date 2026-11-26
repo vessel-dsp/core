@@ -939,12 +939,12 @@ describe("wave-4 fill inventory", () => {
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
 		expect(bjtRegistryRecords).toHaveLength(124);
-		expect(diodeRegistryRecords).toHaveLength(23);
+		expect(diodeRegistryRecords).toHaveLength(24);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(31 + 124 + 23 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2);
+		expect(partRegistryData).toHaveLength(31 + 124 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
