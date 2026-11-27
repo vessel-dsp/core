@@ -16316,3 +16316,84 @@ ${unresolvedPosition ? `      Options: Normal,Effect
 ` : ""}      Description: "Bypass engagement contract footswitch."
 wires: []
 `;
+
+/**
+ * A DIP switch of `ways` ways (1 to 12) as a signal mixer: the input jack reaches way k's first pin, and
+ * way k's second pin goes through its own 10k resistor to the output node. Closed, each way
+ * adds a 10k path, so the ways are independent contacts, not one selector. The component states
+ * `SwitchKind: dip`, `Ways`, the pins `1` to `2N` and (unless `declareWays` is false) the N
+ * devices `way1` to `wayN`, way k over pin k and pin 2N+1-k.
+ */
+export const dipSwitchCircuit = (
+	ways: number,
+	options: { readonly declareWays?: boolean } = {},
+): string => {
+	const pins = Array.from({ length: 2 * ways }, (_, index) => index + 1);
+	// pin k (k <= N) is on the input node; pin 2N+1-k reaches resistor k's own node
+	const nodeOfPin = (pin: number): number =>
+		pin <= ways ? 1 : 10 + (2 * ways + 1 - pin);
+	const resistors = Array.from(
+		{ length: ways },
+		(_, index) => `  - id: R${index + 1}
+    kind: resistor
+    name: R${index + 1}
+    sourceTypeName: Circuit.Resistor
+    origin:
+      x: ${index * 20}
+      y: 200
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: ${10 + index + 1}
+        position:
+          x: ${index * 20}
+          y: 190
+      - name: b
+        node: 2
+        position:
+          x: ${index * 20}
+          y: 210
+    properties:
+      Resistance: "10k"
+`,
+	).join("");
+	const devices =
+		options.declareWays === false
+			? ""
+			: `    devices:
+${Array.from(
+	{ length: ways },
+	(_, index) => `      - id: way${index + 1}
+        kind: switch
+        terminals:
+          - "${index + 1}"
+          - "${2 * ways - index}"
+`,
+).join("")}`;
+	return `${header("DIP Switch Fixture")}components:
+${jacks}${resistors}  - id: SW1
+    kind: switch
+    name: DIP
+    sourceTypeName: Circuit.Switch
+    origin:
+      x: 0
+      y: 100
+    rotation: 0
+    flipped: false
+    terminals:
+${pins
+	.map(
+		(pin) => `      - name: "${pin}"
+        node: ${nodeOfPin(pin)}
+        position:
+          x: ${pin <= ways ? 0 : 30}
+          y: ${100 + 10 * (pin <= ways ? pin : 2 * ways + 1 - pin)}
+`,
+	)
+	.join("")}${devices}    properties:
+      SwitchKind: dip
+      Ways: ${ways}
+wires: []
+`;
+};
