@@ -1,6 +1,13 @@
 # Release prep: core 0.19.0 / compiler 0.23.2 / runtime 0.20.3 / chain 0.1.35 / player 0.2.33 (2026-11-27, CD4069 threshold)
 
-**Status: PREPARED 2026-11-27 (owner: "publish core 2002bbe and bump the pin"); nothing tagged yet.**
+**Status: PUBLISHED 2026-11-27 (owner: "publish core 2002bbe and bump the pin").** Four tags live on npm,
+published by CI with provenance from main `02f36a5`, one at a time, each after the previous was visible on
+the registry: `compiler-v0.23.2` (run 46040563043), `runtime-v0.20.3` (46041120820), `chain-v0.1.35`
+(46041855003), `player-v0.2.33` (46042688986). Checked from an empty directory: the four install with a
+clean `npm ls --all` (core 0.19.0 deduped), and the published compiler compiles `sunn-beta-lead` to the
+same program as this source (thresholds 1.5; the published 0.23.1 gives 2). Workbench pin moved to compiler
+0.23.2 / runtime 0.20.3 the same day (uncommitted in its working tree at the time of writing); the website
+still pins an older compiler and runtime and has not moved.
 Prepared on branch `release-0232` of a fresh clone from local main `2002bbe` (origin main `36b0415`,
 the 0.23.1 record, plus that one registry commit) plus this note and the version, pin and changelog
 edits. Core 0.19.0 unchanged, not tagged; stompbox unchanged.
