@@ -64,8 +64,10 @@ it); the pin count stands in, two pins to a way, held at 12. Every other switch 
   package states one control), so until phase 4 only `way1` of a DIP switch is adjustable and ways 2 to N rest
   open (position 0, the switch default). Phase 4 gives each way its own on/off control, probably in an internal
   group, and the rest state each way takes from the document.
-- **A schematic symbol.** Phase 3: N stacked SPST rows in one box, pins 1 to N down the left, 2N to N+1 down the
-  right. Until then a DIP switch is written by hand (or through the board tools' YAML tab).
+- **A schematic symbol in core's preview.** Core's own symbol preview (`preview/symbols`) still draws any switch it does not know as
+  an SPST. The symbol that matters, N stacked SPST rows in one box (pins 1 to N down the left, 2N to N+1 down the right), is the
+  website editor's (phase 3, `docs/editor.md` there, `chart-model.ts` `drawDipSwitch`), which reads the same `SwitchKind` and pin
+  pairs and writes the `devices` list itself until it has this release.
 - **Release.** The website pins `@vessel-dsp/core` from npm; this lands in the repo first and reaches the website
   with the next core release.
 
