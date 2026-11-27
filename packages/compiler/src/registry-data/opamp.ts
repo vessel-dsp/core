@@ -1267,7 +1267,7 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// Input imperfections (X21) and gain-bandwidth, TL07x orderable-id fill (2026-11-27). The I
 		// grade: same IB and IOS as the C grade, a tighter MAX VOS; every id is a P/N/D package,
 		// 'all other devices' for GBW.
-		partIds: ["TL071IP", "TL071ID", "TL072IP", "TL072ID", "TL074IN", "TL074ID"],
+		partIds: ["TL072IP", "TL071IP", "TL071ID", "TL072ID", "TL074IN", "TL074ID"],
 		...printedInputRows({
 			document:
 				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025)",
@@ -1307,7 +1307,7 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// TL07x orderable-id fill (2026-11-27). The AC grade: VOS MAX 6 mV, and the
 		// 'TL07xAC, TL07xBC, TL07xI' IOS row; IB is the one 65/200 pA row every non-M grade
 		// shares. Every id is a P/N/D package, 'all other devices' for GBW.
-		partIds: ["TL071ACP", "TL071ACD", "TL072ACP", "TL072ACD", "TL074ACN", "TL074ACD"],
+		partIds: ["TL074ACN", "TL074ACD", "TL072ACP", "TL072ACD", "TL071ACP", "TL071ACD"],
 		...printedInputRows({
 			document:
 				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025)",
@@ -1348,7 +1348,7 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// TL07x orderable-id fill (2026-11-27). The BC grade: VOS MAX 3 mV, and the
 		// 'TL07xAC, TL07xBC, TL07xI' IOS row; IB is the one 65/200 pA row every non-M grade
 		// shares. Every id is a P/N/D package, 'all other devices' for GBW.
-		partIds: ["TL071BCP", "TL071BCD", "TL072BCP", "TL072BCD", "TL074BCN", "TL074BCD"],
+		partIds: ["TL074BCN", "TL074BCD", "TL072BCP", "TL072BCD", "TL071BCP", "TL071BCD"],
 		...printedInputRows({
 			document:
 				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025)",
