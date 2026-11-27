@@ -462,15 +462,15 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		},
 	},
 	{
-		partIds: ["TL071CP", "TL072CP", "TL082CP"],
+		partIds: ["TL071CP", "TL071CD", "TL072CP", "TL072CD", "TL082CP"],
 		...printedInputRows({
 			document:
 				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025); " +
 				"TL082CP: TL082/datasheets/tl082.pdf (TI SLOS081O, rev Sep 2025), 5.8 p14, the same numbers",
 			conditions:
 				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
-				"VO = 0 V, the legacy-die table (the TL07xH table prints +- on the same rows and is a different id): a -CP " +
-				"part is the C grade",
+				"VO = 0 V, the legacy-die table (the TL07xH table prints +- on the same rows and is a different id): the -CP " +
+				"and -CD orderables are the C grade",
 			bias: {
 				typAmps: 65e-12,
 				maxAmps: 200e-12,
@@ -498,8 +498,8 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 				"5.8 p15, VS=+-15V, TA=25C: 'GBW | Gain-bandwidth product | All other devices | TYP 5.25 | MHz' (the row " +
 				"'All NS and PS packages; All TL07xM devices' is TYP 3). TL082CP: TL082/datasheets/tl082.pdf (SLOS081O, " +
 				"rev Sep 2025) 5.8 p14, the same two rows; its Rev N entry p29: 'Increased gain bandwidth of all " +
-				"non-NS/non-PS packages and non-TL08xM devices from 3 MHz to 5.25 MHz'. A -CP part is a PDIP: neither an " +
-				"NS/PS package nor an M device, so the 'all other devices' row applies.",
+				"non-NS/non-PS packages and non-TL08xM devices from 3 MHz to 5.25 MHz'. The -CP parts are PDIP and the " +
+				"-CD parts SOIC: neither an NS/PS package nor an M device, so the 'all other devices' row applies.",
 		},
 	},
 	{
@@ -852,9 +852,11 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		},
 	},
 	{
-		// Wave 2 (wave-1 re-open). GBW only (D4 swing freeze stands). The C-grade TYP rows cover
-		// the PDIP-N (TL074CN) and SOIC-D (TL074CD) orderables, both 'all other devices' for GBW;
-		// the I grade prints MIN-only AOL and is not covered. Bare TL074 carries the C TYP.
+		// Wave 2 (wave-1 re-open), TL07x orderable-id fill (2026-11-27). The catalog entry holds
+		// every PDIP-N and SOIC-D orderable; this record covers the C-grade three (bare TL074,
+		// TL074CN, TL074CD). The AC, BC and I grade orderables have their own records below and
+		// are split off the entry by the gain-bandwidth pass. Every one is a P/N/D package,
+		// 'all other devices' for GBW. GBW only (D4 swing freeze stands).
 		partIds: ["TL074", "TL074CN", "TL074CD"],
 		...printedInputRows({
 			document: "TL072/datasheets/tl072.pdf (TI SLOS080W, rev Jul 2025, the TL071/TL072/TL074 sheet)",
@@ -886,11 +888,11 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 			basis: "datasheet",
 			source:
 				"Fetched manufacturer sheet (no vendored copy): TI TL071/TL072/TL074 JFET-Input " +
-				"Operational Amplifiers, SLOS080W (Sep 1978, rev Jul 2025), 5.9 AC (VS = +-15 V, TA = 25C): " +
+				"Operational Amplifiers, SLOS080W (Sep 1978, rev Jul 2025), 5.8 p15 (VS = +-15 V, TA = 25C): " +
 				"'GBW | Gain-bandwidth product | All other devices | TYP 5.25 | MHz' (TYP-only; NS/PS " +
 				"packages and M grades are TYP 3). The AOL row that sets the sections gain is 5.8 DC " +
 				"(VS = +-15 V, TA = 25C, VO = 0 V): TL07xC MIN 25 TYP 200 V/mV (full-range row MIN-only 15; " +
-				"AC/BC 50/200, M 35/200, I MIN-only 25).",
+				"AC/BC/I 50/200, M 35/200; the I full-range row is MIN-only 25).",
 		},
 	},
 	{
@@ -1262,13 +1264,16 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		}),
 	},
 	{
-		// Input imperfections only (X21). The I grade: same IB and IOS as the C grade, a tighter MAX VOS.
-		partIds: ["TL072IP"],
+		// Input imperfections (X21) and gain-bandwidth, TL07x orderable-id fill (2026-11-27). The I
+		// grade: same IB and IOS as the C grade, a tighter MAX VOS; every id is a P/N/D package,
+		// 'all other devices' for GBW.
+		partIds: ["TL071IP", "TL071ID", "TL072IP", "TL072ID", "TL074IN", "TL074ID"],
 		...printedInputRows({
-			document: "TL072/datasheets/tl072.pdf (TI SLOS080W, rev Jul 2025)",
+			document:
+				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025)",
 			conditions:
 				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
-				"VO = 0 V, the legacy-die table, TL07xI rows (TL072IP is the I-grade PDIP)",
+				"VO = 0 V, the legacy-die table, TL07xI rows (the -IP/-ID/-IN orderables are the I grade)",
 			bias: {
 				typAmps: 65e-12,
 				maxAmps: 200e-12,
@@ -1288,6 +1293,97 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 				"the wiring, so no channel polarity is decidable; the legacy-die table prints no sign and no note or prose " +
 				"states a bias direction.",
 		}),
+		gainBandwidthHz: {
+			value: 5.25e6,
+			basis: "datasheet",
+			source:
+				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025) " +
+				"5.8 p15, VS=+-15V, TA=25C: 'GBW | Gain-bandwidth product | All other devices | TYP 5.25 | MHz' (the row " +
+				"'All NS and PS packages; All TL07xM devices' is TYP 3). The ids are PDIP and SOIC orderables: neither an " +
+				"NS/PS package nor an M device, so the 'all other devices' row applies.",
+		},
+	},
+	{
+		// TL07x orderable-id fill (2026-11-27). The AC grade: VOS MAX 6 mV, and the
+		// 'TL07xAC, TL07xBC, TL07xI' IOS row; IB is the one 65/200 pA row every non-M grade
+		// shares. Every id is a P/N/D package, 'all other devices' for GBW.
+		partIds: ["TL071ACP", "TL071ACD", "TL072ACP", "TL072ACD", "TL074ACN", "TL074ACD"],
+		...printedInputRows({
+			document:
+				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025)",
+			conditions:
+				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
+				"VO = 0 V, the legacy-die table (the TL07xH table prints +- on the same rows and is a different id): the " +
+				"-ACP/-ACD/-ACN orderables are the AC grade",
+			bias: {
+				typAmps: 65e-12,
+				maxAmps: 200e-12,
+				row: "'IB | Input bias current | TL07xC, TL07xAC, TL07xBC, TL07xI TYP 65 MAX 200 | pA'",
+			},
+			offsetVoltage: {
+				maxVolts: 6e-3,
+				row: "'VOS | Input offset voltage | RS = 50 Ohm | TL07xAC TYP 3 MAX 6 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 100e-12,
+				row: "'IOS | Input offset current | TL07xAC, TL07xBC, TL07xI TYP 5 MAX 100 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"p29 7.2 Functional Block Diagram draws the input pair with MOSFET-style symbols whose arrows disagree with " +
+				"the wiring, so no channel polarity is decidable; the legacy-die table prints no sign and no note or prose " +
+				"states a bias direction.",
+		}),
+		gainBandwidthHz: {
+			value: 5.25e6,
+			basis: "datasheet",
+			source:
+				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025) " +
+				"5.8 p15, VS=+-15V, TA=25C: 'GBW | Gain-bandwidth product | All other devices | TYP 5.25 | MHz' (the row " +
+				"'All NS and PS packages; All TL07xM devices' is TYP 3). The ids are PDIP and SOIC orderables: neither an " +
+				"NS/PS package nor an M device, so the 'all other devices' row applies.",
+		},
+	},
+	{
+		// TL07x orderable-id fill (2026-11-27). The BC grade: VOS MAX 3 mV, and the
+		// 'TL07xAC, TL07xBC, TL07xI' IOS row; IB is the one 65/200 pA row every non-M grade
+		// shares. Every id is a P/N/D package, 'all other devices' for GBW.
+		partIds: ["TL071BCP", "TL071BCD", "TL072BCP", "TL072BCD", "TL074BCN", "TL074BCD"],
+		...printedInputRows({
+			document:
+				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025)",
+			conditions:
+				"5.8 p15, Electrical Characteristics (DC) for TL07xC, TL07xAC, TL07xBC, TL07xI, TL07xM, VS = +-15V, TA = 25C, " +
+				"VO = 0 V, the legacy-die table (the TL07xH table prints +- on the same rows and is a different id): the " +
+				"-BCP/-BCD/-BCN orderables are the BC grade",
+			bias: {
+				typAmps: 65e-12,
+				maxAmps: 200e-12,
+				row: "'IB | Input bias current | TL07xC, TL07xAC, TL07xBC, TL07xI TYP 65 MAX 200 | pA'",
+			},
+			offsetVoltage: {
+				maxVolts: 3e-3,
+				row: "'VOS | Input offset voltage | RS = 50 Ohm | TL07xBC TYP 2 MAX 3 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 100e-12,
+				row: "'IOS | Input offset current | TL07xAC, TL07xBC, TL07xI TYP 5 MAX 100 | pA'",
+			},
+			direction: "unsigned",
+			directionSource:
+				"p29 7.2 Functional Block Diagram draws the input pair with MOSFET-style symbols whose arrows disagree with " +
+				"the wiring, so no channel polarity is decidable; the legacy-die table prints no sign and no note or prose " +
+				"states a bias direction.",
+		}),
+		gainBandwidthHz: {
+			value: 5.25e6,
+			basis: "datasheet",
+			source:
+				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025) " +
+				"5.8 p15, VS=+-15V, TA=25C: 'GBW | Gain-bandwidth product | All other devices | TYP 5.25 | MHz' (the row " +
+				"'All NS and PS packages; All TL07xM devices' is TYP 3). The ids are PDIP and SOIC orderables: neither an " +
+				"NS/PS package nor an M device, so the 'all other devices' row applies.",
+		},
 	},
 	{
 		// TL06x sheet, same document as the TL061/TL062 record above: the TL064C column
@@ -1326,7 +1422,7 @@ export const opampGainBandwidthAbsent: ReadonlyArray<{
 			"RC4558C is not an orderable printed in SLOS073H, and '4558' is a generic name no datasheet owns.",
 	},
 	{
-		partIds: ["TL071", "TL071CN", "TL072", "TL072CN", "TL072IP", "TL072D", "TL082"],
+		partIds: ["TL071", "TL071CN", "TL072", "TL072CN", "TL072D", "TL082"],
 		reason:
 			"The TL07x/TL08x GBW row splits on package and grade (TYP 3 MHz for NS/PS packages and M grades, TYP 5.25 " +
 			"for all other devices). These ids do not state, or the datasheet does not print for them, which row " +

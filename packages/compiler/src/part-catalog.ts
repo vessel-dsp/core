@@ -1254,12 +1254,21 @@ const entries: readonly PartEntry[] = [
 	},
 
 // Texas Instruments TL072, TL082, National LF353, Signetics NE5532, and LM358 families
+// The TL072 P/D orderables of SLOS080W (TL072CP/ACP/BCP/IP and TL072CD/ACD/BCD/ID) ride
+// this entry for the shared dual pinout and the house 100000; each splits off in the
+// gain-bandwidth pass onto its grade's 5.25 MHz record.
 	{
 		"partIds": [
 			"TL072",
 			"TL072CP",
-			"TL072CN",
+			"TL072ACP",
+			"TL072BCP",
 			"TL072IP",
+			"TL072CD",
+			"TL072ACD",
+			"TL072BCD",
+			"TL072ID",
+			"TL072CN",
 			"TL072D",
 			"TL082",
 			"TL082CP",
@@ -4186,11 +4195,15 @@ const entries: readonly PartEntry[] = [
 // in the TI LM741 SNOSC25D (May 1998, rev Oct 2015) Package Option Addendum:
 // 'LM741CN/NOPB | Active | Production | PDIP (P) | 8', part marking 'LM 741CN'.
 // The specs sit under the LM741C column family; open-loop gain stays the house
-// 100000 and no GBW row is quoted (see opampGainBandwidthAbsent).
+// 100000 for the un-datasheeted ids and no GBW row is quoted for them (see
+// opampGainBandwidthAbsent). The TL07x orderables split off in the gain-bandwidth pass
+// onto the TL07x 5.25 MHz row.
 // The pin table below is cited per id: LM741 and LM741CN from the National LM741
 // Aug 2000 DS009341 Dual-In-Line diagram (caption names LM741J/LM741J/883/LM741CN);
-// TL071 from ST TL071 Sept 2008 Rev 3 (N DIP8); TL071CP from TI SLOS080W Rev. W
-// Table 4-1 (P PDIP column) plus the p36 addendum orderable; NJM5534D/NJM5534M from
+// TL071 from ST TL071 Sept 2008 Rev 3 (N DIP8); TL071CP/TL071ACP/TL071BCP/TL071IP
+// (P PDIP) and TL071CD/TL071ACD/TL071BCD/TL071ID (D SOIC) from TI SLOS080W Rev. W
+// Figure 4-3 / Table 4-1 (D and P columns, the same signal pins) plus the p36
+// addendum orderables; NJM5534D/NJM5534M from
 // the NJR NJM5534 sheet (JRC databook folio 4-235; shared D/M diagram); NE5534 from
 // TI SLOS070D Rev. D Pin Functions (P PDIP). UA741, uA741, TL071CN, bare NJM5534 and
 // JRC5534 are printed on no quotable sheet and ride the table-less entry after this
@@ -4201,6 +4214,13 @@ const entries: readonly PartEntry[] = [
 			"LM741",
 			"TL071",
 			"TL071CP",
+			"TL071ACP",
+			"TL071BCP",
+			"TL071IP",
+			"TL071CD",
+			"TL071ACD",
+			"TL071BCD",
+			"TL071ID",
 			"NJM5534D",
 			"NE5534",
 			"NJM5534M",
@@ -4262,7 +4282,7 @@ const entries: readonly PartEntry[] = [
 					"7",
 					"8"
 				],
-				"source": "National LM741 Aug 2000 DS009341 Connection Diagrams Dual-In-Line (Order Number LM741J, LM741J/883, LM741CN) p1: 1 OFFSET NULL, 2 INVERTING INPUT, 3 NON-INVERTING INPUT, 4 V-, 5 OFFSET NULL, 6 OUTPUT, 7 V+, 8 NC; ST TL071 Sept 2008 Rev 3 Pin connections Top view N DIP8 p1: 1 Offset null 1, 2 Inverting input, 3 Non-inverting input, 4 VCC-, 5 Offset null 2, 6 Output, 7 VCC+, 8 N.C.; TI SLOS080W Rev. W Table 4-1 Pin Functions TL071x P PDIP column p3: IN- 2, IN+ 3, OUT 6, VCC- 4, VCC+ 7 (NC 1, 5, 8) + Addendum p36: TL071CP PDIP (P) 8; NJR NJM5534 (JRC databook folio 4-235) PIN CONFIGURATION NJM5534D/NJM5534M + PIN FUNCTION: 1 BALANCE, 2 -INPUT, 3 +INPUT, 4 V-, 5 COMPENSATION, 6 OUTPUT, 7 V+, 8 BALANCE/COMPENSATION; TI SLOS070D Rev. D Pin Functions p3 (P PDIP): BALANCE 1, IN- 2, IN+ 3, VCC- 4, COMP 5, OUT 6, VCC+ 7, COMP/BAL 8 (title ids NE5534/SA5534)"
+				"source": "National LM741 Aug 2000 DS009341 Connection Diagrams Dual-In-Line (Order Number LM741J, LM741J/883, LM741CN) p1: 1 OFFSET NULL, 2 INVERTING INPUT, 3 NON-INVERTING INPUT, 4 V-, 5 OFFSET NULL, 6 OUTPUT, 7 V+, 8 NC; ST TL071 Sept 2008 Rev 3 Pin connections Top view N DIP8 p1: 1 Offset null 1, 2 Inverting input, 3 Non-inverting input, 4 VCC-, 5 Offset null 2, 6 Output, 7 VCC+, 8 N.C.; TI SLOS080W Rev. W Figure 4-3 / Table 4-1 Pin Functions TL071x D SOIC and P PDIP columns p3: IN- 2, IN+ 3, OUT 6, VCC- 4, VCC+ 7 (NC 1, 5, 8) + Addendum p36: TL071CP/TL071ACP/TL071BCP/TL071IP PDIP (P) 8, TL071CD/TL071ACD/TL071BCD/TL071ID SOIC (D) 8; NJR NJM5534 (JRC databook folio 4-235) PIN CONFIGURATION NJM5534D/NJM5534M + PIN FUNCTION: 1 BALANCE, 2 -INPUT, 3 +INPUT, 4 V-, 5 COMPENSATION, 6 OUTPUT, 7 V+, 8 BALANCE/COMPENSATION; TI SLOS070D Rev. D Pin Functions p3 (P PDIP): BALANCE 1, IN- 2, IN+ 3, VCC- 4, COMP 5, OUT 6, VCC+ 7, COMP/BAL 8 (title ids NE5534/SA5534)"
 			}
 		}
 	},
@@ -9693,9 +9713,10 @@ const entries: readonly PartEntry[] = [
 
 	// TI TL074 quad JFET-input op-amp, from SLOS080W (Sep 1978, rev Jul 2025):
 	// 5.8 DC (VS = +-15 V, TA = 25C, VO = 0 V): 'AOL | Open-loop voltage gain | TL07xC |
-	// MIN 25 TYP 200 V/mV' (full-range row MIN-only 15; AC/BC 50/200, M 35/200, I MIN-only
-	// 25 -- the I grade is not covered). Used as `openLoopGain: 200000`. TL074CN (PDIP-N)
-	// and TL074CD (SOIC-D) are C-grade 'all other devices' for the 5.25 MHz GBW row.
+	// MIN 25 TYP 200 V/mV' (full-range row MIN-only 15; AC/BC/I 50/200, the I full-range
+	// row MIN-only 25, M 35/200). Used as `openLoopGain: 200000`. The PDIP-N
+	// (TL074CN/ACN/BCN/IN) and SOIC-D (TL074CD/ACD/BCD/ID) orderables are all 'all other
+	// devices' for the 5.25 MHz GBW row.
 	// Pinout: the sheet's own Table 4-6 Pin Functions TL074x (1 1OUT, 2 1IN-, 3 1IN+,
 	// 4 VCC+, 5 2IN+, 6 2IN-, 7 2OUT, 8 3OUT, 9 3IN-, 10 3IN+, 11 VCC-, 12 4IN+,
 	// 13 4IN-, 14 4OUT).
@@ -9703,7 +9724,13 @@ const entries: readonly PartEntry[] = [
 		"partIds": [
 			"TL074",
 			"TL074CN",
-			"TL074CD"
+			"TL074ACN",
+			"TL074BCN",
+			"TL074IN",
+			"TL074CD",
+			"TL074ACD",
+			"TL074BCD",
+			"TL074ID"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [

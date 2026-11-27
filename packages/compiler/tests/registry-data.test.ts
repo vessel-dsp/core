@@ -50,6 +50,7 @@ import {
 	foldPartId,
 	registryEntryFor,
 	registryLawFor,
+	registryOpampGainBandwidth,
 	registryOpampSwing,
 	type PartRegistry,
 } from "../src/registry";
@@ -927,6 +928,9 @@ describe("wave-4 fill inventory", () => {
 		// spelling in the DS-2 source, no Ge mark).
 		// Op-amp input imperfections (X21): 14 existing records gain bias/offset fields in place and four
 		// bias-only records join them (uPC4558, LM1458, the legacy TL07x/TL08x C grade, TL072IP), 26 + 4.
+		// TL07x orderable ids (2026-11-27): the AC and BC grades join as two new records, taking the
+		// table to 33; the I-grade record (formerly TL072IP alone) gains the other five I ids and
+		// a 5.25 MHz GBW figure, and the C record gains TL071CD/TL072CD.
 		// Diodes/opamp task (2026-11-26): one derived germanium diode row (Mullard OA91, form 4),
 		// one zener row (Vishay BZX85C27) and one op-amp GBW row (TL064, 1 MHz TYP).
 		// Discrete registry task A (2026-11-26): BC639 BF-only (onsemi 40-160 bin geomean 80; the
@@ -934,7 +938,7 @@ describe("wave-4 fill inventory", () => {
 		// PN200A is a different gain bin), AC125 Ge PNP BF 100 TYP + IS 3.44e-5 (Mullard 2 mA VBE
 		// TYP 105 mV), NTE85 IS 2.52e-14 + BF 173.2 (NTE 100-300 bin); 2N5484 full channel
 		// (Central 0.3-3.0 V and 1.0-5.0 mA midpoints).
-		expect(opampRegistryRecords).toHaveLength(31);
+		expect(opampRegistryRecords).toHaveLength(33);
 		expect(zenerRegistryRecords).toHaveLength(36);
 		expect(jfetRegistryRecords).toHaveLength(29);
 		expect(regulatorRegistryRecords).toHaveLength(7);
@@ -946,7 +950,7 @@ describe("wave-4 fill inventory", () => {
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(31 + 124 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
+		expect(partRegistryData).toHaveLength(33 + 124 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
@@ -1234,6 +1238,72 @@ describe("the absent lists still qualify the shipped op-amp entries", () => {
 		expect(findPartData(data, "FIX-A-BIN")?.partIds).toEqual(["FIX-A"]);
 		expect(findPartData(data, "FIX-AX")).toBeNull();
 		expect(findPartData(data, "FIX")).toBeNull();
+	});
+});
+
+describe("TL07x orderable ids (owner request 2026-11-27)", () => {
+	// Every TL071/TL072/TL074 PDIP and SOIC orderable of SLOS080W, minus the tape-and-reel
+	// R suffix and the NS/PS/M/H ids. Same old die as TL071CP/TL072CP/TL074CN; only the
+	// printed grade limits differ. VOS MAX by grade from 5.8 p15 (VS = +-15 V, TA = 25C):
+	// C 10 mV, AC 6 mV, BC 3 mV, I 6 mV. A P, N or D package is neither an NS/PS package
+	// nor an M device, so the GBW row is 'All other devices' TYP 5.25 MHz (not 3).
+	const orderables: ReadonlyArray<{
+		readonly id: string;
+		readonly vosMaxVolts: number;
+		readonly pinoutLength: number;
+		readonly sectionCount: number;
+		readonly openLoopGain: number;
+	}> = [
+		{ id: "TL071ACP", vosMaxVolts: 6e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL071BCP", vosMaxVolts: 3e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL071CP", vosMaxVolts: 10e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL071IP", vosMaxVolts: 6e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL071ACD", vosMaxVolts: 6e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL071BCD", vosMaxVolts: 3e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL071CD", vosMaxVolts: 10e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL071ID", vosMaxVolts: 6e-3, pinoutLength: 3, sectionCount: 1, openLoopGain: 100000 },
+		{ id: "TL072ACP", vosMaxVolts: 6e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL072BCP", vosMaxVolts: 3e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL072CP", vosMaxVolts: 10e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL072IP", vosMaxVolts: 6e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL072ACD", vosMaxVolts: 6e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL072BCD", vosMaxVolts: 3e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL072CD", vosMaxVolts: 10e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL072ID", vosMaxVolts: 6e-3, pinoutLength: 8, sectionCount: 2, openLoopGain: 100000 },
+		{ id: "TL074ACN", vosMaxVolts: 6e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+		{ id: "TL074BCN", vosMaxVolts: 3e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+		{ id: "TL074CN", vosMaxVolts: 10e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+		{ id: "TL074IN", vosMaxVolts: 6e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+		{ id: "TL074ACD", vosMaxVolts: 6e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+		{ id: "TL074BCD", vosMaxVolts: 3e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+		{ id: "TL074CD", vosMaxVolts: 10e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+		{ id: "TL074ID", vosMaxVolts: 6e-3, pinoutLength: 14, sectionCount: 4, openLoopGain: 200000 },
+	];
+
+	it("answers every P/N/D orderable with 5.25 MHz and its grade's printed input limits", () => {
+		for (const { id, vosMaxVolts } of orderables) {
+			expect(registryOpampGainBandwidth(pedalPartCatalog, id), id).toBe(5.25e6);
+			const params = findPartRegistryData(id)?.params;
+			expect(params?.inputOffsetVoltageMaxVolts?.value, `${id} VOS max`).toBe(vosMaxVolts);
+			expect(params?.inputBiasCurrentMaxAmps?.value, `${id} IB max`).toBe(200e-12);
+			expect(params?.inputOffsetCurrentMaxAmps?.value, `${id} IOS max`).toBe(100e-12);
+		}
+	});
+
+	it("keeps its family's sections entry, with the printed GBW stamped on every section", () => {
+		for (const { id, pinoutLength, sectionCount, openLoopGain } of orderables) {
+			const entry = registryEntryFor(pedalPartCatalog, { partId: id, evidence: "exact-part" });
+			expect(entry?.model.kind, id).toBe("sections");
+			if (entry === null || entry.model.kind !== "sections") continue;
+			expect(entry.model.pinout, id).toHaveLength(pinoutLength);
+			expect(entry.model.sections, id).toHaveLength(sectionCount);
+			for (const section of entry.model.sections) {
+				expect(section.law.kind, id).toBe("ideal-opamp");
+				if (section.law.kind !== "ideal-opamp") continue;
+				expect(section.law.openLoopGain, id).toBe(openLoopGain);
+				expect(section.law.gainBandwidthHz, id).toBe(5.25e6);
+			}
+		}
 	});
 });
 
