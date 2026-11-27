@@ -62,6 +62,7 @@ import {
 	findPartRegistryData,
 	jfetRegistryRecords,
 	ledRegistryRecords,
+	cmosHexInverterNmosRecords,
 	mosfetRegistryRecords,
 	opampGainBandwidthAbsent,
 	opampInputBiasAbsent,
@@ -221,6 +222,46 @@ function citedArmOf(record: PartDataEntry): Pick<PartEntry, "citedParams"> {
 /** The entry's id list: canonical ids plus typed alias spellings, in listing order. */
 function entryIdsOf(record: PartDataEntry): readonly string[] {
 	return [...record.partIds, ...(record.aliases ?? [])];
+}
+
+/**
+ * The six-inverter `sections` entry for a CMOS hex inverter whose N-channel threshold is a
+ * cited record (`cmosHexInverterNmosRecords`). Section terminals are the package pairing
+ * cross-checked 2026-09-05 against mxr-micro-flanger (in/out, then pin 14 VDD and pin 7 VSS shared,
+ * mirrored half included). Transconductance is the class default the unregistered path stamps,
+ * repeated by value for the reason given above; the record states the threshold only, so
+ * `citedParams` says so.
+ */
+function cmosHexInverterEntry(record: PartDataEntry): PartEntry {
+	const thresholdVolts = citedValueOf(record, "thresholdVolts");
+	if (record.class !== "mosfet" || thresholdVolts === undefined) {
+		throw new Error(
+			`${record.partIds.join(",")}: a CMOS hex-inverter entry needs a mosfet record that states thresholdVolts`,
+		);
+	}
+	const gates: readonly (readonly [number, number])[] = [
+		[0, 1],
+		[2, 3],
+		[4, 5],
+		[8, 7],
+		[10, 9],
+		[12, 11],
+	];
+	return {
+		partIds: entryIdsOf(record),
+		declaredTypes: [],
+		terminalRoleGroups: [],
+		...provisionalArmOf(record),
+		...citedArmOf(record),
+		model: {
+			kind: "sections",
+			sections: gates.map(([input, output]) => ({
+				law: { kind: "inverter", transconductance: 0.005, thresholdVolts },
+				terminals: [input, output, 13, 6],
+			})),
+			pinout: Array.from({ length: 14 }, () => null),
+		},
+	};
 }
 
 /** A bjt record's law entry. Throws when the record is not class `bjt` or states nothing. */
@@ -3641,8 +3682,6 @@ const entries: readonly PartEntry[] = [
 		"partIds": [
 			"74HCU04",
 			"74HCU04N",
-			"CD4069UBE",
-			"CD4069",
 			"MC14069UB",
 			"MC14069UBP"
 		],
@@ -3748,6 +3787,8 @@ const entries: readonly PartEntry[] = [
 			]
 		}
 	},
+
+	...cmosHexInverterNmosRecords.map((record) => cmosHexInverterEntry(record)),
 
 	{
 		"partIds": [

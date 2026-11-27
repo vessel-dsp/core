@@ -80,3 +80,44 @@ export const mosfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 		},
 	},
 ]);
+
+// The N-channel half of an RCA-lineage CMOS hex inverter (CD4069UB), for the six-inverter
+// `sections` entry in `part-catalog.ts`. A separate list from `mosfetRegistryRecords` on
+// purpose: that list becomes discrete `fet` law entries, and these ids already own a `sections`
+// entry whose gates read the threshold through `packageDeviceParameters`; a second entry on the
+// same id would shadow it. Same class, same schema, same loader validation.
+//
+// Owner ruling 2026-11-27: accept RCA's printed family-level typical threshold. Scope is the
+// RCA-lineage ids below only; MC14069UB(P) (Motorola) and 74HCU04 (HC process) are not covered
+// by this prose and keep the 2 V class default.
+export const cmosHexInverterNmosRecords: readonly PartDataEntry[] = definePartData([
+	{
+		// transconductance omitted: RCA prints a process K'n (8 uA/V^2 typ) and a W/L only for
+		// CD4007A, so no beta exists for this die (see module note on gfs; K' x W/L would need
+		// the CD4069's own geometry).
+		partIds: ["CD4069UBE", "CD4069"],
+		class: "mosfet",
+		params: {
+			thresholdVolts: {
+				value: 1.5,
+				basis: "datasheet",
+				source:
+					"MIRROR of a manufacturer manual (Internet Archive scan, not the manufacturer's own host; " +
+					"values read from the scanned page, OCR text agrees): RCA Solid State Division, " +
+					"'COS/MOS Integrated Circuits Manual', CMS-272, 1979, printed p4 (PDF p6), Section I " +
+					"'Threshold Voltage': 'conduction starts at a point defined as the \"threshold voltage\" " +
+					"(typically 1.5 volts for both types of devices)'. Family-level prose: no part number, " +
+					"no test current. https://archive.org/download/cms-272-rca-cosmos-manual/" +
+					"CMS-272-RCA-Cosmos-Manual.pdf (sha256 cdbd47e62f2b7ace824a94da255bd5a400c580eee313d0ee4cb2ebbeb51d5eb4)",
+				derivation:
+					"Printed TYP transcribed (no midpoint: a TYP is already one value). Applied to the " +
+					"CD4069UB N-channel by owner ruling 2026-11-27 because no part-specific threshold is " +
+					"printed for the commercial die in any document read (sourcing-gap report, 2026-11-27). " +
+					"Not used for the value, recorded so the ruling is not mistaken for a datasheet row: the " +
+					"MIL-grade sibling CD4069UBMS (Intersil/Renesas FN3321 Rev 0.00, Dec 1992, p2 Table 1) " +
+					"prints VNTH MIN -2.8 V, MAX -0.7 V (VDD = 10 V, ISS = -10 uA, +25 C), midpoint magnitude " +
+					"1.75 V; no document read states that the MIL and commercial dies are the same.",
+			},
+		},
+	},
+]);

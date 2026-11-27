@@ -1592,3 +1592,57 @@ describe("decomposeDigitalReverbModule", () => {
 		expect(composed.modulation).toBeUndefined();
 	});
 });
+
+describe("a CMOS gate the source split out of a hex-inverter package", () => {
+	function gate(id: string, partNumber: string, parameters: Device["parameters"] = {}): Device {
+		return {
+			id,
+			packageDeviceId: id.split(".")[1],
+			kind: "inverter",
+			nodes: [1, 2, 3, 0],
+			parameters,
+			control: null,
+			identity: {
+				partNumber,
+				declaredType: null,
+				terminalRoles: [],
+				declaredTerminalRoles: [],
+				terminalPinNumbers: [],
+				declaredWindings: null,
+			},
+		};
+	}
+	function inverterLaw(device: Device) {
+		const lawed = attachDeviceLaws(
+			{
+				nodes: [0, 1, 2, 3],
+				devices: [device],
+				controls: [],
+				ports: { input: 1, output: 2 },
+				bypass: { declared: "none" },
+				portImpedanceOhms: { input: null, output: null },
+				portDeclaredFullScaleVolts: { input: null, output: null },
+				convergenceOptIn: false,
+			},
+			pedalPartCatalog,
+		);
+		const resolution = lawed.resolutions.find((each) => each.device === device.id);
+		expect(resolution?.outcome).toBe("law");
+		const law = resolution?.outcome === "law" ? resolution.law : undefined;
+		expect(law?.kind).toBe("inverter");
+		return law as { kind: "inverter"; thresholdVolts?: number; transconductance: number };
+	}
+
+	it("takes the cited threshold of an RCA-lineage part from its package entry", () => {
+		expect(inverterLaw(gate("U3.G1", "CD4069")).thresholdVolts).toBe(1.5);
+		expect(inverterLaw(gate("U3.G1", "CD4069UBE")).thresholdVolts).toBe(1.5);
+	});
+
+	it("leaves a part the ruling does not cover on the 2 V class default", () => {
+		expect(inverterLaw(gate("U2.G1", "MC14069UB")).thresholdVolts).toBe(2);
+	});
+
+	it("keeps a threshold the document itself states", () => {
+		expect(inverterLaw(gate("U3.G1", "CD4069", { thresholdVolts: 1.2 })).thresholdVolts).toBe(1.2);
+	});
+});

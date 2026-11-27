@@ -11,6 +11,7 @@ import {
 	assemblePartData,
 	bjtRegistryRecords,
 	chargePumpRegistryRecords,
+	cmosHexInverterNmosRecords,
 	classParamNames,
 	defineOpampRecords,
 	definePartData,
@@ -46,6 +47,7 @@ import {
 } from "../src/part-catalog";
 import {
 	emptyRegistry,
+	foldPartId,
 	registryEntryFor,
 	registryLawFor,
 	registryOpampSwing,
@@ -944,7 +946,7 @@ describe("wave-4 fill inventory", () => {
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(31 + 124 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2);
+		expect(partRegistryData).toHaveLength(31 + 124 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
@@ -1232,5 +1234,57 @@ describe("the absent lists still qualify the shipped op-amp entries", () => {
 		expect(findPartData(data, "FIX-A-BIN")?.partIds).toEqual(["FIX-A"]);
 		expect(findPartData(data, "FIX-AX")).toBeNull();
 		expect(findPartData(data, "FIX")).toBeNull();
+	});
+});
+
+describe("CMOS hex inverter N-channel threshold (owner ruling 2026-11-27)", () => {
+	const sectionLaws = (partId: string) => {
+		const entry = registryEntryFor(pedalPartCatalog, { partId, evidence: "exact-part" });
+		if (entry === null || entry.model.kind !== "sections") return null;
+		return { entry, laws: entry.model.sections.map((section) => section.law) };
+	};
+
+	it("states the cited RCA threshold on every section of the RCA-lineage ids, and cites only that", () => {
+		for (const partId of ["CD4069", "CD4069UBE"]) {
+			const found = sectionLaws(partId);
+			expect(found?.laws).toHaveLength(6);
+			for (const law of found?.laws ?? []) {
+				expect(law.kind).toBe("inverter");
+				expect((law as { thresholdVolts?: number }).thresholdVolts).toBe(1.5);
+			}
+			expect(found?.entry.citedParams).toEqual(["thresholdVolts"]);
+		}
+	});
+
+	it("leaves the Motorola and HC ids on the 2 V class default the ruling does not cover", () => {
+		for (const partId of ["MC14069UB", "MC14069UBP", "74HCU04", "74HCU04N"]) {
+			const found = sectionLaws(partId);
+			expect(found?.laws).toHaveLength(6);
+			for (const law of found?.laws ?? []) {
+				expect((law as { thresholdVolts?: number }).thresholdVolts).toBe(2);
+			}
+		}
+	});
+
+	it("claims no part id twice, so no entry shadows another", () => {
+		const seen = new Map<string, number>();
+		for (const entry of pedalPartCatalog.entries) {
+			for (const id of entry.partIds) {
+				const folded = foldPartId(id);
+				seen.set(folded, (seen.get(folded) ?? 0) + 1);
+			}
+		}
+		// 74HCU04 is deliberately absent: it also owns the 4-terminal sub-gate entry, which
+		// `registryEntryFor` picks by terminal count.
+		for (const partId of ["CD4069", "CD4069UBE", "MC14069UB"]) {
+			expect(seen.get(foldPartId(partId))).toBe(1);
+		}
+	});
+
+	it("keeps the cited record's source naming the mirror and the ruling", () => {
+		const param = cmosHexInverterNmosRecords[0]?.params.thresholdVolts;
+		expect(param?.value).toBe(1.5);
+		expect(param?.source).toContain("MIRROR");
+		expect(param?.source).toContain("CMS-272");
 	});
 });

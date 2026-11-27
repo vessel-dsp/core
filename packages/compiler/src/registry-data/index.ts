@@ -55,7 +55,7 @@ import type { PartDataEntry } from "./loader";
 import { bjtRegistryRecords } from "./bjt";
 import { diodeRegistryRecords } from "./diode";
 import { ledRegistryRecords } from "./led";
-import { mosfetRegistryRecords } from "./mosfet";
+import { cmosHexInverterNmosRecords, mosfetRegistryRecords } from "./mosfet";
 import { opampRegistryRecords } from "./opamp";
 import { zenerRegistryRecords } from "./zener";
 import { jfetRegistryRecords } from "./jfet";
@@ -87,7 +87,7 @@ export {
 export { bjtRegistryRecords } from "./bjt";
 export { diodeRegistryRecords } from "./diode";
 export { LED_COLOUR_RECORD_ID, ledRegistryRecords, type LedColour } from "./led";
-export { mosfetRegistryRecords } from "./mosfet";
+export { cmosHexInverterNmosRecords, mosfetRegistryRecords } from "./mosfet";
 export {
 	defineOpampRecords,
 	OPAMP_INPUT_FIGURE_NAMES,
@@ -154,6 +154,7 @@ export const partRegistryData: readonly PartDataEntry[] = assemblePartData([
 	diodeRegistryRecords,
 	ledRegistryRecords,
 	mosfetRegistryRecords,
+	cmosHexInverterNmosRecords,
 	zenerRegistryRecords,
 	jfetRegistryRecords,
 	regulatorRegistryRecords,

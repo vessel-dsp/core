@@ -2949,6 +2949,10 @@ const LAW_KIND_BY_DEVICE_KIND: Readonly<Record<string, string>> = {
 	opamp: "ideal-opamp",
 	ota: "ota",
 	optocoupler: "optocoupler",
+	// A CMOS gate split out of a hex-inverter package takes the package entry's inverter section
+	// (cited N-channel threshold where the entry has one); a part whose entry states nothing
+	// keeps the `device-laws.ts` class defaults, which every section repeats by value.
+	inverter: "inverter",
 };
 
 /**
