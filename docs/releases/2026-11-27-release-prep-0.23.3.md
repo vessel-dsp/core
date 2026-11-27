@@ -1,6 +1,12 @@
 # Release prep: core 0.19.0 / compiler 0.23.3 / runtime 0.20.4 / chain 0.1.36 / player 0.2.34 (2026-11-27, TL07x orderable ids)
 
-**Status: PREPARED, gates passed, not yet tagged** (owner: "TL07x release and the alias fix", 2026-11-27). Registry data only. Prepared on branch
+**Status: PUBLISHED 2026-11-27 (owner: "TL07x release and the alias fix").** Four tags live on npm, published by CI with provenance from
+main `aab7a8a`, one at a time, each after the previous was visible on the registry: `compiler-v0.23.3` (run 46066570656), then
+`runtime-v0.20.4`, `chain-v0.1.36` and `player-v0.2.34` (npm visible after about 130, 90, 90 and 200 s). Checked from an empty
+directory: the four install with a clean `npm ls --all` (core 0.19.0 deduped); the published compiler 0.23.3 counts 8 stamps for
+`TL074ACN` and `TL074BCN`, 10 for `TL072IP` and `TL072ACP`, and 0 for the control `TL074ACNSR`; and all 207 corpus `.vdsp` compile to the
+same program and diagnostics on published 0.23.3 as on published 0.23.2. The website pin is not moved and nothing is deployed.
+Prepared on branch
 `release-0233` of the release clone from local main `d704875` (origin main `1b9dace`, the 0.23.2 record, plus the two registry
 commits below) plus this note and the version, pin and changelog edits. Core 0.19.0 unchanged, not tagged; stompbox unchanged.
 
