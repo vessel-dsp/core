@@ -16326,7 +16326,13 @@ wires: []
  */
 export const dipSwitchCircuit = (
 	ways: number,
-	options: { readonly declareWays?: boolean } = {},
+	options: {
+		readonly declareWays?: boolean;
+		/** The part's `ClosedWays` as written (`"2,3"`), or none. */
+		readonly closedWays?: string;
+		/** Declare one panel control per way, named for the way's address (`SW1.way1`), with these `defaultPosition`s. */
+		readonly wayControls?: readonly (number | undefined)[];
+	} = {},
 ): string => {
 	const pins = Array.from({ length: 2 * ways }, (_, index) => index + 1);
 	// pin k (k <= N) is on the input node; pin 2N+1-k reaches resistor k's own node
@@ -16394,6 +16400,20 @@ ${pins
 	.join("")}${devices}    properties:
       SwitchKind: dip
       Ways: ${ways}
-wires: []
-`;
+${options.closedWays === undefined ? "" : `      ClosedWays: "${options.closedWays}"\n`}wires: []
+${
+	options.wayControls === undefined
+		? ""
+		: `deviceInterface:
+  controls:
+${options.wayControls
+	.map(
+		(position, index) => `    - id: SW1.way${index + 1}
+      label: SW1-${index + 1}
+      kind: switch
+      role: control
+${position === undefined ? "" : `      defaultPosition: ${position}\n`}`,
+	)
+	.join("")}`
+}`;
 };

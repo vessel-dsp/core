@@ -1,9 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { componentDevices } from "../../packages/core/src/model/devices";
 import {
+	DIP_SWITCH_CLOSED_KEY,
 	DIP_SWITCH_MAX_WAYS,
+	dipSwitchClosedWays,
 	dipSwitchDevices,
 	dipSwitchTerminalNames,
+	dipSwitchWayControlId,
 	dipSwitchWayPins,
 	dipSwitchWays,
 	isDipSwitch,
@@ -226,5 +229,63 @@ describe("validating a DIP switch", () => {
 				issue.code.startsWith("dip-switch-"),
 			),
 		).toEqual([]);
+	});
+});
+
+describe("ClosedWays: where each way rests", () => {
+	const closedOf = (value: PropertyValue | undefined, ways = 4) =>
+		dipSwitchClosedWays(
+			withProperties(
+				{
+					SwitchKind: "dip",
+					Ways: ways,
+					...(value === undefined ? {} : { [DIP_SWITCH_CLOSED_KEY]: value }),
+				},
+				ways,
+			),
+			ways,
+		);
+
+	it("is `ClosedWays`", () => {
+		expect(DIP_SWITCH_CLOSED_KEY).toBe("ClosedWays");
+	});
+
+	it("names a way's control for the way's address", () => {
+		expect(dipSwitchWayControlId("SW1", 3)).toBe("SW1.way3");
+		expect(dipSwitchWayControlId("DIP_A", 12)).toBe("DIP_A.way12");
+	});
+
+	it("is none closed when it is not stated, or empty", () => {
+		expect([...closedOf(undefined).closed]).toEqual([]);
+		expect([...closedOf("").closed]).toEqual([]);
+		expect(closedOf("  ").invalid).toEqual([]);
+	});
+
+	it("reads a comma list, with spaces or semicolons, and a lone number", () => {
+		expect([...closedOf("2,3").closed]).toEqual([2, 3]);
+		expect([...closedOf("1, 4").closed]).toEqual([1, 4]);
+		expect([...closedOf("1 ; 2").closed]).toEqual([1, 2]);
+		expect([...closedOf(2).closed]).toEqual([2]);
+	});
+
+	it("returns an entry that is not a way instead of repairing it", () => {
+		for (const bad of ["0", "5", "2,9", "a", "1.5", "-1"]) {
+			expect(closedOf(bad).invalid.length).toBeGreaterThan(0);
+		}
+		expect(closedOf("2,9")).toEqual({ closed: new Set([2]), invalid: ["9"] });
+	});
+
+	it("is validated: a way that does not exist is an error", () => {
+		const codes = (component: Component) =>
+			validateDipSwitch(component).map((issue) => issue.code);
+		expect(codes(withProperties({ SwitchKind: "dip", Ways: 4, ClosedWays: "2,3" }))).toEqual(
+			[],
+		);
+		expect(codes(withProperties({ SwitchKind: "dip", Ways: 4, ClosedWays: "5" }))).toEqual(
+			["dip-switch-closed-invalid"],
+		);
+		expect(codes(withProperties({ SwitchKind: "dip", Ways: 4, ClosedWays: "x,1" }))).toEqual(
+			["dip-switch-closed-invalid"],
+		);
 	});
 });

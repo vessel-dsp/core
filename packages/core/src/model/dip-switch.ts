@@ -84,6 +84,54 @@ export function dipSwitchWayPins(
 	return [String(way), String(2 * ways + 1 - way)];
 }
 
+/**
+ * The property that says which ways rest closed: the way numbers, comma separated (`ClosedWays: "2,3"`; a lone `2` is read too).
+ * Absent or empty means every way rests open. It is a property of the part, not of a control, because it is the part's own
+ * state: a control's `defaultPosition` is the panel's claim about where a knob ships, and a round trip through a library that
+ * does not carry it would lose which switches were on.
+ */
+export const DIP_SWITCH_CLOSED_KEY = "ClosedWays";
+
+/** The control a way is driven by, when a document declares one: the way's own address, `<componentId>.way<k>`. */
+export function dipSwitchWayControlId(
+	componentId: string,
+	way: number,
+): string {
+	return `${componentId}.${dipSwitchWayId(way)}`;
+}
+
+/**
+ * The ways a DIP switch states closed at rest, and the entries of `ClosedWays` that are not a way (not a whole number from 1 to
+ * `ways`). A stated value is never repaired into range: an invalid entry is returned, not dropped silently, so validation can
+ * name it.
+ */
+export function dipSwitchClosedWays(
+	component: Component,
+	ways: number,
+): {
+	readonly closed: ReadonlySet<number>;
+	readonly invalid: readonly string[];
+} {
+	const raw = propertyStringValue(component.properties[DIP_SWITCH_CLOSED_KEY]);
+	const closed = new Set<number>();
+	const invalid: string[] = [];
+	if (raw === null) {
+		return { closed, invalid };
+	}
+	for (const entry of raw.split(/[,;\s]+/)) {
+		if (entry === "") {
+			continue;
+		}
+		const way = /^\d+$/.test(entry) ? Number(entry) : Number.NaN;
+		if (Number.isInteger(way) && way >= 1 && way <= ways) {
+			closed.add(way);
+		} else {
+			invalid.push(entry);
+		}
+	}
+	return { closed, invalid };
+}
+
 /** The `devices` list of an N-way DIP switch: N two-terminal `switch` devices, `way1` to `wayN`. */
 export function dipSwitchDevices(ways: number): readonly ComponentDevice[] {
 	return Array.from({ length: ways }, (_, index) => ({
@@ -103,6 +151,8 @@ export function dipSwitchDevices(ways: number): readonly ComponentDevice[] {
  * - `dip-switch-devices-invalid`: the declared devices are not the N ways, `way1` to `wayN`,
  *   each a `switch` over pin k and pin 2N+1-k. (A DIP switch without them would compile as one
  *   selector.)
+ * - `dip-switch-closed-invalid`: `ClosedWays` lists something that is not a way, a whole number
+ *   from 1 to N.
  */
 export function validateDipSwitch(
 	component: Component,
@@ -163,6 +213,15 @@ export function validateDipSwitch(
 					.join(
 						", ",
 					)}); without them its terminals compile as one selector. \`dipSwitchDevices(${ways})\` writes the list.`,
+			),
+		);
+	}
+	const { invalid } = dipSwitchClosedWays(component, ways);
+	if (invalid.length > 0) {
+		issues.push(
+			issue(
+				"dip-switch-closed-invalid",
+				`\`${DIP_SWITCH_CLOSED_KEY}\` lists the ways that rest closed, as whole numbers from 1 to ${ways}, and ${component.id} lists ${invalid.map((entry) => JSON.stringify(entry)).join(", ")}`,
 			),
 		);
 	}

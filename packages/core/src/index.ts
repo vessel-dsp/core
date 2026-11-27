@@ -126,9 +126,12 @@ export {
 } from "./model/devices";
 export type { DeviceValidationIssue, ResolvedComponentDevice } from "./model/devices";
 export {
+	DIP_SWITCH_CLOSED_KEY,
 	DIP_SWITCH_MAX_WAYS,
+	dipSwitchClosedWays,
 	dipSwitchDevices,
 	dipSwitchTerminalNames,
+	dipSwitchWayControlId,
 	dipSwitchWayId,
 	dipSwitchWayPins,
 	dipSwitchWays,
