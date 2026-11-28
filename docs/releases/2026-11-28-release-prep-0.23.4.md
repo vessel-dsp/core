@@ -1,9 +1,13 @@
 # Release prep: core 0.19.0 / compiler 0.23.4 / runtime 0.20.5 / chain 0.1.37 / player 0.2.35 (2026-11-28, cut-off FET derivative fix)
 
-**Status: PREPARED, not published.** The coordinator moves this status after publishing. Prepared on branch
+**Status: PUBLISHED 2026-11-28, and SUPERSEDED the same day by runtime 0.20.6 / chain 0.1.38 / player 0.2.36: do not use runtime 0.20.5.** Four tags
+live on npm from main `7427847` (`compiler-v0.23.4` run 46176635705, `runtime-v0.20.5` 46176976790, `chain-v0.1.37` 46177408750,
+`player-v0.2.35` 46177766015; one at a time, no reruns). The deploy gate, run on the WASM console AFTER publishing, classed
+`moogerfooger-mf-102` DEGRADED (runaway, 3.61e+3 V against 3.94e-1 on 0.20.4). The corpus comparison in this note was made on the
+TypeScript reference runtime, where that circuit was already broken, so it could not see the regression. Nothing was deployed with
+0.20.5. Record of the repair: `2026-11-28-release-prep-0.20.6.md`. Prepared on branch
 `indiejoseph/pup-newton-convergence`, from base `c07767a`, on top of the fix commit `6596230`. Core 0.19.0
-unchanged and not tagged; stompbox, control-ui, visual-effects, amp and cabinet unchanged. No push, tag,
-publish or merge was run here.
+unchanged and not tagged; stompbox, control-ui, visual-effects, amp and cabinet unchanged.
 
 ## What ships
 
