@@ -123,6 +123,19 @@ function pulseInputAt(
 	};
 }
 
+/** The same rectangle, delayed by `phaseOffset` of its period. */
+function shiftedPulseInputAt(
+	frequencyHz: number,
+	duty: number,
+	phaseOffset: number,
+	highVolts: number,
+): (sample: number) => number {
+	return (sample) => {
+		const phase = ((sample / FS) * frequencyHz + phaseOffset) % 1;
+		return phase < duty ? highVolts : 0;
+	};
+}
+
 /** Rising-edge times by linear interpolation across the mid-supply crossing. */
 function risingEdgeTimes(
 	output: Float64Array,
@@ -472,27 +485,27 @@ describe("CD4046B phase comparator II acquisition", () => {
 	const ratios = [0.3, 0.5, 0.8, 1.05, 1.3, 1.6, 1.9] as const;
 	const duties = [0.5, 0.1, 0.9] as const;
 
-	function pc2Loop(): Program {
+	function pc2Loop(precedeWithClockDriver = false): Program {
 		return fixture({
 			r1Ohms: 49900,
 			c1Farads: 1e-8,
 			output: "vcoOut",
 			comparatorInFromVcoOut: true,
 			loopFilter: { comparator: 2, rOhms: 10000, cFarads: 1e-6 },
+			precedeWithClockDriver,
 		});
 	}
 
-	it("locks across the VCO range independent of input duty", () => {
+	function acquisitionFailures(
+		program: Program,
+		inputFor: (ratio: number, duty: number) => (sample: number) => number,
+	): string[] {
 		const failures: string[] = [];
 		for (const duty of duties) {
 			for (const ratio of ratios) {
 				const input = center * ratio;
 				const samples = Math.round(FS * 6);
-				const { output } = render(
-					pc2Loop(),
-					samples,
-					pulseInputAt(input, duty, VDD),
-				);
+				const { output } = render(program, samples, inputFor(ratio, duty));
 				const measured = measuredFrequency(
 					output.subarray(samples - FS),
 					VDD / 2,
@@ -511,8 +524,46 @@ describe("CD4046B phase comparator II acquisition", () => {
 				}
 			}
 		}
+		return failures;
+	}
+
+	it("locks across the VCO range independent of input duty", () => {
+		const failures = acquisitionFailures(pc2Loop(), (ratio, duty) =>
+			pulseInputAt(center * ratio, duty, VDD),
+		);
 		// One assertion after all 21 cells, so a failing run shows the whole table
 		// rather than stopping at the first bad cell -- that table is the evidence.
+		expect(failures).toEqual([]);
+	}, 180_000);
+
+	it("acquires with an ODD stateIndex and an input phase offset", () => {
+		// One MN3101 clock-driver stamp takes a single state slot before the PLL, so
+		// the PLL's stateIndex is odd. The DC operating-point solve perturbs every even
+		// absolute slot, which then lands on the PLL's discrete values; the input also
+		// starts low for all three duties (phase offset 0.95) so the first signal edge
+		// does NOT coincide with the comparator's first rise -- that coincidence would
+		// reset the driver through the simultaneous-edge branch and hide the defect.
+		const program = pc2Loop(true);
+		const block = program.blocks.find(
+			(candidate) =>
+				candidate.kind === "mna" &&
+				candidate.stamps.some((stamp) => stamp.kind === "phase-locked-loop"),
+		);
+		if (block?.kind !== "mna") throw new Error("no PLL block");
+		const pll = block.stamps.find(
+			(stamp) => stamp.kind === "phase-locked-loop",
+		);
+		expect(pll !== undefined).toBe(true);
+		if (pll === undefined) return;
+		// The parity assertion is the guard that this test keeps exercising the case.
+		expect(pll.stateIndex % 2).toBe(1);
+		console.log(
+			`PC II odd-stateIndex fixture: PLL stateIndex ${pll.stateIndex} ` +
+				`(block stateCount ${block.stateCount})`,
+		);
+		const failures = acquisitionFailures(program, (ratio, duty) =>
+			shiftedPulseInputAt(center * ratio, duty, 0.95, VDD),
+		);
 		expect(failures).toEqual([]);
 	}, 180_000);
 
@@ -726,6 +777,60 @@ describe.skipIf(!wasmBinaryPresent)("CD4046B console parity", () => {
 			`console parity, 2 s acquisition ratio 1.6 duty 0.1: reference ` +
 				`${referenceEdges} rising edges, wasm ${wasmEdges}, maximum sample ` +
 				`difference ${maximumDifference.toExponential(2)} V`,
+		);
+		expect(referenceEdges).toBe(wasmEdges);
+		expect(maximumDifference).toBeLessThan(1e-6);
+		engine.destroy();
+	});
+
+	it("agrees on an ODD-stateIndex acquisition cell", async () => {
+		const center = expectedVcoFrequency(VDD, 49900, null, 1e-8, VDD / 2);
+		const input = center * 1.6;
+		const program = fixture({
+			r1Ohms: 49900,
+			c1Farads: 1e-8,
+			output: "vcoOut",
+			comparatorInFromVcoOut: true,
+			loopFilter: { comparator: 2, rOhms: 10000, cFarads: 1e-6 },
+			precedeWithClockDriver: true,
+		});
+		const block = program.blocks.find(
+			(candidate) =>
+				candidate.kind === "mna" &&
+				candidate.stamps.some((stamp) => stamp.kind === "phase-locked-loop"),
+		);
+		if (block?.kind !== "mna") throw new Error("no PLL block");
+		const pll = block.stamps.find(
+			(stamp) => stamp.kind === "phase-locked-loop",
+		);
+		expect(pll?.stateIndex !== undefined && pll.stateIndex % 2 === 1).toBe(true);
+		const samples = FS * 2;
+		const reference = new ReferenceRuntime(program);
+		reference.prepare(FS, { maxNewtonIterations: 64, inputSourceOhms: 0 });
+		const engine = await V2WasmEngine.create(program);
+		engine.prepare({ sampleRate: FS, maxNewtonIterations: 64, inputSourceOhms: 0 });
+		const inputAt = shiftedPulseInputAt(input, 0.1, 0.95, VDD);
+		const inputBuffer = new Float64Array(1);
+		let referenceEdges = 0;
+		let wasmEdges = 0;
+		let previousReference = 0;
+		let previousWasm = 0;
+		let maximumDifference = 0;
+		for (let sample = 0; sample < samples; sample += 1) {
+			const value = inputAt(sample);
+			inputBuffer[0] = value;
+			const a = reference.process(inputBuffer)[0] as number;
+			const b = engine.processSample(value);
+			maximumDifference = Math.max(maximumDifference, Math.abs(a - b));
+			if (previousReference < VDD / 2 && a >= VDD / 2) referenceEdges += 1;
+			if (previousWasm < VDD / 2 && b >= VDD / 2) wasmEdges += 1;
+			previousReference = a;
+			previousWasm = b;
+		}
+		console.log(
+			`console parity, 2 s ODD-stateIndex acquisition ratio 1.6 duty 0.1: ` +
+				`reference ${referenceEdges} rising edges, wasm ${wasmEdges}, ` +
+				`maximum sample difference ${maximumDifference.toExponential(2)} V`,
 		);
 		expect(referenceEdges).toBe(wasmEdges);
 		expect(maximumDifference).toBeLessThan(1e-6);

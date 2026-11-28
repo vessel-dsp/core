@@ -16372,6 +16372,13 @@ export type Cd4046FixtureOptions = {
 	 * `pc2Out`; the pin is then the output jack's node.
 	 */
 	readonly pc2LoadOhms?: number | null;
+	/**
+	 * Put an MN3101 clock driver ahead of the PLL in the component order. Its
+	 * `clock-driver` stamp consumes ONE state slot, so the PLL's `stateIndex` is odd
+	 * instead of even; the test asserts that parity from the compiled program. Used
+	 * to prove the PLL's discrete state is exact whatever absolute slot it lands on.
+	 */
+	readonly precedeWithClockDriver?: boolean;
 	readonly partNumber?: string;
 };
 
@@ -16500,6 +16507,36 @@ export function cd4046PhaseLockedLoop(
 			],
 			properties: [["Voltage", `${options.supplyVolts}`]],
 		}),
+	];
+
+	if (options.precedeWithClockDriver) {
+		// A real MN3101 clock driver, 8 pins. Its one-section registry entry lowers a
+		// `clock-driver` stamp with one state slot, ahead of the PLL in component order.
+		components.push(
+			fixtureComponent({
+				id: "IC0",
+				kind: "ic",
+				name: "CLOCK_DRIVER",
+				sourceTypeName: "Circuit.BbdClockDriver",
+				terminals: [
+					{ name: "pin1_gnd", node: 0 },
+					{ name: "pin2_cp1", node: 40 },
+					{ name: "pin3_vdd", node: pinNodes[15] as number },
+					{ name: "pin4_cp2", node: 41 },
+					{ name: "pin5_ox3", node: 42 },
+					{ name: "pin6_ox2", node: 43 },
+					{ name: "pin7_ox1", node: 44 },
+					{ name: "pin8_vgg", node: 45 },
+				],
+				properties: [
+					["PartNumber", "MN3101"],
+					["Description", "Bucket brigade delay memory."],
+				],
+			}),
+		);
+	}
+
+	components.push(
 		fixtureComponent({
 			id: "IC1",
 			kind: "ic",
@@ -16511,7 +16548,7 @@ export function cd4046PhaseLockedLoop(
 				["Description", "Bucket brigade clock driver."],
 			],
 		}),
-	];
+	);
 
 	if (!options.omitC1) {
 		components.push(
