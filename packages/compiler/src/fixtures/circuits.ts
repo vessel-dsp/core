@@ -16366,6 +16366,12 @@ export type Cd4046FixtureOptions = {
 	 * than silently treating it as the no-offset configuration.
 	 */
 	readonly r2Return?: "vss" | "vdd";
+	/**
+	 * Two equal resistors from PHASE COMP II OUT to VDD and VSS, which makes the
+	 * three-state level observable at mid-supply. Only used when `output` is
+	 * `pc2Out`; the pin is then the output jack's node.
+	 */
+	readonly pc2LoadOhms?: number | null;
 	readonly partNumber?: string;
 };
 
@@ -16609,6 +16615,37 @@ export function cd4046PhaseLockedLoop(
 					{ name: "minus", node: 0, role: "negative" },
 				],
 				properties: [["Voltage", `${options.vcoInVolts ?? 0}`]],
+			}),
+		);
+	}
+
+	if (
+		options.pc2LoadOhms !== undefined &&
+		options.pc2LoadOhms !== null
+	) {
+		const loadNode = pinNodes[12] as number; // pin 13, PHASE COMP II OUT
+		components.push(
+			fixtureComponent({
+				id: "R_PC2_UP",
+				kind: "resistor",
+				name: "PLL_LOCK_DETECT",
+				sourceTypeName: "Circuit.Resistor",
+				terminals: [
+					{ name: "a", node: loadNode },
+					{ name: "b", node: pinNodes[15] as number },
+				],
+				properties: [["Resistance", `${options.pc2LoadOhms}`]],
+			}),
+			fixtureComponent({
+				id: "R_PC2_DOWN",
+				kind: "resistor",
+				name: "VCO_TIMING",
+				sourceTypeName: "Circuit.Resistor",
+				terminals: [
+					{ name: "a", node: loadNode },
+					{ name: "b", node: 0 },
+				],
+				properties: [["Resistance", `${options.pc2LoadOhms}`]],
 			}),
 		);
 	}

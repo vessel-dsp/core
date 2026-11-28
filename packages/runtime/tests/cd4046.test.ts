@@ -111,6 +111,18 @@ function squareInputAt(
 	};
 }
 
+/** A rectangular input with the stated duty cycle, high from t = 0. */
+function pulseInputAt(
+	frequencyHz: number,
+	duty: number,
+	highVolts: number,
+): (sample: number) => number {
+	return (sample) => {
+		const phase = ((sample / FS) * frequencyHz) % 1;
+		return phase < duty ? highVolts : 0;
+	};
+}
+
 /** Rising-edge times by linear interpolation across the mid-supply crossing. */
 function risingEdgeTimes(
 	output: Float64Array,
@@ -312,10 +324,14 @@ describe("CD4046B phase comparator I", () => {
 		const r1 = 499000;
 		const c1 = 1e-8;
 		const frequency = expectedVcoFrequency(VDD, r1, null, c1, VDD / 2);
+		// Offsets are measured from the VCO's own phase-0 start (output high from the
+		// first sample). The machine's initial phase is now 0; the PC II PFD needs no
+		// phase-0.5 workaround, so these offsets are the plain 0/90/180 degrees. The
+		// test's meaning is unchanged.
 		for (const [offset, expectedDuty] of [
-			[0.5, 0],
-			[0.75, 0.5],
-			[0, 1],
+			[0, 0],
+			[0.25, 0.5],
+			[0.5, 1],
 		] as const) {
 			const common = {
 				r1Ohms: r1,
@@ -448,6 +464,135 @@ describe("CD4046B closed loop", () => {
 	});
 });
 
+describe("CD4046B phase comparator II acquisition", () => {
+	// The stated tolerance, fixed before running: every cell's VCO/input ratio is
+	// within **5e-4** of 1 over the last second of a 6 s render.
+	const ACQUISITION_TOLERANCE = 5e-4;
+	const center = expectedVcoFrequency(VDD, 49900, null, 1e-8, VDD / 2);
+	const ratios = [0.3, 0.5, 0.8, 1.05, 1.3, 1.6, 1.9] as const;
+	const duties = [0.5, 0.1, 0.9] as const;
+
+	function pc2Loop(): Program {
+		return fixture({
+			r1Ohms: 49900,
+			c1Farads: 1e-8,
+			output: "vcoOut",
+			comparatorInFromVcoOut: true,
+			loopFilter: { comparator: 2, rOhms: 10000, cFarads: 1e-6 },
+		});
+	}
+
+	it("locks across the VCO range independent of input duty", () => {
+		const failures: string[] = [];
+		for (const duty of duties) {
+			for (const ratio of ratios) {
+				const input = center * ratio;
+				const samples = Math.round(FS * 6);
+				const { output } = render(
+					pc2Loop(),
+					samples,
+					pulseInputAt(input, duty, VDD),
+				);
+				const measured = measuredFrequency(
+					output.subarray(samples - FS),
+					VDD / 2,
+				);
+				const relative = Math.abs(measured / input - 1);
+				console.log(
+					`PC II acquisition ratio ${ratio} duty ${duty}: input ` +
+						`${input.toFixed(3)} Hz, VCO ${measured.toFixed(3)} Hz, ` +
+						`vco/input ${(measured / input).toFixed(6)}`,
+				);
+				if (relative >= ACQUISITION_TOLERANCE) {
+					failures.push(
+						`ratio ${ratio} duty ${duty}: vco/input ` +
+							`${(measured / input).toFixed(6)}`,
+					);
+				}
+			}
+		}
+		// One assertion after all 21 cells, so a failing run shows the whole table
+		// rather than stopping at the first bad cell -- that table is the evidence.
+		expect(failures).toEqual([]);
+	}, 180_000);
+
+	it("drives the loop filter only in the direction of the frequency error", () => {
+		// VCO IN held at mid-supply, so the VCO runs at a fixed 998.8 Hz; COMPARATOR IN
+		// is its output; PHASE COMP II OUT is loaded by 1 k to VDD and 1 k to VSS, so
+		// the three-state level reads VDD (p on), mid (off) or 0 (n on).
+		const vco = center;
+		const program = fixture({
+			r1Ohms: 49900,
+			c1Farads: 1e-8,
+			output: "pc2Out",
+			comparatorInFromVcoOut: true,
+			vcoInVolts: VDD / 2,
+			pc2LoadOhms: 1000,
+		});
+		const samples = Math.round(FS * 0.1);
+		for (const [kind, ratios] of [
+			["fast", [1.37, 2.3]],
+			["slow", [0.43, 0.73]],
+		] as const) {
+			for (const ratio of ratios) {
+				const input = vco * ratio;
+				const { output } = render(
+					program,
+					samples,
+					pulseInputAt(input, 0.5, VDD),
+				);
+				const start = Math.ceil((2 * FS) / input);
+				let minimum = Number.POSITIVE_INFINITY;
+				let maximum = 0;
+				for (let index = start; index < samples; index += 1) {
+					const value = output[index] as number;
+					minimum = Math.min(minimum, value);
+					maximum = Math.max(maximum, value);
+				}
+				console.log(
+					`PC II direction ${ratio}x (${kind}): after two signal periods ` +
+						`min ${minimum.toFixed(4)} V, max ${maximum.toFixed(4)} V (mid ${VDD / 2})`,
+				);
+				if (kind === "fast") {
+					// Never pulls down, and the p driver is visibly on for most of the cycle.
+					expect(minimum).toBeGreaterThan(VDD / 2 - 0.05);
+					expect(maximum).toBeGreaterThan(VDD - 0.1);
+				} else {
+					// Never pulls up, and the n driver is visibly on for most of the cycle.
+					expect(maximum).toBeLessThan(VDD / 2 + 0.05);
+					expect(minimum).toBeLessThan(0.1);
+				}
+			}
+		}
+	});
+
+	it("does not lock above the VCO maximum and sits at the maximum", () => {
+		const input = center * 2.5;
+		const samples = Math.round(FS * 6);
+		const { output } = render(pc2Loop(), samples, pulseInputAt(input, 0.5, VDD));
+		const measured = measuredFrequency(output.subarray(samples - FS), VDD / 2);
+		const maximum = expectedVcoFrequency(VDD, 49900, null, 1e-8, VDD);
+		console.log(
+			`PC II above-max: input ${input.toFixed(3)} Hz, VCO ` +
+				`${measured.toFixed(3)} Hz, equation fmax ${maximum.toFixed(3)} Hz`,
+		);
+		expect(Math.abs(measured - maximum) / maximum).toBeLessThan(5e-4);
+		expect(Math.abs(measured / input - 1)).toBeGreaterThan(0.1);
+	});
+
+	it("with no signal edges sits at the minimum frequency", () => {
+		const samples = Math.round(FS * 6);
+		// A constant 0 V input: no signal edges at all.
+		const { output } = render(pc2Loop(), samples, () => 0);
+		const last = output.subarray(samples - FS);
+		console.log(
+			`PC II zero-input: rising edges in the last second ` +
+				`${risingEdgeTimes(last, VDD / 2).length}`,
+		);
+		expect(risingEdgeTimes(last, VDD / 2)).toHaveLength(0);
+	});
+});
+
 describe("CD4046B supply tracking", () => {
 	it("swings the output to the solved VDD and VSS at 5 V and 9 V", () => {
 		for (const supplyVolts of [5, 9]) {
@@ -538,6 +683,49 @@ describe.skipIf(!wasmBinaryPresent)("CD4046B console parity", () => {
 			`console parity, 1 s lock circuit: reference ${referenceEdges} rising edges, ` +
 				`wasm ${wasmEdges}, maximum sample difference ` +
 				`${maximumDifference.toExponential(2)} V`,
+		);
+		expect(referenceEdges).toBe(wasmEdges);
+		expect(maximumDifference).toBeLessThan(1e-6);
+		engine.destroy();
+	});
+
+	it("also agrees on an acquisition case (ratio 1.6, duty 0.1)", async () => {
+		const center = expectedVcoFrequency(VDD, 49900, null, 1e-8, VDD / 2);
+		const input = center * 1.6;
+		const program = fixture({
+			r1Ohms: 49900,
+			c1Farads: 1e-8,
+			output: "vcoOut",
+			comparatorInFromVcoOut: true,
+			loopFilter: { comparator: 2, rOhms: 10000, cFarads: 1e-6 },
+		});
+		const samples = FS * 2;
+		const reference = new ReferenceRuntime(program);
+		reference.prepare(FS, { maxNewtonIterations: 64, inputSourceOhms: 0 });
+		const engine = await V2WasmEngine.create(program);
+		engine.prepare({ sampleRate: FS, maxNewtonIterations: 64, inputSourceOhms: 0 });
+		const inputAt = pulseInputAt(input, 0.1, VDD);
+		const inputBuffer = new Float64Array(1);
+		let referenceEdges = 0;
+		let wasmEdges = 0;
+		let previousReference = 0;
+		let previousWasm = 0;
+		let maximumDifference = 0;
+		for (let sample = 0; sample < samples; sample += 1) {
+			const value = inputAt(sample);
+			inputBuffer[0] = value;
+			const a = reference.process(inputBuffer)[0] as number;
+			const b = engine.processSample(value);
+			maximumDifference = Math.max(maximumDifference, Math.abs(a - b));
+			if (previousReference < VDD / 2 && a >= VDD / 2) referenceEdges += 1;
+			if (previousWasm < VDD / 2 && b >= VDD / 2) wasmEdges += 1;
+			previousReference = a;
+			previousWasm = b;
+		}
+		console.log(
+			`console parity, 2 s acquisition ratio 1.6 duty 0.1: reference ` +
+				`${referenceEdges} rising edges, wasm ${wasmEdges}, maximum sample ` +
+				`difference ${maximumDifference.toExponential(2)} V`,
 		);
 		expect(referenceEdges).toBe(wasmEdges);
 		expect(maximumDifference).toBeLessThan(1e-6);
