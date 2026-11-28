@@ -4682,14 +4682,13 @@ void Engine::applyStamp(
             // The whole CD4046B. Mirrors reference-runtime.ts `case "phase-locked-loop"`;
             // any change here must be made there first.
             const int32_t stateIdx = stamp.stateIndex;
-            // State layout, six slots. Exact values live in ODD slots only: the reference
-            // console's `solveOperatingPoint` perturbs every EVEN state slot with 5e-6 * n
-            // to break a relaxation oscillator's symmetric DC solution (the C++ console
-            // reads the resulting state, which is why the layout must match). 0 phase,
-            // 1 previous signal bit, 2 VCO output level, 3 previous comparator bit,
-            // 4 phase-comparator-I level, 5 phase-comparator-II driver (0 n-on, 1 p-on,
-            // 2 off). The once-per-sample guard is `shiftGuard[stampIdx]`, this stamp's
-            // own slot, not a state entry.
+            // State layout, six slots: 0 phase, 1 previous signal bit, 2 VCO output level,
+            // 3 previous comparator bit, 4 phase-comparator-I level, 5 phase-comparator-II
+            // driver (0 n-on, 1 p-on, 2 off). The three discrete values are zeroed on the
+            // first transient sample and quantised on every committed sample (see below);
+            // nothing assumes which absolute slots they land on, because the operating-
+            // point perturbation walks even absolute indices of the whole block. The
+            // once-per-sample guard is `shiftGuard[stampIdx]`, this stamp's own slot.
             const double vss = solution[stamp.vssNode];
             const double vdd = solution[stamp.vddNode];
             const double supply = vdd - vss;
@@ -4721,28 +4720,43 @@ void Engine::applyStamp(
                 // holds at n-on. Neither edge reads the other input's level, so the
                 // detector is a phase-frequency detector and input duty does not matter.
                 // Coincident edges end at off (the zero-phase-error state).
+                // The operating-point solve adds 5e-6 * n to every EVEN absolute state
+                // slot, wherever this stamp's stateIndex lands. Zero the three discrete
+                // values on the first transient sample and quantise them on every
+                // committed sample, so they are exact for any stateIndex parity.
+                if (elapsedSamples_ == 0) {
+                    state[static_cast<size_t>(stateIdx) + 1] = 0.0;
+                    state[static_cast<size_t>(stateIdx) + 3] = 0.0;
+                    state[static_cast<size_t>(stateIdx) + 5] = 0.0;
+                }
                 const int signalBit = (signalLogic == 1.0) ? 1 : 0;
-                const int previousSignal = static_cast<int>(state[static_cast<size_t>(stateIdx) + 1]);
-                const int previousComparator = static_cast<int>(state[static_cast<size_t>(stateIdx) + 3]);
+                const int previousSignal =
+                    (state[static_cast<size_t>(stateIdx) + 1] >= 0.5) ? 1 : 0;
+                const int previousComparator =
+                    (state[static_cast<size_t>(stateIdx) + 3] >= 0.5) ? 1 : 0;
+                const double driverRaw = state[static_cast<size_t>(stateIdx) + 5];
+                int driver = (driverRaw >= 1.5) ? 2 : (driverRaw >= 0.5 ? 1 : 0);
+                state[static_cast<size_t>(stateIdx) + 1] = static_cast<double>(previousSignal);
+                state[static_cast<size_t>(stateIdx) + 3] = static_cast<double>(previousComparator);
+                state[static_cast<size_t>(stateIdx) + 5] = static_cast<double>(driver);
                 const bool signalRose = (signalBit == 1 && previousSignal == 0);
                 const bool comparatorRose = (comparatorHigh == 1 && previousComparator == 0);
                 if (signalRose && comparatorRose) {
-                    state[static_cast<size_t>(stateIdx) + 5] = 2.0;
+                    driver = 2;
                 } else if (signalRose) {
-                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 5]);
                     if (driver == 0) {
-                        state[static_cast<size_t>(stateIdx) + 5] = 2.0;
+                        driver = 2;
                     } else if (driver == 2) {
-                        state[static_cast<size_t>(stateIdx) + 5] = 1.0;
+                        driver = 1;
                     }
                 } else if (comparatorRose) {
-                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 5]);
                     if (driver == 1) {
-                        state[static_cast<size_t>(stateIdx) + 5] = 2.0;
+                        driver = 2;
                     } else if (driver == 2) {
-                        state[static_cast<size_t>(stateIdx) + 5] = 0.0;
+                        driver = 0;
                     }
                 }
+                state[static_cast<size_t>(stateIdx) + 5] = static_cast<double>(driver);
                 state[static_cast<size_t>(stateIdx) + 1] = static_cast<double>(signalBit);
                 state[static_cast<size_t>(stateIdx) + 3] = static_cast<double>(comparatorHigh);
                 const bool inhibitHigh = powered && inhibit >= threshold;

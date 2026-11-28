@@ -1550,8 +1550,9 @@ export function lowerRegion(
 					stateIndex: stateCount,
 				});
 				// Six slots: phase, previous signal bit, VCO level, previous comparator
-				// bit, comparator-I level, comparator-II driver. Discrete values sit in
-				// odd slots because the runtime's DC perturbation adds to every even slot.
+				// bit, comparator-I level, comparator-II driver. The discrete values are
+				// made exact by the consoles' first-sample reset and quantisation, not by
+				// the parity of stateIndex (the DC perturbation walks absolute slots).
 				stateCount += 6;
 				break;
 			}

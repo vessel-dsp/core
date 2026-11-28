@@ -7300,16 +7300,14 @@ export class ReferenceRuntime {
 				// solved supply and the three-state phase-comparator-II output is the same
 				// cells with a 1-nS conductance when both drivers are off.
 				const stateIdx = stamp.stateIndex;
-				// State layout, six slots. **Exact values live in ODD slots only**:
-				// `solveOperatingPoint` adds 5e-6 * n to every EVEN state slot to break a
-				// relaxation oscillator's symmetric DC solution, and that perturbation would
-				// corrupt a discrete value stored at an even index. 0 phase, 1 previous
-				// signal bit, 2 VCO output level, 3 previous comparator bit, 4 phase-
-				// comparator-I level, 5 phase-comparator-II driver (0 n-on, 1 p-on, 2 off).
-				// Slots 0, 2 and 4 are perturbed after the DC solve, which is harmless: the
-				// VCO level and PC I level are recomputed on the first sample, and a phase
-				// offset of 5e-6 is 0.0005 % of a cycle. The once-per-sample guard is the
-				// runtime's map, not a slot, for the same reason.
+				// State layout, six slots: 0 phase, 1 previous signal bit, 2 VCO output
+				// level, 3 previous comparator bit, 4 phase-comparator-I level, 5 phase-
+				// comparator-II driver (0 n-on, 1 p-on, 2 off). The three discrete values
+				// are made exact on the first transient sample and quantised on every
+				// committed sample (see below); **nothing here assumes which absolute
+				// slots they land on**, because the DC operating-point perturbation walks
+				// absolute even indices of the whole block, not this stamp's own parity.
+				// The once-per-sample guard is the runtime's map, not a state slot.
 				const vss = solution[stamp.vssNode] ?? 0.0;
 				const vdd = solution[stamp.vddNode] ?? 0.0;
 				const supply = vdd - vss;
@@ -7369,29 +7367,48 @@ export class ReferenceRuntime {
 					// assumes one transition at a time and cannot order them, and off is the
 					// zero-phase-error result, so choosing an arbitrary order would bias the
 					// loop by up to one sample every cycle.
+					// The DC operating-point solve adds 5e-6 * n to every EVEN absolute
+					// state slot, wherever this stamp's `stateIndex` happens to land. The
+					// three discrete values must be exact for any index, so zero them on
+					// the first transient sample (which always follows that solve), and
+					// quantise them on every committed sample as a second guard: a residue
+					// from a skipped first sample or any future perturbation is removed
+					// before the edge machine reads it. The phase and the two levels are
+					// analog and harmless to perturb; they are recomputed here anyway.
+					if (this.elapsedSamples === 0) {
+						state[stateIdx + 1] = 0;
+						state[stateIdx + 3] = 0;
+						state[stateIdx + 5] = 0;
+					}
 					const signalBit = signalLogic === 1 ? 1 : 0;
-					const previousSignal = state[stateIdx + 1] ?? 0;
-					const previousComparator = state[stateIdx + 3] ?? 0;
+					const previousSignal =
+						(state[stateIdx + 1] ?? 0) >= 0.5 ? 1 : 0;
+					const previousComparator =
+						(state[stateIdx + 3] ?? 0) >= 0.5 ? 1 : 0;
+					const driverRaw = state[stateIdx + 5] ?? 0;
+					let driver = driverRaw >= 1.5 ? 2 : driverRaw >= 0.5 ? 1 : 0;
+					state[stateIdx + 1] = previousSignal;
+					state[stateIdx + 3] = previousComparator;
+					state[stateIdx + 5] = driver;
 					const signalRose = signalBit === 1 && previousSignal === 0;
 					const comparatorRose =
 						comparatorHigh === 1 && previousComparator === 0;
 					if (signalRose && comparatorRose) {
-						state[stateIdx + 5] = 2;
+						driver = 2;
 					} else if (signalRose) {
-						const driver = state[stateIdx + 5] ?? 0;
 						if (driver === 0) {
-							state[stateIdx + 5] = 2;
+							driver = 2;
 						} else if (driver === 2) {
-							state[stateIdx + 5] = 1;
+							driver = 1;
 						}
 					} else if (comparatorRose) {
-						const driver = state[stateIdx + 5] ?? 0;
 						if (driver === 1) {
-							state[stateIdx + 5] = 2;
+							driver = 2;
 						} else if (driver === 2) {
-							state[stateIdx + 5] = 0;
+							driver = 0;
 						}
 					}
+					state[stateIdx + 5] = driver;
 					state[stateIdx + 1] = signalBit;
 					state[stateIdx + 3] = comparatorHigh;
 					// The VCO: frequency from VCO IN, phase accumulated continuously, output

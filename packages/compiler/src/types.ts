@@ -2465,12 +2465,14 @@ export type Stamp =
 			 *
 			 * **State, six slots from `stateIndex`:** phase, previous signal bit, VCO
 			 * output level, previous comparator bit, phase-comparator-I level,
-			 * phase-comparator-II driver (0 n-on, 1 p-on, 2 off). The three exact values
-			 * (the two previous bits and the driver) sit in ODD slots on purpose: a
-			 * relaxation-oscillator DC perturbation in both consoles adds `5e-6 * n` to
-			 * every even state slot, and an even-slot discrete value would be corrupted
-			 * by it. The phase, VCO level and comparator-I level are harmless to perturb
-			 * (the latter two are recomputed on the first sample). The once-per-sample
+			 * phase-comparator-II driver (0 n-on, 1 p-on, 2 off). The three discrete
+			 * values must be exact whatever absolute slots they land on: the DC
+			 * operating-point solve perturbs every EVEN index of the block's whole state
+			 * array (5e-6 * n, to break a relaxation oscillator's symmetric solution), so
+			 * a law that assumes its own `stateIndex` parity is wrong. Both consoles zero
+			 * those three values on the first transient sample and quantise them on every
+			 * committed sample; the phase and the two levels are analog and harmless to
+			 * perturb (they are recomputed on the first sample). The once-per-sample
 			 * guard is the runtime's own per-stamp guard, not a state slot.
 			 *
 			 * The VCO output uses a polyBLEP band-limited square on the accumulated
