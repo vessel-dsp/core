@@ -254,6 +254,11 @@ describe("CD4046B VCO frequency", () => {
 			const measured = measuredFrequency(output, VDD / 2);
 			const expected = expectedVcoFrequency(VDD, r1, testCase.r2, c1, testCase.vin);
 			const relative = Math.abs(measured - expected) / expected;
+			console.log(
+				`VCO R1=${r1} R2=${testCase.r2 ?? "open"} C1=${c1} VCOIN=${testCase.vin}: ` +
+					`measured ${measured.toFixed(4)} Hz, equation ${expected.toFixed(4)} Hz, ` +
+					`relative ${relative.toExponential(2)}`,
+			);
 			expect(relative).toBeLessThan(5e-4);
 		}
 	});
@@ -263,6 +268,11 @@ describe("CD4046B VCO frequency", () => {
 		const program = fixture({ c1Farads: 1e-7, vcoInVolts: VDD / 2 });
 		const { output } = render(program, Math.round(FS * 1.2), () => 0);
 		const measured = measuredFrequency(output, VDD / 2);
+		console.log(
+			`VCO wrong-C1 control: measured ${measured.toFixed(4)} Hz, ` +
+				`equation for the correct 10 nF ${expected.toFixed(4)} Hz, ` +
+				`relative ${(Math.abs(measured - expected) / expected).toExponential(2)}`,
+		);
 		expect(Math.abs(measured - expected) / expected).toBeGreaterThan(5e-4);
 		// It is the *wrong capacitor's* frequency, not noise: a tenth of the right one.
 		expect(measured / expected).toBeCloseTo(0.1, 2);
@@ -282,6 +292,9 @@ describe("CD4046B INHIBIT", () => {
 			min = Math.min(min, value);
 			max = Math.max(max, value);
 		}
+		console.log(
+			`INHIBIT high: output spread over 0.2 s ${(max - min).toExponential(2)} V`,
+		);
 		expect(max - min).toBeLessThan(1e-3);
 	});
 
@@ -337,6 +350,10 @@ describe("CD4046B phase comparator I", () => {
 				xor += signal === comparator ? 0 : 1;
 			}
 			const xorDuty = xor / (FS / 2);
+			console.log(
+				`PC I ${String(expectedDuty * 180)} degrees: PC I mean ${pc1Mean.toFixed(6)}, ` +
+					`captured-waveform XOR duty ${xorDuty.toFixed(6)}`,
+			);
 			expect(Math.abs(pc1Mean - xorDuty)).toBeLessThan(1e-6);
 			expect(Math.abs(xorDuty - expectedDuty)).toBeLessThan(0.01);
 		}
@@ -365,6 +382,11 @@ describe("CD4046B closed loop", () => {
 		const { output } = render(lockProgram(1), samples, squareInputAt(input, 0, VDD));
 		const last = output.subarray(samples - FS / 2);
 		const measured = measuredFrequency(last, VDD / 2);
+		console.log(
+			`PC I lock: input ${input.toFixed(4)} Hz (center ${center.toFixed(4)} Hz), ` +
+				`VCO last-0.5 s ${measured.toFixed(4)} Hz, relative ` +
+				`${(Math.abs(measured - input) / input).toExponential(2)}`,
+		);
 		expect(Math.abs(measured - input) / input).toBeLessThan(5e-4);
 	});
 
@@ -375,6 +397,11 @@ describe("CD4046B closed loop", () => {
 		const { output } = render(lockProgram(2), samples, squareInputAt(input, 0, VDD));
 		const last = output.subarray(samples - FS / 2);
 		const measured = measuredFrequency(last, VDD / 2);
+		console.log(
+			`PC II lock: input ${input.toFixed(4)} Hz (center ${center.toFixed(4)} Hz), ` +
+				`VCO last-0.5 s ${measured.toFixed(4)} Hz, relative ` +
+				`${(Math.abs(measured - input) / input).toExponential(2)}`,
+		);
 		expect(Math.abs(measured - input) / input).toBeLessThan(5e-4);
 	});
 
@@ -410,6 +437,11 @@ describe("CD4046B closed loop", () => {
 		const { output } = render(lockProgram(1), samples, squareInputAt(input, 0, VDD));
 		const last = output.subarray(samples - FS / 2);
 		const measured = measuredFrequency(last, VDD / 2);
+		console.log(
+			`PC I lock negative control: input 10000 Hz, VCO last-0.5 s ` +
+				`${measured.toFixed(4)} Hz (center ${center.toFixed(4)} Hz), ` +
+				`relative to input ${(Math.abs(measured - input) / input).toFixed(4)}`,
+		);
 		expect(Math.abs(measured - input) / input).toBeGreaterThan(0.2);
 		// A PC I loop with a much faster input averages to 50 %, so it sits near center.
 		expect(Math.abs(measured - center) / center).toBeLessThan(0.02);
@@ -432,6 +464,10 @@ describe("CD4046B supply tracking", () => {
 				min = Math.min(min, value);
 				max = Math.max(max, value);
 			}
+			console.log(
+				`supply ${supplyVolts} V: output min ${min.toFixed(9)} V, ` +
+					`max ${max.toFixed(9)} V`,
+			);
 			expect(Math.abs(max - supplyVolts)).toBeLessThan(2e-3);
 			expect(Math.abs(min)).toBeLessThan(2e-3);
 		}
@@ -452,6 +488,10 @@ describe("CD4046B alias level", () => {
 			quantized[index] = (output[index] as number) >= VDD / 2 ? VDD : -VDD;
 		}
 		const hardSquare = aliasLevelDb(quantized, frequency);
+		console.log(
+			`VCO ${frequency.toFixed(3)} Hz alias level: polyBLEP ${bandLimited.toFixed(2)} dB, ` +
+				`hard-quantized control ${hardSquare.toFixed(2)} dB`,
+		);
 		// The negative control: the same metric on a sample-grid square is materially
 		// worse, so this number is measuring the edge placement rather than nothing.
 		expect(bandLimited).toBeLessThan(-65);
@@ -494,6 +534,11 @@ describe.skipIf(!wasmBinaryPresent)("CD4046B console parity", () => {
 			previousReference = a;
 			previousWasm = b;
 		}
+		console.log(
+			`console parity, 1 s lock circuit: reference ${referenceEdges} rising edges, ` +
+				`wasm ${wasmEdges}, maximum sample difference ` +
+				`${maximumDifference.toExponential(2)} V`,
+		);
 		expect(referenceEdges).toBe(wasmEdges);
 		expect(maximumDifference).toBeLessThan(1e-6);
 		engine.destroy();
