@@ -68,6 +68,7 @@ const activeStampKinds: ReadonlySet<string> = new Set([
 	"nand-gate",
 	"logic-divider",
 	"d-flip-flop",
+	"shift-register",
 	"clock-driver",
 	"inverter",
 ]);

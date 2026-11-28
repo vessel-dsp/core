@@ -1379,6 +1379,29 @@ export type DeviceLaw =
 			readonly kind: "d-flip-flop";
 	  }
 	| {
+			/**
+			 * One 4-stage serial-in/parallel-out shift register, the CD4015B half.
+			 *
+			 * TI CD4015B SCHS025D (Oct 2003) p. 3-42: "The logic level present at the DATA
+			 * input is transferred into the first register stage and shifted over one stage
+			 * at each positive-going clock transition. Resetting of all stages is
+			 * accomplished by a high level on the reset line." The truth table on the same
+			 * page gives the three cases: a rising clock shifts, a low or falling clock
+			 * holds, and RESET high clears every stage to zero.
+			 *
+			 * **All four stages are committed from one snapshot of the old state.** A
+			 * half's stages share one clock, so stage n+1 must take the value stage n held
+			 * *before* the edge. Evaluating the stages one after another in place would let
+			 * a single 1 ripple through all four on one clock, which is the defect this law
+			 * exists to make impossible rather than to leave to stamp order.
+			 *
+			 * Parameterless like `d-flip-flop`: the VDD/VSS pins ride the stamp, so the
+			 * driven high is the solved VDD pin and the input threshold is the CMOS
+			 * half-supply of the solved span -- never a constant.
+			 */
+			readonly kind: "shift-register";
+	  }
+	| {
 			readonly kind: "analog-switch";
 			readonly onOhms: number;
 			readonly offOhms: number;
@@ -2275,6 +2298,26 @@ export type Stamp =
 			readonly vssNode: NodeId;
 			readonly sourceIndex: number;
 			readonly sourceIndex2: number;
+			readonly stateIndex: number;
+	  }
+	| {
+			/**
+			 * The `shift-register` law lowered: one 4-stage half. Four auxiliary rows
+			 * (Q1..Q4) and five state slots (Q1..Q4, previous clock). Output high and
+			 * input threshold are read from the solved VDD/VSS pins every sample.
+			 */
+			readonly kind: "shift-register";
+			readonly clockNode: NodeId;
+			readonly dNode: NodeId;
+			readonly resetNode: NodeId;
+			readonly q1Node: NodeId;
+			readonly q2Node: NodeId;
+			readonly q3Node: NodeId;
+			readonly q4Node: NodeId;
+			readonly vddNode: NodeId;
+			readonly vssNode: NodeId;
+			/** First of the four auxiliary rows; the others follow at +1 .. +3. */
+			readonly sourceIndex: number;
 			readonly stateIndex: number;
 	  }
 	| {

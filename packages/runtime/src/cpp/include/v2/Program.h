@@ -38,6 +38,7 @@ enum class StampKind {
     Selector,
     LogicDivider,
     DFlipFlop,
+    ShiftRegister,
     AnalogSwitch,
     DcSource,
     AcSource,
@@ -110,6 +111,12 @@ struct Stamp {
     NodeId setNode = -1;
     NodeId resetNode = -1;
     NodeId qBarNode = -1;
+    // One 4-stage shift-register half: Q1..Q4 driven on four auxiliary rows
+    // (sourceIndex + 0..3), four Q state slots plus the previous clock.
+    NodeId q1Node = -1;
+    NodeId q2Node = -1;
+    NodeId q3Node = -1;
+    NodeId q4Node = -1;
     NodeId vddNode = -1;
     NodeId vssNode = -1;
     NodeId cp1 = -1;

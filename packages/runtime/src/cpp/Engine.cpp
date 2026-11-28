@@ -484,6 +484,7 @@ static const std::unordered_set<std::string> SUPPORTED_OPERATORS = {
     "optocoupler",
     "logic-divider",
     "d-flip-flop",
+    "shift-register",
     "analog-switch",
     "ota",
     "compandor",
@@ -1077,6 +1078,19 @@ inline void collectTouchedCells(const Block& block, int32_t size, const std::vec
                 addMat(rowQbar, s.vssNode); addMat(s.vssNode, rowQbar);
                 addMat(rowQbar, rowQbar);
                 addRhs(rowQbar);
+                break;
+            }
+            case StampKind::ShiftRegister: {
+                // Four driven outputs, one auxiliary row each; same exactness
+                // rule as the D flip-flop above.
+                const NodeId qs[4] = { s.q1Node, s.q2Node, s.q3Node, s.q4Node };
+                for (int32_t offset = 0; offset < 4; ++offset) {
+                    int32_t row = block.nodeCount + s.sourceIndex + offset;
+                    addMat(row, qs[offset]); addMat(qs[offset], row);
+                    addMat(row, s.vssNode); addMat(s.vssNode, row);
+                    addMat(row, row);
+                    addRhs(row);
+                }
                 break;
             }
             case StampKind::Optocoupler: {
@@ -4631,6 +4645,62 @@ void Engine::applyStamp(
             matrix[stamp.vssNode * size + rowQbar] -= 1.0;
             matrix[rowQbar * size + rowQbar] -= 1.0;
             rhs[rowQbar] = vSsOut + Qbar * vSupOut;
+            break;
+        }
+
+        case StampKind::ShiftRegister: {
+            // One CD4015B half. Same once-per-sample guard as the D flip-flop:
+            // the edge is detected against the previous sample's clock, so the
+            // register commits exactly once however Newton converges. Supply is
+            // read solved every sample (driven high = VDD pin, threshold = the
+            // CMOS half-supply of the solved span).
+            int32_t stateIdx = stamp.stateIndex;
+            int64_t& guard = scratch.shiftGuard[static_cast<size_t>(stampIdx)];
+            if (static_cast<int64_t>(elapsedSamples_) != guard) {
+                guard = static_cast<int64_t>(elapsedSamples_);
+                double vSup = solution[stamp.vddNode] - solution[stamp.vssNode];
+                double vThr = solution[stamp.vssNode] + vSup / 2.0;
+                double vClkPrev = state[stateIdx + 4];
+                double vClk = solution[stamp.clockNode] - solution[stamp.vssNode];
+                double vData = solution[stamp.dNode] - solution[stamp.vssNode];
+                double vReset = solution[stamp.resetNode] - solution[stamp.vssNode];
+
+                // Snapshot every old stage before writing any of them: all four
+                // stages share one clock, so stage n+1 takes what stage n held
+                // BEFORE the edge. Assigning in place would ripple one 1 through
+                // all four on a single clock.
+                double q1Old = state[stateIdx];
+                double q2Old = state[stateIdx + 1];
+                double q3Old = state[stateIdx + 2];
+
+                if (vReset >= vThr) {
+                    // TI CD4015B SCHS025D p. 3-42 truth table: RESET high clears
+                    // every stage regardless of the clock.
+                    state[stateIdx] = 0.0;
+                    state[stateIdx + 1] = 0.0;
+                    state[stateIdx + 2] = 0.0;
+                    state[stateIdx + 3] = 0.0;
+                } else if (vClkPrev < vThr && vClk >= vThr) {
+                    state[stateIdx] = (vData >= vThr) ? 1.0 : 0.0;
+                    state[stateIdx + 1] = q1Old;
+                    state[stateIdx + 2] = q2Old;
+                    state[stateIdx + 3] = q3Old;
+                }
+                state[stateIdx + 4] = vClk;
+            }
+
+            double vSupOut = solution[stamp.vddNode] - solution[stamp.vssNode];
+            double vSsOut = solution[stamp.vssNode];
+            const NodeId qs[4] = { stamp.q1Node, stamp.q2Node, stamp.q3Node, stamp.q4Node };
+            for (int32_t offset = 0; offset < 4; ++offset) {
+                int32_t row = block.nodeCount + stamp.sourceIndex + offset;
+                matrix[row * size + qs[offset]] += 1.0;
+                matrix[qs[offset] * size + row] += 1.0;
+                matrix[row * size + stamp.vssNode] -= 1.0;
+                matrix[stamp.vssNode * size + row] -= 1.0;
+                matrix[row * size + row] -= 1.0;
+                rhs[row] = vSsOut + state[stateIdx + offset] * vSupOut;
+            }
             break;
         }
 

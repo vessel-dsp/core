@@ -120,6 +120,28 @@ export const STAMP_SHAPES = {
 		newton: true,
 		dynamic: true,
 	},
+	// One CD4015B half: four driven outputs, hence four auxiliary rows. State
+	// (Q1..Q4, previous clock) advances once per sample like the divider's, and
+	// the stamp reads live clock/data/reset/supply voltages, so it is nonlinear
+	// partition-wise for the same reason the D-FF is. Port rows cover every row
+	// the stamp writes (all nodes and all four aux rows).
+	"shift-register": {
+		nodes: [
+			"clockNode",
+			"dNode",
+			"resetNode",
+			"q1Node",
+			"q2Node",
+			"q3Node",
+			"q4Node",
+			"vddNode",
+			"vssNode",
+		],
+		aux: 4,
+		ports: "nodes-and-aux",
+		newton: true,
+		dynamic: true,
+	},
 	// A VCCS is linear within a sample: transconductance couples the controlling input pair
 	// (inP, inN) to the output pair (outP, outN) across the Jacobian matrix.
 	vccs: {
@@ -237,7 +259,7 @@ export const STAMP_SHAPES = {
 } as const satisfies {
 	[K in Stamp["kind"]]: {
 		readonly nodes: readonly (keyof Extract<Stamp, { kind: K }> & string)[];
-		readonly aux: 0 | 1 | 2 | 3;
+		readonly aux: 0 | 1 | 2 | 3 | 4;
 		readonly ports: "none" | "nodes" | "nodes-and-aux" | "railed-opamp";
 		readonly newton: boolean | "railed-opamp";
 		readonly terminalNodes?: readonly (keyof Extract<Stamp, { kind: K }> &
@@ -252,7 +274,7 @@ export const STAMP_SHAPES = {
 
 type StampShape = {
 	readonly nodes: readonly string[];
-	readonly aux: 0 | 1 | 2 | 3;
+	readonly aux: 0 | 1 | 2 | 3 | 4;
 	readonly ports: "none" | "nodes" | "nodes-and-aux" | "railed-opamp";
 	readonly newton: boolean | "railed-opamp";
 	readonly terminalNodes?: readonly string[];

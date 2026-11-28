@@ -75,6 +75,9 @@ const NEWTON_BY_LAW_KIND: Readonly<
 	// committed before the first stamp (clock edge sampled, async set/reset applied)
 	// and held for the whole Newton pass.
 	"d-flip-flop": false,
+	// Same step semantics as the 4013: the four stages commit from one snapshot of the
+	// previous sample before the first stamp and are held for the whole Newton pass.
+	"shift-register": false,
 	diode: true,
 	bjt: true,
 	fet: true,

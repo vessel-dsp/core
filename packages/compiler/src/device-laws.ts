@@ -1956,6 +1956,13 @@ function canonicalRoles(
 	if (kind === "d-flip-flop" && count === 8) {
 		return ["clock", "d", "set", "reset", "q", "q_bar", "vdd", "vss"];
 	}
+	// One CD4015B half's nine pins, already in the law's canonical order by
+	// `section.terminals` -- clock, data, reset, Q1..Q4, VDD, VSS. Naming them here is
+	// what lets `lower.ts` bind by role rather than by declaration position, exactly as
+	// the row above does for the 4013.
+	if (kind === "shift-register" && count === 9) {
+		return ["clock", "data", "reset", "q1", "q2", "q3", "q4", "vdd", "vss"];
+	}
 	// A power-amp section already carries its eight pins in the entry's canonical order
 	// (gain1, inverting, noninverting, gnd, out, vcc, bypass, gain8), so naming them states
 	// that order rather than leaving the section to depend on it.

@@ -173,6 +173,26 @@ export function stampPatternCells(
 			add(rowQbar, rowQbar);
 			break;
 		}
+		case "shift-register": {
+			// Four driven outputs, one auxiliary row each. Every row writes its own
+			// diagonal, its Q node and the VSS return, the same cells the execution
+			// case writes minus the degenerate-ground duplicates the Set absorbs.
+			const outputs = [
+				stamp.q1Node,
+				stamp.q2Node,
+				stamp.q3Node,
+				stamp.q4Node,
+			] as const;
+			for (const [offset, qNode] of outputs.entries()) {
+				const row = auxRow(stamp.sourceIndex, offset);
+				add(row, qNode);
+				add(qNode, row);
+				add(row, stamp.vssNode);
+				add(stamp.vssNode, row);
+				add(row, row);
+			}
+			break;
+		}
 		case "vccs": {
 			// One-directional couplings only; both consoles skip ground terminals.
 			if (stamp.outP !== 0) {
@@ -497,6 +517,26 @@ export function provablyNonzeroEntries(
 					const rowBar = auxRow(stamp.sourceIndex2);
 					pair(rowBar, stamp.qBarNode);
 					pair(rowBar, stamp.vssNode);
+				}
+				break;
+			}
+			case "shift-register": {
+				// Four driven outputs, each an ideal source row with a -1 diagonal and a
+				// symmetric pair to its own Q node and the VSS return. Every one of those
+				// writes is unconditional, so each pair is provable; a Q tied to VSS is
+				// degenerate and pairs nothing, the same guard as the rows above.
+				for (const [offset, qNode] of [
+					stamp.q1Node,
+					stamp.q2Node,
+					stamp.q3Node,
+					stamp.q4Node,
+				].entries()) {
+					if (qNode === stamp.vssNode) {
+						continue;
+					}
+					const row = auxRow(stamp.sourceIndex, offset);
+					pair(row, qNode);
+					pair(row, stamp.vssNode);
 				}
 				break;
 			}

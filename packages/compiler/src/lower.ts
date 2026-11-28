@@ -1191,6 +1191,30 @@ export function lowerRegion(
 				stateCount += 3;
 				break;
 			}
+			case "shift-register": {
+				const terminals = shiftRegisterTerminals(device);
+				const auxBase = auxCount;
+				auxCount += 4;
+				stamps.push({
+					kind: "shift-register",
+					clockNode: terminals.clock,
+					dNode: terminals.data,
+					resetNode: terminals.reset,
+					q1Node: terminals.q1,
+					q2Node: terminals.q2,
+					q3Node: terminals.q3,
+					q4Node: terminals.q4,
+					vddNode: terminals.vdd,
+					vssNode: terminals.vss,
+					sourceIndex: auxBase,
+					stateIndex: stateCount,
+				});
+				// Five state slots: Q1..Q4 then the previous clock. The four Q
+				// slots are committed together from a snapshot, so one clock
+				// cannot ripple a 1 through every stage (see the stamp type).
+				stateCount += 5;
+				break;
+			}
 			case "analog-switch": {
 				const a = device.nodes[0];
 				const b = device.nodes[1];
@@ -2552,6 +2576,72 @@ function dFlipFlopTerminals(device: Device): DFlipFlopNodes {
 		NodeId,
 	];
 	return { clock, d, set, reset, q, qBar, vdd, vss };
+}
+
+type ShiftRegisterNodes = {
+	readonly clock: NodeId;
+	readonly data: NodeId;
+	readonly reset: NodeId;
+	readonly q1: NodeId;
+	readonly q2: NodeId;
+	readonly q3: NodeId;
+	readonly q4: NodeId;
+	readonly vdd: NodeId;
+	readonly vss: NodeId;
+};
+
+/**
+ * The nine shift-register terminals by declared role, falling back to the canonical
+ * positional order (clock, data, reset, q1..q4, vdd, vss) a registry section already
+ * lands in. Same role-first rule as `dFlipFlopTerminals`: the section device carries
+ * the canonical roles, so the fallback only serves a directly-declared device.
+ */
+function shiftRegisterTerminals(device: Device): ShiftRegisterNodes {
+	const wanted = [
+		"clock",
+		"data",
+		"reset",
+		"q1",
+		"q2",
+		"q3",
+		"q4",
+		"vdd",
+		"vss",
+	] as const;
+	const roles = device.identity.terminalRoles;
+	const resolved = wanted.map((role) => {
+		const found = roles.flatMap((candidate, index) =>
+			candidate === role ? [index] : [],
+		);
+		if (found.length !== 1) {
+			return null;
+		}
+		return device.nodes[found[0] as number] ?? null;
+	});
+	if (resolved.every((node): node is NodeId => node !== null)) {
+		const [clock, data, reset, q1, q2, q3, q4, vdd, vss] = resolved;
+		return { clock, data, reset, q1, q2, q3, q4, vdd, vss };
+	}
+	const positional = device.nodes.slice(0, 9);
+	if (positional.length !== 9 || positional.some((node) => node === undefined)) {
+		throw new LoweringError(
+			`shift-register ${device.id} requires 9 terminals: clock, data, reset, q1, q2, q3, q4, vdd, vss`,
+			device.id,
+		);
+	}
+	const [clock, data, reset, q1, q2, q3, q4, vdd, vss] =
+		positional as unknown as readonly [
+			NodeId,
+			NodeId,
+			NodeId,
+			NodeId,
+			NodeId,
+			NodeId,
+			NodeId,
+			NodeId,
+			NodeId,
+		];
+	return { clock, data, reset, q1, q2, q3, q4, vdd, vss };
 }
 
 function optocouplerTerminals(device: Device): OptocouplerNodes {	const resolved =

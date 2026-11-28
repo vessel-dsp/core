@@ -4698,6 +4698,110 @@ const entries: readonly PartEntry[] = [
 		}
 	},
 
+// --- CMOS Dual 4-Stage Static Shift Register (CD4015B, CD4015BE) -------------------------------------------------------------
+	//
+	// Pin table verified against the TI CD4015B datasheet, SCHS025D (Revised October
+	// 2003), p. 3-42 "TERMINAL DIAGRAM" (fetched 2026-11-28 from
+	// https://www.ti.com/lit/ds/schs025d/schs025d.pdf, whose scanned page 1 prints it):
+	//   1 CLOCK B, 2 Q4 B, 3 Q3 A, 4 Q2 A, 5 Q1 A, 6 RESET A, 7 DATA A, 8 VSS,
+	//   9 CLOCK A, 10 Q4 A, 11 Q3 B, 12 Q2 B, 13 Q1 B, 14 RESET B, 15 DATA B, 16 VDD.
+	// The functional diagram and TRUTH TABLE on the same page state the behaviour the
+	// `shift-register` law implements: the DATA level enters stage 1 and shifts one
+	// stage per positive-going clock transition; RESET high clears every stage.
+	//
+	// **Two independent 4-stage halves, one section each.** A section carries its own
+	// CLOCK, DATA, RESET and Q1..Q4 plus the package's shared VDD/VSS. The supply pins
+	// ride the stamp, so the driven high is the pedal's own VDD and the input threshold
+	// is half the solved VDD-VSS span, never a constant.
+	{
+		"partIds": [
+			"CD4015B",
+			"CD4015BE"
+		],
+		"declaredTypes": [],
+		// Canonical pin order, one group per pin. A source that names its terminals
+		// `pinN_<function>` has the leading `pinN` stripped by `terminalRoleToken`, so
+		// `pin1_clock_b` meets `clock_b` and `pin10_q4_a` meets `q4_a` at its position.
+		// The groups also let a document declare its 16 terminals in any order and still
+		// bind by role, rather than requiring package order for a correct wiring.
+		"terminalRoleGroups": [
+			["clock_b"],
+			["q4_b"],
+			["q3_a"],
+			["q2_a"],
+			["q1_a"],
+			["reset_a"],
+			["data_a"],
+			["vss"],
+			["clock_a"],
+			["q4_a"],
+			["q3_b"],
+			["q2_b"],
+			["q1_b"],
+			["reset_b"],
+			["data_b"],
+			["vdd"]
+		],
+		"model": {
+			"kind": "sections",
+			"sections": [
+				{
+					// Half A, section terminals in canonical law order: clock, data,
+					// reset, q1, q2, q3, q4, vdd, vss.
+					"law": {
+						"kind": "shift-register"
+					},
+					"terminals": [
+						8,
+						6,
+						5,
+						4,
+						3,
+						2,
+						9,
+						15,
+						7
+					]
+				},
+				{
+					// Half B.
+					"law": {
+						"kind": "shift-register"
+					},
+					"terminals": [
+						0,
+						14,
+						13,
+						12,
+						11,
+						10,
+						1,
+						15,
+						7
+					]
+				}
+			],
+			"pinout": [
+				"clock_b",
+				"q4_b",
+				"q3_a",
+				"q2_a",
+				"q1_a",
+				"reset_a",
+				"data_a",
+				"vss",
+				"clock_a",
+				"q4_a",
+				"q3_b",
+				"q2_b",
+				"q1_b",
+				"reset_b",
+				"data_b",
+				"vdd"
+			]
+		}
+	},
+
 // --- Active Physical Dynamics Compandors (NE570, NE571, SA571) --------------------------------------------------------------
 	//
 	// Pin table verified against `parts/vca-ota/NE570/datasheets/onsemi-ne570-d.pdf` (onsemi

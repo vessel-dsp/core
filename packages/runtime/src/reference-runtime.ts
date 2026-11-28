@@ -1390,6 +1390,7 @@ const IMPLEMENTED_OPERATORS: Readonly<Record<OperatorKind, true>> = {
 	optocoupler: true,
 	"logic-divider": true,
 	"d-flip-flop": true,
+	"shift-register": true,
 	"analog-switch": true,
 	ota: true,
 	compandor: true,
@@ -7289,6 +7290,86 @@ export class ReferenceRuntime {
 				(matrix[stamp.vssNode] as number[])[rowQbar] -= 1;
 				(matrix[rowQbar] as number[])[rowQbar] -= 1.0;
 				rhs[rowQbar] = vSsOut + Qbar * vSupOut;
+				break;
+			}
+			case "shift-register": {
+				const stateIdx = stamp.stateIndex;
+				// Same once-per-sample guard as the D flip-flop: the edge is detected
+				// against the previous *sample's* clock voltage, never a Newton
+				// iteration's, so each sample commits the register exactly once.
+				const shiftKey = `${block.id}_sr_${stamp.stateIndex}`;
+				if (
+					this.elapsedSamples !==
+					(this.lastShiftedSample.get(shiftKey) ?? -1)
+				) {
+					this.lastShiftedSample.set(shiftKey, this.elapsedSamples);
+
+					const vSup =
+						(solution[stamp.vddNode] ?? 0.0) -
+						(solution[stamp.vssNode] ?? 0.0);
+					const vThr = (solution[stamp.vssNode] ?? 0.0) + vSup / 2;
+					const vClkPrev = state[stateIdx + 4] ?? 0.0;
+					const vClk =
+						(solution[stamp.clockNode] ?? 0.0) -
+						(solution[stamp.vssNode] ?? 0.0);
+					const vData =
+						(solution[stamp.dNode] ?? 0.0) -
+						(solution[stamp.vssNode] ?? 0.0);
+					const vReset =
+						(solution[stamp.resetNode] ?? 0.0) -
+						(solution[stamp.vssNode] ?? 0.0);
+
+					// Snapshot every old stage before writing any of them. The four
+					// stages share one clock, so stage n+1 takes what stage n held
+					// BEFORE this edge; reading the state array while assigning it
+					// would ripple a single 1 through all four on one clock. Q4 needs
+					// no local: it leaves through its output node, which is where a
+					// cascaded 8-stage second half samples it from.
+					const q1Old = state[stateIdx] ?? 0.0;
+					const q2Old = state[stateIdx + 1] ?? 0.0;
+					const q3Old = state[stateIdx + 2] ?? 0.0;
+
+					if (vReset >= vThr) {
+						// TI CD4015B SCHS025D p. 3-42 truth table: RESET high clears
+						// every stage regardless of the clock. Asynchronous, so it
+						// overrides a rising edge in the same sample.
+						state[stateIdx] = 0.0;
+						state[stateIdx + 1] = 0.0;
+						state[stateIdx + 2] = 0.0;
+						state[stateIdx + 3] = 0.0;
+					} else if (vClkPrev < vThr && vClk >= vThr) {
+						state[stateIdx] = vData >= vThr ? 1.0 : 0.0;
+						state[stateIdx + 1] = q1Old;
+						state[stateIdx + 2] = q2Old;
+						state[stateIdx + 3] = q3Old;
+					}
+					state[stateIdx + 4] = vClk;
+				}
+
+				const vSupOut =
+					(solution[stamp.vddNode] ?? 0.0) -
+					(solution[stamp.vssNode] ?? 0.0);
+				const vSsOut = solution[stamp.vssNode] ?? 0.0;
+				// One auxiliary row per driven output, 1.0 Ohm output impedance as
+				// above, so the driven high is the solved VDD pin every sample. Index
+				// loop rather than a tuple so the hot path allocates nothing.
+				for (let offset = 0; offset < 4; offset += 1) {
+					const qNode =
+						offset === 0
+							? stamp.q1Node
+							: offset === 1
+								? stamp.q2Node
+								: offset === 2
+									? stamp.q3Node
+									: stamp.q4Node;
+					const row = block.nodeCount + stamp.sourceIndex + offset;
+					(matrix[row] as number[])[qNode] += 1;
+					(matrix[qNode] as number[])[row] += 1;
+					(matrix[row] as number[])[stamp.vssNode] -= 1;
+					(matrix[stamp.vssNode] as number[])[row] -= 1;
+					(matrix[row] as number[])[row] -= 1.0;
+					rhs[row] = vSsOut + (state[stateIdx + offset] ?? 0.0) * vSupOut;
+				}
 				break;
 			}
 			case "analog-switch": {

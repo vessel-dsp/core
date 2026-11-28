@@ -323,6 +323,7 @@ StampKind parseStampKind(const std::string& s) {
     if (s == "selector") return StampKind::Selector;
     if (s == "logic-divider") return StampKind::LogicDivider;
     if (s == "d-flip-flop") return StampKind::DFlipFlop;
+    if (s == "shift-register") return StampKind::ShiftRegister;
     if (s == "analog-switch") return StampKind::AnalogSwitch;
     if (s == "dc-source") return StampKind::DcSource;
     if (s == "ac-source") return StampKind::AcSource;
@@ -420,6 +421,10 @@ Stamp parseStamp(const JsonValue& obj) {
     st.qBarNode = obj.getInt("qBarNode", -1);
     st.vddNode = obj.getInt("vddNode", -1);
     st.vssNode = obj.getInt("vssNode", -1);
+    st.q1Node = obj.getInt("q1Node", -1);
+    st.q2Node = obj.getInt("q2Node", -1);
+    st.q3Node = obj.getInt("q3Node", -1);
+    st.q4Node = obj.getInt("q4Node", -1);
     st.cp1 = obj.getInt("cp1", -1);
     st.cp2 = obj.getInt("cp2", -1);
     st.vgg = obj.getInt("vgg", -1);
