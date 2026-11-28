@@ -591,6 +591,45 @@ describe("schedulePattern covers every stamp kind's audio write set", () => {
 			],
 		},
 		{
+			name: "shift-register",
+			nodeCount: 13,
+			auxCount: 4,
+			stamp: {
+				kind: "shift-register",
+				clockNode: 1,
+				dNode: 2,
+				resetNode: 3,
+				q1Node: 4,
+				q2Node: 5,
+				q3Node: 6,
+				q4Node: 7,
+				vddNode: 8,
+				vssNode: 9,
+				sourceIndex: 0,
+				stateIndex: 0,
+			} as Stamp,
+			expected: [
+				[13, 4], [4, 13], [13, 9], [9, 13], [13, 13],
+				[14, 5], [5, 14], [14, 9], [9, 14], [14, 14],
+				[15, 6], [6, 15], [15, 9], [9, 15], [15, 15],
+				[16, 7], [7, 16], [16, 9], [9, 16], [16, 16],
+			],
+			runs: [
+				{
+					state: stateOf([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]),
+					solution: solutionOf(17, [[1, 0], [2, 9], [3, 0], [8, 9], [9, 0]]),
+				},
+				{
+					state: stateOf([[0, 1], [1, 1], [2, 0], [3, 0], [4, 9]]),
+					solution: solutionOf(17, [[1, 0], [2, 0], [3, 0], [8, 9], [9, 0]]),
+				},
+				{
+					state: stateOf([[0, 1], [1, 1], [2, 1], [3, 1], [4, 0]]),
+					solution: solutionOf(17, [[1, 9], [2, 9], [3, 9], [8, 9], [9, 0]]),
+				},
+			],
+		},
+		{
 			name: "d-flip-flop with VSS-tied half",
 			nodeCount: 9,
 			auxCount: 2,

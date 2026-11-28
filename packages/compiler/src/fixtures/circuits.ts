@@ -13682,6 +13682,278 @@ ${jacks}  - id: VCC
 `;
 
 /**
+ * A CD4015BE dual 4-stage shift register, both halves wired for test drive.
+ *
+ * The pin table is the TI CD4015B SCHS025D p. 3-42 terminal diagram, named the way a
+ * source names it: `pinN_<function>`. Half A's CLOCK is the input jack, DATA A and
+ * RESET A ride their own rails so a test can set them with `setSupply`, and Q4 A is
+ * the output. Half B is fully wired too -- CLOCK B, DATA B and RESET B each on a rail
+ * -- so a test can prove the two halves are independent by clocking one and watching
+ * the other. VDD is a rail rather than a constant, so every driven high follows the
+ * supply the test sets.
+ */
+export const cd4015ShiftRegister = `schema: circuit-interchange/v3
+deviceInterface:
+  controls:
+    - id: INPUT_JACK
+      label: "Input Jack"
+      kind: jack
+      role: "input"
+    - id: OUTPUT_JACK
+      label: "Output Jack"
+      kind: jack
+      role: "output"
+components:
+  - id: INPUT_JACK
+    kind: jack
+    name: "INPUT_JACK"
+    sourceTypeName: "Circuit.Jack"
+    origin:
+      x: -480
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 1
+        position:
+          x: 0
+          y: 0
+      - name: sleeve
+        node: 0
+        position:
+          x: 0
+          y: 0
+  - id: OUTPUT_JACK
+    kind: jack
+    name: "OUTPUT_JACK"
+    sourceTypeName: "Circuit.Jack"
+    origin:
+      x: 480
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 20
+        position:
+          x: 0
+          y: 0
+      - name: sleeve
+        node: 0
+        position:
+          x: 0
+          y: 0
+  - id: VDD
+    kind: rail
+    name: VDD
+    sourceTypeName: Circuit.Rail
+    origin:
+      x: 0
+      y: -160
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        role: end
+        node: 15
+        position:
+          x: 0
+          y: -160
+    properties:
+      Voltage: "9"
+      Description: "The shift register's own VDD pin; the driven high follows it."
+  - id: DATA_A_LEVEL
+    kind: rail
+    name: DATA_A_LEVEL
+    sourceTypeName: Circuit.Rail
+    origin:
+      x: -80
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        role: end
+        node: 2
+        position:
+          x: -80
+          y: 0
+    properties:
+      Voltage: "9"
+      Description: "Half A serial data; a test toggles this rail with setSupply."
+  - id: RESET_A_LEVEL
+    kind: rail
+    name: RESET_A_LEVEL
+    sourceTypeName: Circuit.Rail
+    origin:
+      x: -80
+      y: 40
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        role: end
+        node: 3
+        position:
+          x: -80
+          y: 40
+    properties:
+      Voltage: "0"
+      Description: "Half A asynchronous reset; active high."
+  - id: CLOCK_B_LEVEL
+    kind: rail
+    name: CLOCK_B_LEVEL
+    sourceTypeName: Circuit.Rail
+    origin:
+      x: 80
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        role: end
+        node: 4
+        position:
+          x: 80
+          y: 0
+    properties:
+      Voltage: "0"
+      Description: "Half B clock, independent of the input jack so a test can clock it alone."
+  - id: DATA_B_LEVEL
+    kind: rail
+    name: DATA_B_LEVEL
+    sourceTypeName: Circuit.Rail
+    origin:
+      x: 80
+      y: 40
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        role: end
+        node: 5
+        position:
+          x: 80
+          y: 40
+    properties:
+      Voltage: "9"
+      Description: "Half B serial data."
+  - id: RESET_B_LEVEL
+    kind: rail
+    name: RESET_B_LEVEL
+    sourceTypeName: Circuit.Rail
+    origin:
+      x: 80
+      y: 80
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        role: end
+        node: 6
+        position:
+          x: 80
+          y: 80
+    properties:
+      Voltage: "0"
+      Description: "Half B asynchronous reset; active high."
+  - id: SHIFT_REGISTER
+    kind: ic
+    name: "SHIFT_REGISTER"
+    sourceTypeName: "Circuit.IC"
+    origin:
+      x: 0
+      y: 0
+    rotation: 0
+    flipped: false
+    properties:
+      PartNumber: "CD4015BE"
+    terminals:
+      - name: pin1_clock_b
+        node: 4
+        position:
+          x: -120
+          y: -60
+      - name: pin2_q4_b
+        node: 14
+        position:
+          x: -120
+          y: -40
+      - name: pin3_q3_a
+        node: 13
+        position:
+          x: -120
+          y: -20
+      - name: pin4_q2_a
+        node: 12
+        position:
+          x: -120
+          y: 0
+      - name: pin5_q1_a
+        node: 11
+        position:
+          x: -120
+          y: 20
+      - name: pin6_reset_a
+        node: 3
+        position:
+          x: -120
+          y: 40
+      - name: pin7_data_a
+        node: 2
+        position:
+          x: -120
+          y: 60
+      - name: pin8_vss
+        node: 0
+        position:
+          x: -120
+          y: 80
+      - name: pin9_clock_a
+        node: 1
+        position:
+          x: 120
+          y: 80
+      - name: pin10_q4_a
+        node: 20
+        position:
+          x: 120
+          y: 60
+      - name: pin11_q3_b
+        node: 10
+        position:
+          x: 120
+          y: 40
+      - name: pin12_q2_b
+        node: 9
+        position:
+          x: 120
+          y: 20
+      - name: pin13_q1_b
+        node: 8
+        position:
+          x: 120
+          y: 0
+      - name: pin14_reset_b
+        node: 6
+        position:
+          x: 120
+          y: -20
+      - name: pin15_data_b
+        node: 5
+        position:
+          x: 120
+          y: -40
+      - name: pin16_vdd
+        node: 15
+        position:
+          x: 120
+          y: -60
+wires: []
+`;
+
+/**
  * A CD4013 dual D flip-flop with the first half wired as a clock divider, lifted out of `pipeline.test.ts`.
  *
  * **Why it moved.** This was the only fixture in the repository reaching a device law that no
