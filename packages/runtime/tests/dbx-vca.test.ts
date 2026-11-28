@@ -376,7 +376,7 @@ describe("dbx-vca session threshold curves", () => {
 				expect(Math.abs(eng - (hw[index] ?? 0))).toBeLessThan(1.5);
 			});
 		}
-	});
+	}, 120_000); // twelve level renders per rest position; the 5 s default is under the work
 
 	it("closes the quiet end: centre 10/30 mV agree hot instead of sitting 8 dB low", () => {
 		const hw = SESSION_DB[REST_CENTRE];
@@ -404,7 +404,7 @@ describe("dbx-vca session threshold curves", () => {
 		for (let index = 1; index < susMax.length; index += 1) {
 			expect(susMax[index] ?? 0).toBeLessThan(susMax[index - 1] ?? 0);
 		}
-	});
+	}, 120_000); // three full session sweeps; the 5 s default is under the work
 });
 
 describe("dbx-vca state-dependent release", () => {
