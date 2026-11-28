@@ -2463,12 +2463,15 @@ export type Stamp =
 			 * every low is VSS's, and the logic threshold is the solved mid-supply. No
 			 * constant supply is frozen into a program.
 			 *
-			 * **State, seven slots from `stateIndex`:** phase, VCO output level, previous
-			 * signal logic, previous comparator logic, phase-comparator-II driver state
-			 * (0 low, 1 high, 2 high-impedance), last-advanced sample marker, phase
-			 * comparator I output level. The marker is a state slot rather than the C++
-			 * console's `shiftGuard` because `shiftGuard` is indexed by stamp index and
-			 * `stateIndex` is not a stamp index.
+			 * **State, six slots from `stateIndex`:** phase, previous signal bit, VCO
+			 * output level, previous comparator bit, phase-comparator-I level,
+			 * phase-comparator-II driver (0 n-on, 1 p-on, 2 off). The three exact values
+			 * (the two previous bits and the driver) sit in ODD slots on purpose: a
+			 * relaxation-oscillator DC perturbation in both consoles adds `5e-6 * n` to
+			 * every even state slot, and an even-slot discrete value would be corrupted
+			 * by it. The phase, VCO level and comparator-I level are harmless to perturb
+			 * (the latter two are recomputed on the first sample). The once-per-sample
+			 * guard is the runtime's own per-stamp guard, not a state slot.
 			 *
 			 * The VCO output uses a polyBLEP band-limited square on the accumulated
 			 * phase, so an edge that falls between samples is placed at its sub-sample

@@ -1549,9 +1549,10 @@ export function lowerRegion(
 					zenerOhms: law.zenerOhms,
 					stateIndex: stateCount,
 				});
-				// phase, VCO level, signal logic, comparator logic, comparator-II driver
-				// state, last-advanced sample marker, comparator-I output level.
-				stateCount += 7;
+				// Six slots: phase, previous signal bit, VCO level, previous comparator
+				// bit, comparator-I level, comparator-II driver. Discrete values sit in
+				// odd slots because the runtime's DC perturbation adds to every even slot.
+				stateCount += 6;
 				break;
 			}
 			case "port-engage": {

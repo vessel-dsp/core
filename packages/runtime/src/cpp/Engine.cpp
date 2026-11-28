@@ -4682,16 +4682,24 @@ void Engine::applyStamp(
             // The whole CD4046B. Mirrors reference-runtime.ts `case "phase-locked-loop"`;
             // any change here must be made there first.
             const int32_t stateIdx = stamp.stateIndex;
+            // State layout, six slots. Exact values live in ODD slots only: the reference
+            // console's `solveOperatingPoint` perturbs every EVEN state slot with 5e-6 * n
+            // to break a relaxation oscillator's symmetric DC solution (the C++ console
+            // reads the resulting state, which is why the layout must match). 0 phase,
+            // 1 previous signal bit, 2 VCO output level, 3 previous comparator bit,
+            // 4 phase-comparator-I level, 5 phase-comparator-II driver (0 n-on, 1 p-on,
+            // 2 off). The once-per-sample guard is `shiftGuard[stampIdx]`, this stamp's
+            // own slot, not a state entry.
             const double vss = solution[stamp.vssNode];
             const double vdd = solution[stamp.vddNode];
             const double supply = vdd - vss;
             const bool powered = supply > 0.05;
             const double threshold = vss + supply / 2.0;
-            // The state slot is the once-per-sample guard: a DC operating-point pass never
-            // advances the oscillator, and neither does a second Newton iteration.
-            const double marker = static_cast<double>(elapsedSamples_) + 1.0;
-            if (!dc && state[static_cast<size_t>(stateIdx) + 5] != marker) {
-                state[static_cast<size_t>(stateIdx) + 5] = marker;
+            int64_t& guard = scratch.shiftGuard[static_cast<size_t>(stampIdx)];
+            // A DC operating-point pass never advances the oscillator, and neither does a
+            // second Newton iteration.
+            if (!dc && guard != static_cast<int64_t>(elapsedSamples_)) {
+                guard = static_cast<int64_t>(elapsedSamples_);
                 const double signal = solution[stamp.signalIn];
                 const double comparator = solution[stamp.comparatorIn];
                 const double inhibit = solution[stamp.inhibit];
@@ -4702,7 +4710,7 @@ void Engine::applyStamp(
                 const double signalLogic = signalHigh ? 1.0 : (signalLow ? 0.0 : 0.5);
                 // Phase comparator I: XOR as a 0..1 level; 0.5 for a signal between the
                 // datasheet's logic bands (the average of the real self-biased dither).
-                state[static_cast<size_t>(stateIdx) + 6] =
+                state[static_cast<size_t>(stateIdx) + 4] =
                     (signalLogic == 0.5)
                         ? 0.5
                         : (signalLogic == static_cast<double>(comparatorHigh) ? 0.0 : 1.0);
@@ -4714,28 +4722,28 @@ void Engine::applyStamp(
                 // detector is a phase-frequency detector and input duty does not matter.
                 // Coincident edges end at off (the zero-phase-error state).
                 const int signalBit = (signalLogic == 1.0) ? 1 : 0;
-                const int previousSignal = static_cast<int>(state[static_cast<size_t>(stateIdx) + 2]);
+                const int previousSignal = static_cast<int>(state[static_cast<size_t>(stateIdx) + 1]);
                 const int previousComparator = static_cast<int>(state[static_cast<size_t>(stateIdx) + 3]);
                 const bool signalRose = (signalBit == 1 && previousSignal == 0);
                 const bool comparatorRose = (comparatorHigh == 1 && previousComparator == 0);
                 if (signalRose && comparatorRose) {
-                    state[static_cast<size_t>(stateIdx) + 4] = 2.0;
+                    state[static_cast<size_t>(stateIdx) + 5] = 2.0;
                 } else if (signalRose) {
-                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 4]);
+                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 5]);
                     if (driver == 0) {
-                        state[static_cast<size_t>(stateIdx) + 4] = 2.0;
+                        state[static_cast<size_t>(stateIdx) + 5] = 2.0;
                     } else if (driver == 2) {
-                        state[static_cast<size_t>(stateIdx) + 4] = 1.0;
+                        state[static_cast<size_t>(stateIdx) + 5] = 1.0;
                     }
                 } else if (comparatorRose) {
-                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 4]);
+                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 5]);
                     if (driver == 1) {
-                        state[static_cast<size_t>(stateIdx) + 4] = 2.0;
+                        state[static_cast<size_t>(stateIdx) + 5] = 2.0;
                     } else if (driver == 2) {
-                        state[static_cast<size_t>(stateIdx) + 4] = 0.0;
+                        state[static_cast<size_t>(stateIdx) + 5] = 0.0;
                     }
                 }
-                state[static_cast<size_t>(stateIdx) + 2] = static_cast<double>(signalBit);
+                state[static_cast<size_t>(stateIdx) + 1] = static_cast<double>(signalBit);
                 state[static_cast<size_t>(stateIdx) + 3] = static_cast<double>(comparatorHigh);
                 const bool inhibitHigh = powered && inhibit >= threshold;
                 if (powered && !inhibitHigh) {
@@ -4748,14 +4756,14 @@ void Engine::applyStamp(
                     const double wrapped = state[static_cast<size_t>(stateIdx)] + increment;
                     const double phase = wrapped - std::floor(wrapped);
                     state[static_cast<size_t>(stateIdx)] = phase;
-                    state[static_cast<size_t>(stateIdx) + 1] =
+                    state[static_cast<size_t>(stateIdx) + 2] =
                         phaseLockedLoopVcoLevel(phase, increment);
                 }
             }
 
-            const double vcoLevel = state[static_cast<size_t>(stateIdx) + 1];
-            const double pc1Level = state[static_cast<size_t>(stateIdx) + 6];
-            const int pc2Driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 4]);
+            const double vcoLevel = state[static_cast<size_t>(stateIdx) + 2];
+            const double pc1Level = state[static_cast<size_t>(stateIdx) + 4];
+            const int pc2Driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 5]);
             const double pc2Level = (pc2Driver == 1) ? 1.0 : 0.0;
             const double pc2Conductance = (pc2Driver == 2) ? 1e-9 : 1.0;
             const double pulsesLevel = (pc2Driver == 2) ? 1.0 : 0.0;

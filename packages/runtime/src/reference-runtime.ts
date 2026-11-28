@@ -7300,18 +7300,37 @@ export class ReferenceRuntime {
 				// solved supply and the three-state phase-comparator-II output is the same
 				// cells with a 1-nS conductance when both drivers are off.
 				const stateIdx = stamp.stateIndex;
+				// State layout, six slots. **Exact values live in ODD slots only**:
+				// `solveOperatingPoint` adds 5e-6 * n to every EVEN state slot to break a
+				// relaxation oscillator's symmetric DC solution, and that perturbation would
+				// corrupt a discrete value stored at an even index. 0 phase, 1 previous
+				// signal bit, 2 VCO output level, 3 previous comparator bit, 4 phase-
+				// comparator-I level, 5 phase-comparator-II driver (0 n-on, 1 p-on, 2 off).
+				// Slots 0, 2 and 4 are perturbed after the DC solve, which is harmless: the
+				// VCO level and PC I level are recomputed on the first sample, and a phase
+				// offset of 5e-6 is 0.0005 % of a cycle. The once-per-sample guard is the
+				// runtime's map, not a slot, for the same reason.
 				const vss = solution[stamp.vssNode] ?? 0.0;
 				const vdd = solution[stamp.vddNode] ?? 0.0;
 				const supply = vdd - vss;
 				const powered = supply > 0.05;
 				const threshold = vss + supply / 2;
-				const marker = this.elapsedSamples + 1;
 				// Committed once per sample, from the previous sample's converged state --
 				// the same discipline as the flip-flop above, so a Newton iterate cannot
 				// advance the oscillator twice. A DC operating-point pass (`dc`) never
 				// advances it either: the phase is circuit memory, not a bias point.
-				if (!dc && (state[stateIdx + 5] ?? 0) !== marker) {
-					state[stateIdx + 5] = marker;
+				//
+				// The guard is the runtime's per-sample map (the flip-flop's mechanism),
+				// not a state slot: `solveOperatingPoint` perturbs every EVEN state slot
+				// with 5e-6 * n to break a relaxation oscillator's symmetric DC solution,
+				// and a marker or a discrete value in an even slot would be corrupted by
+				// it. See the state layout note below.
+				const pllKey = `${block.id}_pll_${stateIdx}`;
+				if (
+					!dc &&
+					this.elapsedSamples !== (this.lastShiftedSample.get(pllKey) ?? -1)
+				) {
+					this.lastShiftedSample.set(pllKey, this.elapsedSamples);
 					const signal = solution[stamp.signalIn] ?? 0.0;
 					const comparator = solution[stamp.comparatorIn] ?? 0.0;
 					const inhibit = solution[stamp.inhibit] ?? 0.0;
@@ -7327,7 +7346,7 @@ export class ReferenceRuntime {
 					// Phase comparator I: exclusive-OR of the two logic levels, as a 0..1
 					// level. 0.5 for an undefined signal is the time-average of the dither a
 					// real self-biased amplifier produces.
-					state[stateIdx + 6] =
+					state[stateIdx + 4] =
 						signalLogic === 0.5
 							? 0.5
 							: signalLogic === comparatorHigh
@@ -7351,29 +7370,29 @@ export class ReferenceRuntime {
 					// zero-phase-error result, so choosing an arbitrary order would bias the
 					// loop by up to one sample every cycle.
 					const signalBit = signalLogic === 1 ? 1 : 0;
-					const previousSignal = state[stateIdx + 2] ?? 0;
+					const previousSignal = state[stateIdx + 1] ?? 0;
 					const previousComparator = state[stateIdx + 3] ?? 0;
 					const signalRose = signalBit === 1 && previousSignal === 0;
 					const comparatorRose =
 						comparatorHigh === 1 && previousComparator === 0;
 					if (signalRose && comparatorRose) {
-						state[stateIdx + 4] = 2;
+						state[stateIdx + 5] = 2;
 					} else if (signalRose) {
-						const driver = state[stateIdx + 4] ?? 0;
+						const driver = state[stateIdx + 5] ?? 0;
 						if (driver === 0) {
-							state[stateIdx + 4] = 2;
+							state[stateIdx + 5] = 2;
 						} else if (driver === 2) {
-							state[stateIdx + 4] = 1;
+							state[stateIdx + 5] = 1;
 						}
 					} else if (comparatorRose) {
-						const driver = state[stateIdx + 4] ?? 0;
+						const driver = state[stateIdx + 5] ?? 0;
 						if (driver === 1) {
-							state[stateIdx + 4] = 2;
+							state[stateIdx + 5] = 2;
 						} else if (driver === 2) {
-							state[stateIdx + 4] = 0;
+							state[stateIdx + 5] = 0;
 						}
 					}
-					state[stateIdx + 2] = signalBit;
+					state[stateIdx + 1] = signalBit;
 					state[stateIdx + 3] = comparatorHigh;
 					// The VCO: frequency from VCO IN, phase accumulated continuously, output
 					// level a band-limited square placed at the sub-sample edge.
@@ -7392,7 +7411,7 @@ export class ReferenceRuntime {
 							(state[stateIdx] ?? 0) + increment;
 						const phase = wrapped - Math.floor(wrapped);
 						state[stateIdx] = phase;
-						state[stateIdx + 1] = phaseLockedLoopVcoLevel(
+						state[stateIdx + 2] = phaseLockedLoopVcoLevel(
 							phase,
 							increment,
 						);
@@ -7401,9 +7420,9 @@ export class ReferenceRuntime {
 					// comparators keep working, which is what "VCO inhibit" means.
 				}
 
-				const vcoLevel = state[stateIdx + 1] ?? 0.0;
-				const pc1Level = state[stateIdx + 6] ?? 0.0;
-				const pc2Driver = state[stateIdx + 4] ?? 0;
+				const vcoLevel = state[stateIdx + 2] ?? 0.0;
+				const pc1Level = state[stateIdx + 4] ?? 0.0;
+				const pc2Driver = state[stateIdx + 5] ?? 0;
 				const pc2Level = pc2Driver === 1 ? 1.0 : 0.0;
 				// 1 nS is the high-impedance state: the external loop filter's capacitor
 				// then holds the control voltage across samples, which the datasheet states
