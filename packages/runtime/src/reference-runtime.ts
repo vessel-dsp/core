@@ -1400,6 +1400,9 @@ const IMPLEMENTED_OPERATORS: Readonly<Record<OperatorKind, true>> = {
 			// dbx-style VCA cell (uPC1252H2). Bounded sigmoidal gain in the
 			// control voltage. Reads the control node, draws nothing.
 			"dbx-vca": true,
+			// The whole CD4046B phase-locked loop (VCO, both comparators, demodulator,
+			// supply zener). See the applyStamp case.
+			"phase-locked-loop": true,
 };
 
 /**
@@ -7291,6 +7294,161 @@ export class ReferenceRuntime {
 				rhs[rowQbar] = vSsOut + Qbar * vSupOut;
 				break;
 			}
+			case "phase-locked-loop": {
+				// The whole CD4046B, at the datasheet's block-diagram level. Every level it
+				// drives is a conductance to the chip's own VSS pin, so the outputs ride the
+				// solved supply and the three-state phase-comparator-II output is the same
+				// cells with a 1-nS conductance when both drivers are off.
+				const stateIdx = stamp.stateIndex;
+				const vss = solution[stamp.vssNode] ?? 0.0;
+				const vdd = solution[stamp.vddNode] ?? 0.0;
+				const supply = vdd - vss;
+				const powered = supply > 0.05;
+				const threshold = vss + supply / 2;
+				const marker = this.elapsedSamples + 1;
+				// Committed once per sample, from the previous sample's converged state --
+				// the same discipline as the flip-flop above, so a Newton iterate cannot
+				// advance the oscillator twice. A DC operating-point pass (`dc`) never
+				// advances it either: the phase is circuit memory, not a bias point.
+				if (!dc && (state[stateIdx + 5] ?? 0) !== marker) {
+					// A real VCO stopped at zero control sits at *some* output state; the
+					// datasheet does not say which. Starting low is the state that lets a
+					// phase-comparator-II loop start at all: with the comparator low, the
+					// first signal edge turns the p driver on and charges the loop filter.
+					// (Starting high leaves PC II high-impedance and the loop deadlocked.)
+					if ((state[stateIdx + 5] ?? 0) === 0) {
+						state[stateIdx] = 0.5;
+					}
+					state[stateIdx + 5] = marker;
+					const signal = solution[stamp.signalIn] ?? 0.0;
+					const comparator = solution[stamp.comparatorIn] ?? 0.0;
+					const inhibit = solution[stamp.inhibit] ?? 0.0;
+					const vcoIn = solution[stamp.vcoIn] ?? 0.0;
+					// The signal input's self-biasing amplifier switches at mid-supply; a
+					// value between the datasheet's 30 % and 70 % logic bands is not a logic
+					// level at all, and comparator I answers its *average* -- VDD/2, which is
+					// why an unmodulated comparator I loop settles at the center frequency.
+					const signalLow = signal <= vss + 0.3 * supply;
+					const signalHigh = signal >= vss + 0.7 * supply;
+					const comparatorHigh = comparator >= threshold ? 1 : 0;
+					const signalLogic = signalHigh ? 1 : signalLow ? 0 : 0.5;
+					// Phase comparator I: exclusive-OR of the two logic levels, as a 0..1
+					// level. 0.5 for an undefined signal is the time-average of the dither a
+					// real self-biased amplifier produces.
+					state[stateIdx + 6] =
+						signalLogic === 0.5
+							? 0.5
+							: signalLogic === comparatorHigh
+								? 0.0
+								: 1.0;
+					// Phase comparator II: edge-triggered, three-state. A positive signal edge
+					// while the comparator is low turns the p driver on; a positive comparator
+					// edge while the signal is low turns the n driver on; the edge that finds
+					// the other input already high turns both off (high impedance). See the
+					// datasheet's phase-comparator-II description, SCHS043B p.3-126-128.
+					const signalBit = signalLogic === 1 ? 1 : 0;
+					const previousSignal = state[stateIdx + 2] ?? 0;
+					const previousComparator = state[stateIdx + 3] ?? 0;
+					const signalRose = signalBit === 1 && previousSignal === 0;
+					const comparatorRose =
+						comparatorHigh === 1 && previousComparator === 0;
+					if (signalRose && comparatorHigh === 0) {
+						state[stateIdx + 4] = 1;
+					} else if (comparatorRose && signalBit === 0) {
+						state[stateIdx + 4] = 0;
+					} else if (
+						(signalRose && comparatorHigh === 1) ||
+						(comparatorRose && signalBit === 1)
+					) {
+						state[stateIdx + 4] = 2;
+					}
+					state[stateIdx + 2] = signalBit;
+					state[stateIdx + 3] = comparatorHigh;
+					// The VCO: frequency from VCO IN, phase accumulated continuously, output
+					// level a band-limited square placed at the sub-sample edge.
+					const inhibitHigh = powered && inhibit >= threshold;
+					if (powered && !inhibitHigh) {
+						const normalized = Math.min(
+							1,
+							Math.max(0, (vcoIn - vss) / supply),
+						);
+						const c1 = stamp.c1Farads + stamp.pinCapacitanceFarads;
+						const fmin = stamp.r2Ohms > 0 ? 1 / (stamp.r2Ohms * c1) : 0;
+						const fmax = fmin + 1 / (stamp.r1Ohms * c1);
+						const frequency = fmin + (fmax - fmin) * normalized;
+						const increment = Math.min(frequency * dt, 0.5);
+						const wrapped =
+							(state[stateIdx] ?? 0) + increment;
+						const phase = wrapped - Math.floor(wrapped);
+						state[stateIdx] = phase;
+						state[stateIdx + 1] = phaseLockedLoopVcoLevel(
+							phase,
+							increment,
+						);
+					}
+					// INHIBIT high stops the phase and holds the last output level; the
+					// comparators keep working, which is what "VCO inhibit" means.
+				}
+
+				const vcoLevel = state[stateIdx + 1] ?? 0.0;
+				const pc1Level = state[stateIdx + 6] ?? 0.0;
+				const pc2Driver = state[stateIdx + 4] ?? 0;
+				const pc2Level = pc2Driver === 1 ? 1.0 : 0.0;
+				// 1 nS is the high-impedance state: the external loop filter's capacitor
+				// then holds the control voltage across samples, which the datasheet states
+				// is what the open output does.
+				const pc2Conductance = pc2Driver === 2 ? 1e-9 : 1.0;
+				const pulsesLevel = pc2Driver === 2 ? 1.0 : 0.0;
+				const demodLevel = powered
+					? Math.min(
+							1,
+							Math.max(
+								0,
+								((solution[stamp.vcoIn] ?? 0.0) -
+									vss -
+									stamp.demodOffsetVolts) /
+									supply,
+							),
+						)
+					: 0.0;
+				const drive = (
+					node: number,
+					level: number,
+					conductance: number,
+				): void => {
+					const current = conductance * level * (powered ? supply : 0);
+					stampConductance(matrix, node, stamp.vssNode, conductance);
+					rhs[node] = (rhs[node] ?? 0) + current;
+					rhs[stamp.vssNode] = (rhs[stamp.vssNode] ?? 0) - current;
+				};
+				drive(stamp.vcoOut, vcoLevel, 1.0);
+				drive(stamp.pc1Out, pc1Level, 1.0);
+				drive(stamp.pc2Out, pc2Level, pc2Conductance);
+				drive(stamp.phasePulses, pulsesLevel, 1.0);
+				drive(stamp.demodOut, demodLevel, 1.0);
+
+				// The internal 5.2 V zener, pin 15 to VSS, with the datasheet's 40 ohm
+				// dynamic resistance. A one-way branch above Vz: I = (V - Vz)/Rz. An
+				// external resistor from VDD to pin 15 then regulates the rail the pin is
+				// brought out to, and an unconnected pin carries no current.
+				const zenerAcross = (solution[stamp.zener] ?? 0.0) - vss;
+				const zenerOver = Math.max(0, zenerAcross - stamp.zenerVolts);
+				const zenerConductance =
+					zenerOver > 0 ? 1 / stamp.zenerOhms : 1e-12;
+				const zenerCurrent = zenerOver / stamp.zenerOhms;
+				const zenerEquivalent =
+					zenerCurrent - zenerConductance * zenerAcross;
+				stampConductance(
+					matrix,
+					stamp.zener,
+					stamp.vssNode,
+					zenerConductance,
+				);
+				rhs[stamp.zener] = (rhs[stamp.zener] ?? 0) - zenerEquivalent;
+				rhs[stamp.vssNode] =
+					(rhs[stamp.vssNode] ?? 0) + zenerEquivalent;
+				break;
+			}
 			case "analog-switch": {
 				const vA = solution[stamp.a] ?? 0.0;
 				const vB = solution[stamp.b] ?? 0.0;
@@ -9139,6 +9297,46 @@ function zeros(size: number): number[][] {
  */
 const OPTO_LED_EMISSION_VOLTS = 2 * 0.025_852;
 const OPTO_LED_SATURATION_AMPS = 7.6e-19;
+
+/**
+ * PolyBLEP correction at a unit-step discontinuity, `t` in [0, 1) and `dt` the phase
+ * increment per sample.
+ *
+ * The polynomial residual of a band-limited step (Valimaki & Huovilainen): around the
+ * edge it spreads the discontinuity over one sample with the right area and slope, which
+ * is what places a 997 Hz edge that falls 0.3 samples past a 48 kHz grid point at that
+ * sub-sample time instead of quantising it. The same expression is implemented in
+ * `packages/runtime/src/cpp/Engine.cpp`'s `polyBlep`; the two consoles must match.
+ */
+function polyBlep(t: number, dt: number): number {
+	if (dt <= 0) return 0;
+	if (t < dt) {
+		const x = t / dt;
+		return x + x - x * x - 1;
+	}
+	if (t > 1 - dt) {
+		const x = (t - 1) / dt;
+		return x * x + x + x + 1;
+	}
+	return 0;
+}
+
+/**
+ * The CD4046B VCO output as a 0..1 level: a square on the accumulated phase, band-limited
+ * with polyBLEP at its rising edge (phase 0) and falling edge (phase 0.5).
+ *
+ * `increment` is the phase advance for this sample, `frequency / sampleRate`. The output
+ * is clamped to the rails because the CMOS driver cannot exceed them; the correction only
+ * trims overshoot on the transition sample.
+ */
+function phaseLockedLoopVcoLevel(phase: number, increment: number): number {
+	let square = phase < 0.5 ? 1 : -1;
+	if (increment > 1e-12 && increment < 0.5) {
+		square += polyBlep(phase, increment);
+		square -= polyBlep((phase + 0.5) % 1, increment);
+	}
+	return Math.min(1, Math.max(0, 0.5 + 0.5 * square));
+}
 
 function stampConductance(
 	matrix: number[][],

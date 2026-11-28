@@ -490,7 +490,8 @@ static const std::unordered_set<std::string> SUPPORTED_OPERATORS = {
     "linear-vca",
     "dbx-vca",
     "clock-driver",
-    "comparator"
+    "comparator",
+    "phase-locked-loop"
 };
 
 static const std::unordered_set<std::string> SUPPORTED_MODELS = {
@@ -503,6 +504,34 @@ static const std::unordered_set<std::string> SUPPORTED_MODELS = {
 
 inline double clamp(double value, double low, double high) {
     return std::min(high, std::max(low, value));
+}
+
+/** PolyBLEP at a unit-step discontinuity; mirrors `polyBlep` in reference-runtime.ts. */
+inline double polyBlep(double t, double dt) {
+    if (!(dt > 0.0)) return 0.0;
+    if (t < dt) {
+        const double x = t / dt;
+        return x + x - x * x - 1.0;
+    }
+    if (t > 1.0 - dt) {
+        const double x = (t - 1.0) / dt;
+        return x * x + x + x + 1.0;
+    }
+    return 0.0;
+}
+
+/**
+ * The CD4046B VCO output as a 0..1 level: square on the accumulated phase, band-limited
+ * with polyBLEP at phase 0 and 0.5. Mirrors `phaseLockedLoopVcoLevel` in
+ * reference-runtime.ts; an edge between two 48 kHz samples lands at its sub-sample time.
+ */
+inline double phaseLockedLoopVcoLevel(double phase, double increment) {
+    double square = (phase < 0.5) ? 1.0 : -1.0;
+    if (increment > 1e-12 && increment < 0.5) {
+        square += polyBlep(phase, increment);
+        square -= polyBlep(std::fmod(phase + 0.5, 1.0), increment);
+    }
+    return clamp(0.5 + 0.5 * square, 0.0, 1.0);
 }
 
 constexpr double kTriodeGridCutoffThresholdVolts = -3.0;
@@ -1077,6 +1106,21 @@ inline void collectTouchedCells(const Block& block, int32_t size, const std::vec
                 addMat(rowQbar, s.vssNode); addMat(s.vssNode, rowQbar);
                 addMat(rowQbar, rowQbar);
                 addRhs(rowQbar);
+                break;
+            }
+            case StampKind::PhaseLockedLoop: {
+                // Mirrors reference-runtime.ts `case "phase-locked-loop"`: each of the five
+                // driven outputs and the zener is a conductance to VSS, so each writes the
+                // full square and both RHS rows. The 1 nS high-impedance state uses the same
+                // cells, so this set is exact for every sample.
+                const int32_t branches[6] = {
+                    s.vcoOut, s.pc1Out, s.pc2Out, s.phasePulses, s.demodOut, s.zener
+                };
+                for (int32_t node : branches) {
+                    addMat(node, node); addMat(node, s.vssNode);
+                    addMat(s.vssNode, node); addMat(s.vssNode, s.vssNode);
+                    addRhs(node); addRhs(s.vssNode);
+                }
                 break;
             }
             case StampKind::Optocoupler: {
@@ -4631,6 +4675,104 @@ void Engine::applyStamp(
             matrix[stamp.vssNode * size + rowQbar] -= 1.0;
             matrix[rowQbar * size + rowQbar] -= 1.0;
             rhs[rowQbar] = vSsOut + Qbar * vSupOut;
+            break;
+        }
+
+        case StampKind::PhaseLockedLoop: {
+            // The whole CD4046B. Mirrors reference-runtime.ts `case "phase-locked-loop"`;
+            // any change here must be made there first.
+            const int32_t stateIdx = stamp.stateIndex;
+            const double vss = solution[stamp.vssNode];
+            const double vdd = solution[stamp.vddNode];
+            const double supply = vdd - vss;
+            const bool powered = supply > 0.05;
+            const double threshold = vss + supply / 2.0;
+            // The state slot is the once-per-sample guard: a DC operating-point pass never
+            // advances the oscillator, and neither does a second Newton iteration.
+            const double marker = static_cast<double>(elapsedSamples_) + 1.0;
+            if (!dc && state[static_cast<size_t>(stateIdx) + 5] != marker) {
+                // Start the stopped VCO low; see the TS console's comment. This is the
+                // state from which a phase-comparator-II loop can acquire.
+                if (state[static_cast<size_t>(stateIdx) + 5] == 0.0) {
+                    state[static_cast<size_t>(stateIdx)] = 0.5;
+                }
+                state[static_cast<size_t>(stateIdx) + 5] = marker;
+                const double signal = solution[stamp.signalIn];
+                const double comparator = solution[stamp.comparatorIn];
+                const double inhibit = solution[stamp.inhibit];
+                const double vcoIn = solution[stamp.vcoIn];
+                const bool signalLow = signal <= vss + 0.3 * supply;
+                const bool signalHigh = signal >= vss + 0.7 * supply;
+                const int comparatorHigh = (comparator >= threshold) ? 1 : 0;
+                const double signalLogic = signalHigh ? 1.0 : (signalLow ? 0.0 : 0.5);
+                // Phase comparator I: XOR as a 0..1 level; 0.5 for a signal between the
+                // datasheet's logic bands (the average of the real self-biased dither).
+                state[static_cast<size_t>(stateIdx) + 6] =
+                    (signalLogic == 0.5)
+                        ? 0.5
+                        : (signalLogic == static_cast<double>(comparatorHigh) ? 0.0 : 1.0);
+                // Phase comparator II: edge-triggered three-state.
+                const int signalBit = (signalLogic == 1.0) ? 1 : 0;
+                const int previousSignal = static_cast<int>(state[static_cast<size_t>(stateIdx) + 2]);
+                const int previousComparator = static_cast<int>(state[static_cast<size_t>(stateIdx) + 3]);
+                const bool signalRose = (signalBit == 1 && previousSignal == 0);
+                const bool comparatorRose = (comparatorHigh == 1 && previousComparator == 0);
+                if (signalRose && comparatorHigh == 0) {
+                    state[static_cast<size_t>(stateIdx) + 4] = 1.0;
+                } else if (comparatorRose && signalBit == 0) {
+                    state[static_cast<size_t>(stateIdx) + 4] = 0.0;
+                } else if ((signalRose && comparatorHigh == 1) ||
+                           (comparatorRose && signalBit == 1)) {
+                    state[static_cast<size_t>(stateIdx) + 4] = 2.0;
+                }
+                state[static_cast<size_t>(stateIdx) + 2] = static_cast<double>(signalBit);
+                state[static_cast<size_t>(stateIdx) + 3] = static_cast<double>(comparatorHigh);
+                const bool inhibitHigh = powered && inhibit >= threshold;
+                if (powered && !inhibitHigh) {
+                    const double normalized = clamp((vcoIn - vss) / supply, 0.0, 1.0);
+                    const double c1 = stamp.c1Farads + stamp.pinCapacitanceFarads;
+                    const double fmin = (stamp.r2Ohms > 0.0) ? 1.0 / (stamp.r2Ohms * c1) : 0.0;
+                    const double fmax = fmin + 1.0 / (stamp.r1Ohms * c1);
+                    const double frequency = fmin + (fmax - fmin) * normalized;
+                    const double increment = std::min(frequency * dt, 0.5);
+                    const double wrapped = state[static_cast<size_t>(stateIdx)] + increment;
+                    const double phase = wrapped - std::floor(wrapped);
+                    state[static_cast<size_t>(stateIdx)] = phase;
+                    state[static_cast<size_t>(stateIdx) + 1] =
+                        phaseLockedLoopVcoLevel(phase, increment);
+                }
+            }
+
+            const double vcoLevel = state[static_cast<size_t>(stateIdx) + 1];
+            const double pc1Level = state[static_cast<size_t>(stateIdx) + 6];
+            const int pc2Driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 4]);
+            const double pc2Level = (pc2Driver == 1) ? 1.0 : 0.0;
+            const double pc2Conductance = (pc2Driver == 2) ? 1e-9 : 1.0;
+            const double pulsesLevel = (pc2Driver == 2) ? 1.0 : 0.0;
+            const double demodLevel = powered
+                ? clamp((solution[stamp.vcoIn] - vss - stamp.demodOffsetVolts) / supply, 0.0, 1.0)
+                : 0.0;
+            const auto drive = [&](int32_t node, double level, double conductance) {
+                const double current = conductance * level * (powered ? supply : 0.0);
+                stampConductance(matrix, size, node, stamp.vssNode, conductance);
+                rhs[node] += current;
+                rhs[stamp.vssNode] -= current;
+            };
+            drive(stamp.vcoOut, vcoLevel, 1.0);
+            drive(stamp.pc1Out, pc1Level, 1.0);
+            drive(stamp.pc2Out, pc2Level, pc2Conductance);
+            drive(stamp.phasePulses, pulsesLevel, 1.0);
+            drive(stamp.demodOut, demodLevel, 1.0);
+
+            // The internal 5.2 V zener, pin 15 to VSS, 40 ohm dynamic resistance.
+            const double zenerAcross = solution[stamp.zener] - vss;
+            const double zenerOver = std::max(0.0, zenerAcross - stamp.zenerVolts);
+            const double zenerConductance = (zenerOver > 0.0) ? 1.0 / stamp.zenerOhms : 1e-12;
+            const double zenerCurrent = zenerOver / stamp.zenerOhms;
+            const double zenerEquivalent = zenerCurrent - zenerConductance * zenerAcross;
+            stampConductance(matrix, size, stamp.zener, stamp.vssNode, zenerConductance);
+            rhs[stamp.zener] -= zenerEquivalent;
+            rhs[stamp.vssNode] += zenerEquivalent;
             break;
         }
 
