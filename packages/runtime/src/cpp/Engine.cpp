@@ -4074,14 +4074,16 @@ void Engine::applyStamp(
                     double x = driveRaw / subVolts;
                     drive = x > 40.0 ? driveRaw : (x < -40.0 ? subVolts * std::exp(x) : subVolts * std::log1p(std::exp(x)));
                 } else if (driveRaw <= 0.0) {
-                    // Genuinely cut off: `I = 0`, and the derivative is zero too. A token
-                    // conductance here would not be a harmless conditioning fudge -- the
-                    // companion `I0 - g*v0` turns it into `g*v = g*v0`, a source holding the
-                    // device's previous drain-source voltage, which has no fixed point on its
-                    // own and makes Newton relax a node only the off channel touches by a
-                    // constant factor per iteration. `GMIN_SIEMENS` already conditions every
-                    // node, so nothing is lost. Mirrors reference-runtime.ts's cut-off branch.
-                    return std::make_tuple(0.0, 0.0, 0.0);
+                    // Genuinely cut off: the audio-path law is `I = 0`, so its derivative is
+                    // zero too. The 1e-12 S floor survives only in the operating-point pass
+                    // (`dc`), where it is a continuation memory: the companion `I0 - g*v0`
+                    // turns it into `g*v = g*v0`, which holds a floating node's previous
+                    // drain-source voltage while the continuation walks. In the transient it
+                    // would make Newton relax that node by a constant factor per iteration
+                    // (the PUP phaser's 6/7 walk), and `GMIN_SIEMENS` already conditions every
+                    // node there. Mirrors reference-runtime.ts's cut-off branch, including the
+                    // branch-selection evidence in its comment.
+                    return std::make_tuple(0.0, 0.0, dc ? 1e-12 : 0.0);
                 }
                 if (drainSource < drive) {
                     double current = beta * drainSource * (2.0 * drive - drainSource) * (1.0 + lambda * drainSource);
@@ -4092,10 +4094,11 @@ void Engine::applyStamp(
                 }
                 double current = beta * drive * drive * (1.0 + lambda * drainSource);
                 double gm = 2.0 * beta * drive * (1.0 + lambda * drainSource);
-                // No token conductance: with lambda 0 the law does not depend on vds, and
-                // inventing 1e-12 S would stamp the previous-vds pseudo-memory documented at
-                // the cut-off branch. Mirrors reference-runtime.ts.
-                double gds = beta * drive * drive * lambda;
+                // Saturation, same split: the operating-point pass adds the 1e-12 S floor
+                // (a saturated channel's current has no vds dependence with lambda 0, so a
+                // drain node whose only element is that channel has no equation without it);
+                // the transient keeps the exact derivative. Mirrors reference-runtime.ts.
+                double gds = beta * drive * drive * lambda + (dc ? 1e-12 : 0.0);
                 return std::make_tuple(current, gm, gds);
             };
 

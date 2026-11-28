@@ -7941,31 +7941,39 @@ export class ReferenceRuntime {
 									? subVolts * Math.exp(x)
 									: subVolts * Math.log1p(Math.exp(x));
 					} else if (driveRaw <= 0) {
-						// Genuinely cut off, so the law is `I = 0` and its derivative is zero
-						// too. A token conductance here is **not** a harmless conditioning
-						// fudge: a companion stamp is built from `I(v) ~= I0 + g*(v - v0)`, so
-						// `{current: 0, gds: g}` does not stamp a small resistor, it stamps
-						// `g * v = g * v0` -- a voltage source holding the device's **previous**
-						// drain-source voltage.
+						// Genuinely cut off: the audio-path law is `I = 0`, so its derivative
+						// is zero too. **The 1e-12 S drain-source term below survives only in
+						// the operating-point pass** (`dc`), where it is a continuation
+						// memory, not a device parameter.
 						//
-						// That pseudo-memory has no fixed point of its own, so where an off
-						// channel is the only element touching a node, Newton damps the node by
-						// a constant factor instead of solving it. Measured on the PUP-6 phaser
+						// Why the transient must not carry it. A companion stamp is built
+						// from `I(v) ~= I0 + g*(v - v0)`, so `{current: 0, gds: g}` does not
+						// stamp a small resistor: it stamps `g * v = g * v0`, a voltage source
+						// holding the device's **previous** drain-source voltage. Where an off
+						// channel is the only element touching a node, that pseudo-memory has
+						// no fixed point of its own, so Newton relaxes the node by a constant
+						// factor instead of solving it. Measured on the PUP-6 phaser
 						// (2026-11-28): its six CD4069 p-channel halves are cut off with their
 						// Vdd pin unconnected, so the floating rail is touched by six of these
 						// stamps plus `gmin` and nothing else. The node relaxed by exactly
 						// `6/7` per iteration (`-1.2572e-4 -> -1.0776e-4 -> -9.236e-5`) and
 						// dominated the convergence test for 24 iterations per sample on a
-						// signal where the rest of the circuit had moved by ~1e-9 V.
+						// signal where the rest of the circuit had moved by ~1e-9 V. In the
+						// transient `GMIN_SIEMENS` already puts 1e-12 S from every node to
+						// ground, so no row becomes singular without the floor.
 						//
-						// Zero is the exact derivative and is safe: `GMIN_SIEMENS` already puts
-						// 1e-12 S from every node to ground (see its comment -- a structurally
-						// empty row is exactly what it exists for), the same magnitude this
-						// token provided between drain and source, so conditioning is unchanged
-						// and no row becomes singular. The residual is unchanged as well (the
-						// law still carries no current), so every operating point this reaches
-						// is the one it reached before.
-						return { current: 0, gm: 0, gds: 0 };
+						// Why the operating point keeps it. A nonlinear circuit can have more
+						// than one solution, and the continuation follows the branch its
+						// Jacobian describes. On a 4049 ring-modulator circuit (2026-11-28,
+						// moogerfooger-mf-102) removing this floor as well moved the C++
+						// console's operating point onto another branch: the first sample then
+						// diverged through an over-driven OTA bias exponential and never
+						// played. The published 0.20.4 console had the floor there, and the
+						// floor is exactly what keeps the off channels' nodes conditioned while
+						// the continuation walks. It is therefore an operating-point
+						// conditioning term -- the same role `gmin` stepping plays -- and not
+						// part of the audio-path device law.
+						return { current: 0, gm: 0, gds: dc ? 1e-12 : 0 };
 					}
 					if (drainSource < drive) {
 						// Triode.
@@ -7981,14 +7989,19 @@ export class ReferenceRuntime {
 								beta * drainSource * (2 * drive - drainSource) * lambda,
 						};
 					}
-					// Saturation. No token conductance on the derivative: with `lambda = 0`
-					// the law does not depend on `vds`, and inventing 1e-12 S here would stamp
-					// the same previous-`vds` pseudo-memory the cut-off branch documents.
-					// `GMIN_SIEMENS` is what keeps the matrix non-singular.
+					// Saturation, with the same split: the operating-point pass adds the
+					// 1e-12 S conditioning floor and the transient keeps the exact
+					// derivative. With `lambda = 0` a saturated channel's current does not
+					// depend on `vds`, so a drain node whose only element is that channel
+					// (an unloaded CMOS inverter output) has no equation for its voltage in
+					// the operating point without the floor; in the transient the
+					// capacitor companions and `gmin` condition it. The floor is a solver
+					// term standing in for the channel-length-modulation output conductance
+					// these stamps do not declare, not a datasheet parameter.
 					return {
 						current: beta * drive * drive * (1 + lambda * drainSource),
 						gm: 2 * beta * drive * (1 + lambda * drainSource),
-						gds: beta * drive * drive * lambda,
+						gds: beta * drive * drive * lambda + (dc ? 1e-12 : 0),
 					};
 				};
 
