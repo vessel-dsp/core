@@ -1,0 +1,233 @@
+---
+title: VDSP Interface and Panel
+description: How a .vdsp declares its device, controls, groups, external control jacks, and panel placement, and how core reads them back.
+---
+
+A `.vdsp` describes more than a schematic. It can also say what the circuit is
+as a device, which controls a player sees, how those controls are grouped, which
+jacks accept external control, and where each control sits on a panel. Core
+parses and preserves every block below, validates it, and derives a typed view
+from it with `extractDeviceInterface()` and `extractPanel()`.
+
+| Block | Answers | Schema |
+| --- | --- | --- |
+| `device` | What kind of device is this? | any |
+| `deviceInterface.controls[]` | Which controls does a user see, and what do they bind to? | any |
+| `controlContexts[]`, `controlGroups[]` | How are controls grouped, and in which contexts (channels, modes)? | any |
+| `controlInterfaces[]` | Which jacks accept an external controller (expression, tap tempo, trigger)? | any |
+| `controlOutputs[]` | Which outputs does the device send to another device? | any |
+| `panel.faces[]` | Where does each control sit on the enclosure? | any; physical data needs v3 or v4 |
+
+All of these are optional. A schematic imported from LTspice, LiveSPICE, or
+DipTrace carries none of them, and core infers controls from the components
+instead (see [Controls](/core/guides/controls/)).
+
+## Example
+
+The blocks sit at the top level of the document, beside `audio`, `components`,
+and the rest. This is a divider with one drive pot, an expression jack, and a
+tap-tempo output:
+
+```yaml
+schema: circuit-interchange/v4
+metadata:
+  name: Interface demo
+  description: A divider with a drive pot, an expression jack, and a tap-tempo output.
+  partNumber: ""
+audio:
+  input: IN
+  output: OUT
+  bypass: none
+device:
+  kind: audio-pedal
+  family: demo
+  model: Divider
+  audioProcessing: true
+controlContexts:
+  - id: performance
+    name: Performance
+    role: performance
+controlGroups:
+  - id: tone
+    name: Tone
+    role: tone
+    contextIds:
+      - performance
+    members:
+      - controlId: drive
+        order: 1
+deviceInterface:
+  controls:
+    - id: drive
+      label: Drive
+      kind: knob
+      role: gain
+      groupId: tone
+      order: 1
+      binding:
+        componentId: DRIVE
+        controlName: Drive
+      description: Input level into the clipper.
+controlInterfaces:
+  - id: exp
+    name: Expression
+    role: expression
+    componentId: EXP
+    connector: 1/4-inch-trs
+    assignmentHint: continuous
+    polarity: expression
+controlOutputs:
+  - id: tap
+    name: Tap
+    role: tempo-tap
+    connector: 1/4-inch-mono-ts
+    switchMode: momentary
+    polarity: normally-open
+panel:
+  faces:
+    - id: top
+      layout:
+        kind: stompbox-grid
+        rows: 1
+        columns: 2
+        indexing: one-based
+      elements:
+        - bind:
+            componentId: DRIVE
+            controlName: Drive
+          kind: knob
+          label: Drive
+          interfaceControlId: drive
+          grid:
+            row: 1
+            column: 1
+```
+
+The `.vdsp` reader accepts block-style YAML only. A sequence such as
+`contextIds: [performance]` is refused (`contextIds: expected array`), so write
+every list as `- item` lines. The only flow forms are the empty `[]` and `{}`.
+
+## device
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `kind` | `audio-pedal`, `control-accessory`, `utility`, `unknown` | Required. What the document describes. |
+| `id`, `version` | string, positive integer | Optional id and version number of the device record. |
+| `family`, `model` | string | Optional product family and model name. |
+| `audioProcessing` | boolean | Optional. Whether the device processes audio. |
+
+## deviceInterface
+
+`deviceInterface.controls[]` is the declared list of user-facing controls. Each
+one is a stable semantic handle that a host can route messages to, whatever the
+schematic's component names are.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `label` | Required. The stable id and the visible label. |
+| `kind` | Required: `knob`, `slider`, `switch`, `selector`, `footswitch`, `led`, `display`, or `jack`. |
+| `role` | Required. A lower-kebab grouping token such as `gain`, `tone`, or `input-level`. It is an open vocabulary. It is not the compiler's [`ControlRole`](/core/formats/#semantic-controls). |
+| `groupId`, `order` | Optional. The group the control belongs to and its position in it. |
+| `binding` | Optional. What the control drives: `componentId`, plus optional `controlId`, `controlName`, `property`, or `externalInterfaceId` (a `controlInterfaces[].id`). |
+| `audioBinding` | Optional. `{ kind: control, controlName }`, the name the audio runtime uses for this control. `kind` must be `control`, and `controlName` must be non-empty. |
+| `appliesWhen` | Optional. `allOf` and `anyOf` lists of context ids. The control applies only when they hold. |
+| `description` | Optional. Free text. |
+
+## Contexts and groups
+
+A context is a mode a device can be in, such as a channel or a footswitch
+state. A group collects controls for display. One physical control can sit in
+several groups, once per context, without cloning its identity: the group's
+`members[]` list the control ids with their own `order` and `appliesWhen`.
+
+| Block | Fields |
+| --- | --- |
+| `controlContexts[]` | `id`, `name`, `role`, `description` |
+| `controlGroups[]` | `id`, `name`, `role`, `contextIds`, `description`, `members[]` with `controlId`, `order`, `appliesWhen`, `description` |
+
+## External control jacks and outputs
+
+`controlInterfaces[]` declares a jack that accepts an external controller;
+`controlOutputs[]` declares one the device drives.
+
+| Field | Values |
+| --- | --- |
+| `role` | `external-control`, `tempo-tap`, `trigger`, `reset`, `sampler-trigger`, `expression`, `unknown` |
+| `connector` | `1/4-inch-mono-ts`, `1/4-inch-trs`, `3.5mm-mono-ts`, `3.5mm-trs`, `proprietary`, `unknown` |
+| `assignmentHint` (inputs) | `momentary`, `latching`, `momentary-or-latching`, `continuous` |
+| `polarity` | `normally-open`, `normally-closed`, `expression`, `unknown` |
+| `switchMode` (outputs) | `momentary`, `latching` |
+
+An input also takes `componentId` (the jack component), `controlRole` (the
+semantic compiler role), `interface`, a `binding` (`sourceComponentId`,
+`controlId`, `controlName`, `property`), and `description`. An output also
+takes `inactiveValue` and `activeValue`.
+
+## panel
+
+`panel.faces[]` places controls on the enclosure. A face has a `layout`
+(`kind: stompbox-grid` with `rows`, `columns`, `indexing` of `one-based` or
+`zero-based`, and optional `rowOrder` and `columnOrder`) and a list of
+`elements`. Each element binds to a component (`bind`), names its `kind`, and
+sits in a `grid` cell (`row`, `column`, optional `rowSpan` and `columnSpan`).
+`interfaceControlId` ties an element to a `deviceInterface` control.
+
+Placement says where a control belongs. It does not decide whether the bound
+component is a knob or a jack. Schema `circuit-interchange/v3` and later add
+physical data: `faces[].geometry`, `elements[].id`, `elements[].physical` (such
+as `centerMm`, `drillDiameterMm`, `partProfileId`, `mountId`, `surface`), and
+the `selector` and `footswitch` element kinds. A constructed document that uses
+any of them serializes as v3. [Stompbox Layouts](/core/guides/stompbox/) covers
+what the stompbox package does with physical placement.
+
+## Reading the interface
+
+```ts
+import {
+  extractDeviceInterface,
+  extractPanel,
+  parseCircuitDocumentFile,
+} from "@vessel-dsp/core";
+
+const document = parseCircuitDocumentFile(source, { filename: "demo.vdsp" });
+
+const deviceInterface = extractDeviceInterface(document);
+const panel = extractPanel(document);
+```
+
+`extractDeviceInterface()` returns `groups`, `contexts`, `controls`,
+`groupMemberships`, `placement` (when the document has `panel`), and
+`diagnostics`. Every control carries a `provenance`:
+
+| Provenance | Where the control came from |
+| --- | --- |
+| `vdsp-declared` | `deviceInterface.controls[]` |
+| `control-interface-declared` | `controlInterfaces[]` |
+| `source-inferred` | A pot, switch, LED, or jack component the panel extractor found |
+| `runtime-descriptor-inferred` | A legacy LiveSPICE runtime descriptor |
+
+Controls merge by id. A declared control keeps its own fields. When it has no
+`binding`, the inferred binding is attached as `inferredBinding`, and when its
+`binding` disagrees with the inferred one the result carries a
+`device-interface-inferred-binding-conflict` diagnostic. Components with no
+declared control still appear as `source-inferred` controls, so the demo above
+returns `drive` (declared) beside `DRIVE`, `IN`, and `OUT` (inferred) and `EXP`
+(from `controlInterfaces`).
+
+## Validation
+
+`validateDocument()` checks these blocks. Every finding is a warning except the
+two marked as errors. The codes are stable:
+
+| Code | Reports |
+| --- | --- |
+| `duplicate-device-interface-control-id` | An error: two controls share an id. |
+| `device-interface-binding-unresolved` | A binding names a component or external interface that does not exist. |
+| `device-interface-group-unresolved`, `device-interface-context-unresolved` | A control names a group or context that does not exist, or repeats a context. |
+| `device-interface-audio-binding-invalid` | An error: `audioBinding.kind` is not `control`, or `controlName` is empty. |
+| `device-interface-duplicate-role` | Two controls in one group share a `role` with no `order` and the same binding. |
+| `invalid-device-interface-token` | A `role` or similar token is not lower-kebab. |
+| `control-group-member-unresolved`, `control-group-context-unresolved`, `control-group-member-context-unresolved`, `control-group-member-order-duplicate` | A group member or context reference does not resolve, or two members share an `order`. |
+| `panel-binding-unresolved`, `panel-control-unresolved`, `panel-interface-control-unresolved` | A panel element names a component, a control on that component, or an `interfaceControlId` that does not exist. |
+| `panel-kind-mismatch`, `panel-cell-collision` | An element's `kind` differs from the kind resolved from its component, or two elements overlap in a grid cell. |
+| `panel-mount-orphan`, `panel-mount-inconsistent` | Orphan: `physical.surface` without a `mountId`, or a `mountId` without a `surface` or a `partProfileId`. Inconsistent: a mount repeats a surface, mixes part profiles, or has members at different `centerMm`. |

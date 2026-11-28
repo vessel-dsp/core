@@ -1,0 +1,280 @@
+---
+title: Perfboard files (.perf)
+description: The perf/v1 text format for a perfboard layout, with every line type, the stock boards, the reader's errors, the sidecar, and a complete example that round-trips.
+---
+
+A `.perf` file is a pedal laid out on perfboard: a grid of plain pads with no
+preset copper. The file lists the parts, the terminals for off-board wires, the
+copper laid on the underside as unit segments, and any jumpers over the top. The
+format is `perf/v1`. It is read and written by VesselDSP's board editor.
+`@vessel-dsp/core` does not read it. How a board pairs with a `.vdsp` and its
+sidecar is on the [Board Files](/core/formats/boards/) page.
+
+## Layout of a file
+
+The first non-comment line is the header. Blank lines and lines that start with
+`#` are skipped. After the header, a line whose first word is `PART`, `PAD`,
+`TRACE`, `JUMPER`, `NET` or `NOTE` is read; any other line is ignored. That is how
+the picture rows of the copper and body maps and the `STATS` line are skipped.
+The reader takes the lines in any order. The writer's order is the header, the
+maps, `PART`, `PAD`, `TRACE`, `JUMPER`, `NET`, `NOTE`, `STATS`.
+
+### Header
+
+```text
+PERF <cols>x<rows> [stock=<name>[,<name>...]] [title="<text>"]
+```
+
+| Part | Meaning |
+| --- | --- |
+| `<cols>x<rows>` | The board's size in holes. |
+| `stock=` | The stock boards the layout has to fit, comma separated. Names are in the table below. |
+| `title="..."` | A title, which defaults to `perfboard`. The writer always writes it and removes any `"` from it. |
+
+A stock board can be used either way round, so a 2x8 (28 by 6 holes) also holds a
+6 by 28 layout.
+
+| Stock board | Columns | Rows | Holes |
+| --- | --- | --- | --- |
+| `2x8` | 28 | 6 | 168 |
+| `3x7` | 24 | 10 | 240 |
+| `4x6` | 20 | 14 | 280 |
+| `5x7` | 24 | 18 | 432 |
+| `7x9` | 31 | 26 | 806 |
+
+### Coordinates and units
+
+A hole is `<column><row letter>`, such as `5E`: column 5, row E. Columns and rows
+count from 1, and the row letter is `chr(64 + row)`: `A` to `Z` for rows 1 to 26,
+then `[`, `\`, `]`, `^`, `_` and the backtick, then `a` to `z`. A perfboard's
+frame is the file's own, columns 1 to `cols` and rows 1 to `rows`. Pads are
+0.1 in (2.54 mm) apart.
+
+### Layout lines
+
+| Line | Syntax | Meaning |
+| --- | --- | --- |
+| `PART` | `PART <id> <family> <value> <pins> [field=value ...]` | A part. See below. A repeated `<id>` replaces the earlier part where it stood. |
+| `PAD` | `PAD <name> <hole> [t=<label>]` | A terminal: the hole where an off-board wire is soldered. `<name>` is `-` for none. `t=` is the label the copper map shows and is ignored on read. A repeated hole replaces the earlier pad. |
+| `TRACE` | `TRACE <net> <run> ...` | One net's copper, as runs. `<net>` is an integer when it is all digits, otherwise text. A run `a-b` is a straight or exactly diagonal line of holes and expands to one unit per step. A run `a~b` is one oblique unit between two holes. A unit written twice is kept once. |
+| `JUMPER` | `JUMPER J<n> <hole>-<hole> [net=<net>] [under=<ids>] [over=<ids>] [touches=<pins>] [crosses=<jumpers>]` | A wire over the top between two holes. `net` defaults to -1. A jumper whose ends are the same hole is dropped, and so is a repeat. The four hazard fields are derived and comma separated. |
+| `NET` | `NET <i> <name> <member> ...` | One net: an index (ignored on read), a name or `-`, and its members. |
+| `NOTE` | `NOTE <text>` | A derived remark. Read into the board's notes, regenerated on write. |
+
+`STATS` and the `# MAP` comment lines are derived and not read. The editor
+regenerates the maps, `NOTE` and `STATS` on every write.
+
+### PART lines
+
+- `<id>` is one token. `<family>` is a footprint family; the families the editor
+  draws and checks are listed on the [veroboard page](/core/formats/vero/).
+  `<value>` is `-` for none.
+- `<pins>` is `name:hole,name:hole,...`, the pins in the part's own order, the
+  name escaped. A pin without a colon gives `bad pin "<pin>": expected name:hole`.
+- Each `field=value` pair is one of the following. A field without `=` gives
+  `bad field "<field>"`. Values are unescaped like names.
+
+| Field | Meaning |
+| --- | --- |
+| `orient` | The part's pose: `H`, `V`, `H2` or `V2`. |
+| `span` | The holes between a two-pin part's pins, as an integer. |
+| `island` | The group that solved the part, only on a board the island solver made. |
+| `volts`, `package`, `dielectric`, `mount` | As on the veroboard page. |
+
+The writer keeps only `orient`, `span`, `island`, `volts`, `package`, `dielectric`
+and `mount`. The reader keeps other keys, but a save drops them, including `pinout`
+and `color`. Parts are written sorted by id.
+
+Escapes in names and values are `%25` for `%`, `%20` for a space, `%2C` for a
+comma, `%3A` for a colon and `%3D` for an equals sign.
+
+### NET members
+
+A `NET` member is one of:
+
+- a pin, `<part>.<pin>`, where `<pin>` is the pin's name or an alias `pK`, `K` or
+  `pinK` for pin number K;
+- a terminal's name. A second terminal with the same name is `<name>#2`, and an
+  unnamed terminal is `T<k>`, where k counts from 1 over the terminals ordered by
+  name, then hole.
+
+A member may appear more than once in a net.
+
+A file written for a circuit carries the circuit's nets as its `NET` lines, and
+the check reads the copper against those. A file written with no circuit says so
+in a comment, `# NET lines: the nets the copper makes`, and its `NET` lines list
+the nets the copper makes; a pin on its own is not listed. The reader treats a
+file as having no circuit when that comment appears anywhere in it.
+
+## What the reader refuses
+
+| Message | When |
+| --- | --- |
+| `not a perf/v1 file: "<first line>"` | The first non-comment line is not `PERF`, a space, a column count, `x` and a row count. |
+| `bad PART line: <line>` | A `PART` line without an id, a family, a value and pins. |
+| `bad pin "<pin>": expected name:hole` | A pin in a `PART` line has no colon. |
+| `not a hole: "<token>"` | A hole is not a column number and a row letter. |
+| `bad field "<field>"` | A `PART` field has no `=`. |
+| `not a straight run: <a>-<b>` | A `TRACE` run that is neither straight nor exactly diagonal, or that starts and ends at one hole. |
+| `the board has no holes` | The editor's reader finds a column or row count below 1. |
+
+Each refusal carries the 1-based line it is on. The reader does not check that
+anything lies inside the grid: a part outside it parses, and the editor's check
+reports it as off-board.
+
+The editor's live check is separate from the reader. Among other things it reports:
+
+- two leads, or a lead and a terminal, in one hole, which includes one part's own
+  two pins;
+- a resistor or diode, unless set to stand, whose span is shorter than its body
+  needs. There is no maximum span;
+- a mounting that contradicts the one the circuit holds for the part;
+- bodies that overlap or pass the board's edge;
+- a layout that does not fit the stock board named by `stock=`;
+- jumper hazards: a jumper under a chip, over-long, or crossing another;
+- shorts, opens and copper on an unused pin, read against the `NET` lines.
+
+## Sidecar
+
+`<name>.perf.json`, format `perf-board-meta/v1`. The shared fields are on the
+[Board Files](/core/formats/boards/) page. A complete real sidecar for a board
+that was not made by the solver:
+
+```json title="low-pass.perf.json"
+{
+  "format": "perf-board-meta/v1",
+  "sourceCircuit": "sha256:4e1616cb625990b6476c4e6dbb27016bd89d0c3809ab1202a0616b25601e2210",
+  "circuitHashVersion": "circuit-hash/v1",
+  "savedAt": "2026-11-19T00:00:00.000Z",
+  "enclosure": null,
+  "anchored": []
+}
+```
+
+A sidecar for a board that the editor's solver made carries `stock`, `solvedWith`
+and `run` as well. The values here are example values, written by the editor's
+own sidecar writer:
+
+```json title="low-pass-solved.perf.json"
+{
+  "format": "perf-board-meta/v1",
+  "sourceCircuit": "sha256:4e1616cb625990b6476c4e6dbb27016bd89d0c3809ab1202a0616b25601e2210",
+  "circuitHashVersion": "circuit-hash/v1",
+  "savedAt": "2026-11-19T00:00:00.000Z",
+  "enclosure": null,
+  "anchored": [],
+  "stock": "4x6",
+  "solvedWith": {
+    "planner": "perf",
+    "prefs": {
+      "ringTrim": true,
+      "ring": "open",
+      "maxJumpers": 0,
+      "copper": 1,
+      "pour": "ground",
+      "margin": null,
+      "frame": "default",
+      "maxSeconds": null
+    },
+    "args": [
+      "--islands",
+      "--stock",
+      "4x6",
+      "--max-jumpers",
+      "0"
+    ]
+  },
+  "run": {
+    "ms": 19600,
+    "threads": 1,
+    "result": "Jumper Policy: ACCEPTED (verified; 0 jumper(s), recovery not-applicable)"
+  }
+}
+```
+
+| `prefs` field | Value |
+| --- | --- |
+| `ringTrim` | `true` to trim the outer ring's untapped copper after routing. |
+| `ring` | `open` or `closed`: the ground ring round the rim. |
+| `maxJumpers` | The most jumpers the board may have. |
+| `copper` | `1` or `2` copper layers. A perfboard has one side. |
+| `pour` | `ground` or `off`: a PCB's ground fill. A perfboard ignores it. |
+| `margin` | Empty rows and columns round the parts, or `null` for the planner's own. |
+| `frame` | Where the off-board wires go: `default`, `south`, `common` or `panel`. |
+| `maxSeconds` | A number of seconds, or `null` for the planner's own. |
+
+## Example
+
+A complete board: an RC low-pass on a 6 by 5 grid, two parts, three terminals,
+three nets of copper. It parses, the editor's check finds no problems, and
+writing it again gives the canonical text below.
+
+```text title="rc-low-pass.perf"
+PERF 6x5 title="rc low-pass"
+PART R1 resistor 1k p1:2B,p2:5B orient=H span=3
+PART C1 film 10n p1:5C,p2:5E orient=V span=2
+PAD IN 1B
+PAD OUT 6C
+PAD GND 6E
+TRACE 0 1B-2B
+TRACE 1 5B-5C 5C-6C
+TRACE 2 5E-6E
+NET 0 - IN R1.p1
+NET 1 - R1.p2 C1.p1 OUT
+NET 2 - C1.p2 GND
+```
+
+`R1` lies along row B from `2B` to `5B`, span 3. `C1` stands down column 5 from
+`5C` to `5E`, span 2. Net 0 joins `IN` to `R1.p1`, net 1 joins `R1.p2`, `C1.p1` and
+`OUT`, and net 2 joins `C1.p2` to `GND`.
+
+## Round trip
+
+The writer is deterministic. It sorts `PART` by id and `PAD` by name then hole,
+sorts each `NET`'s members, writes each trace as runs, and regenerates the maps,
+`NOTE` and `STATS`. Writing the example gives this, and reading that and writing it
+again gives the same text. The writer pads each map's column and row lines, which
+leaves a trailing space on some of them, and ends the file with a newline. The
+text below leaves those out.
+
+<details>
+<summary>The canonical text of the example</summary>
+
+```text title="rc-low-pass.canonical.perf"
+PERF 6x5 title="rc low-pass"
+# MAP copper: a hole is 3 characters and a link to its right. .  empty   +  copper passes   R16  a pin of that part   T3  a terminal
+#   J1  a jumper's end   [3]  pin 3 of a chip (which chip: MAP bodies)   -  |  \  /  a unit of copper (X: both diagonals). Pin holes: PART lines.
+#   &1  an overlap: two or more pins (a lead and a wire's terminal too) in one hole, or wire ends meeting with no part there; named under the map
+      1   2   3   4   5   6
+A     .   .   .   .   .   .
+
+B    T2 -R1   .   .  R1   .
+                      |
+C     .   .   .   .  C1 -T3
+
+D     .   .   .   .   .   .
+
+E     .   .   .   .  C1 -T1
+# MAP bodies: the part whose body covers a hole (XXX where two do)
+      1   2   3   4   5   6
+A     .   .   .   .   .   .
+B     .  R1  R1  R1  R1   .
+C     .   .   .   .  C1   .
+D     .   .   .   .  C1   .
+E     .   .   .   .  C1   .
+PART C1 film 10n p1:5C,p2:5E orient=V span=2
+PART R1 resistor 1k p1:2B,p2:5B orient=H span=3
+PAD GND 6E t=T1
+PAD IN 1B t=T2
+PAD OUT 6C t=T3
+TRACE 0 1B-2B
+TRACE 1 5B-5C 5C-6C
+TRACE 2 5E-6E
+NET 0 - IN R1.p1
+NET 1 - C1.p1 OUT R1.p2
+NET 2 - C1.p2 GND
+NOTE stock: 6x5 -> 2x8 (168 holes, 18 % used)
+STATS parts=2 terminals=3 copper_units=4 diagonal=0 jumpers=0 spurs=0
+```
+
+</details>

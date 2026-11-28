@@ -1,0 +1,220 @@
+---
+title: PCB files (.pcb)
+description: The pcb/v1 text format for a through-hole PCB layout, with every line type, the grid and footprint rules, the reader's errors, the sidecar, and a complete example that round-trips.
+---
+
+A `.pcb` file is a pedal laid out as a through-hole printed circuit board on a
+0.1 in grid: the parts and their pads, off-board pads, and the traces, vias and
+links that join them on one or two copper layers. The format is `pcb/v1`. It is
+read and written by VesselDSP's board editor, which can also export a Gerber and
+drill zip from a PCB. `@vessel-dsp/core` does not read it. How a board pairs with
+a `.vdsp` and its sidecar is on the [Board Files](/core/formats/boards/) page.
+
+## Layout of a file
+
+The first non-comment line is the header. Blank lines and lines that start with
+`#` are skipped. After the header, a line whose first word is `OUTLINE`, `PART`,
+`PAD`, `TRACE`, `VIA`, `LINK` or `NET` is read; any other line is ignored. The
+`# MAP top`, `# MAP bottom` and `# STATS` lines are derived comments. The reader
+takes the lines in any order. The writer's order is the header, the maps,
+`OUTLINE`, `PART`, `PAD`, `TRACE`, `VIA`, `LINK`, `NET`, `# STATS`.
+
+### Header
+
+```text
+PCB/v1 <cols>x<rows> [copper=<1 or 2>] [pour=<ground or off>] [mask=<colour>] [title="<text>"]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `<cols>x<rows>` | The canvas, in grid points. Both must be at least 1, otherwise `the board has no grid`. |
+| `copper=` | The number of copper layers, 1 or 2. When absent it is 1, or 2 if the file has a `top` trace. |
+| `pour=` | The ground fill on the bottom layer: `ground` (the default) or `off`. It is derived copper, stored only as this choice. |
+| `mask=` | The solder mask colour: `green` (the default), `red`, `blue`, `black`, `white`, `yellow` or `purple`. |
+| `title="..."` | A title, which defaults to `pcb`. It must be last. The writer removes any `"` from it. |
+
+The fields are matched in any order. The writer always writes `copper=`, `pour=`,
+`mask=` and `title=`, in that order.
+
+### Coordinates and units
+
+A point is `<col>,<row>`: two integers that count from 1. Column 1, row 1 is the
+top left, columns grow to the right and rows grow down. Rows are numbered, not
+lettered. One unit is 0.1 in (2.54 mm), the `gridMm` of the sidecar. Every point
+in the file must lie within `1..cols` and `1..rows`.
+
+### Lines
+
+| Line | Syntax | Meaning |
+| --- | --- | --- |
+| `OUTLINE` | `OUTLINE <c0>,<r0>-<c1>,<r1>` | The board's edge, inclusive. Optional; it defaults to the whole canvas. The writer always writes it. |
+| `PART` | `PART <id> <family> <value> <pads> [rot=<degrees>] [side=top] [field=value ...]` | A part. See below. A repeated `<id>` replaces the earlier part where it stood. |
+| `PAD` | `PAD <name> <point>` | An off-board pad, where an off-board wire is soldered. `<name>` is `-` for none. |
+| `TRACE` | `TRACE <layer> <net> <point> <point> ...` | A trace on `top` or `bottom`: a polyline of two or more points. Each step is orthogonal or exactly 45 degrees. `<net>` is `-` for none, an integer when it is all digits, otherwise a name. |
+| `VIA` | `VIA <point>` | A via, joining the two layers at that point. A repeat collapses. |
+| `LINK` | `LINK <from> <to> [<net>]` | A bare wire on the component side, which joins its two ends and is not copper. The ends must differ. `<net>` is as in `TRACE` and defaults to `-`. The writer always writes it. |
+| `NET` | `NET <i> <name> <member> ...` | One net: an index (ignored on read), a name or `-`, and its members as `<part>.<pad>` or a terminal's name. |
+
+### PART lines
+
+- `<pads>` is `name:col,row;name:col,row;...`, the pads in the part's own order.
+  The name is escaped, and `;` in a name is written `%3B`.
+- `rot=` is `0`, `90`, `180` or `270`, clockwise on the screen, and defaults to `0`.
+- `side=top` is the only side. Any other value is refused.
+- Other `field=value` pairs are kept by the reader. The writer writes back only
+  `volts`, `package`, `dielectric` and `mount`, in that order, after `rot=`. The
+  fields are as on the [veroboard page](/core/formats/vero/).
+- The writer always writes `rot=`, sorts parts by id, and refuses a part id that
+  has a space, comma or colon in it.
+
+Escapes in names, values and nets are `%25` for `%`, `%20` for a space, `%2C` for
+a comma, `%3A` for a colon and `%3D` for an equals sign.
+
+### Copper model
+
+- A part's pads and an off-board pad are plated through, so a trace can leave
+  either layer without a via.
+- A via joins the layers at its point.
+- Traces on one layer connect where they share a grid point or cross.
+- A `LINK` joins its two ends and is not copper. A one-layer board uses it where
+  two connections would cross.
+- A one-layer board is bottom-only: a `top` trace on it is a problem for the live
+  check.
+
+## Footprints
+
+A part is placed by its first pad and a rotation, and every pad lands on a grid
+point. The footprint at rotation 0, in grid units:
+
+| Family | Pads | Pad positions from pad 1 at rotation 0 |
+| --- | --- | --- |
+| `resistor` | 2 | Pad 2 is 4 to the right (0.4 in). |
+| `diode` | 2 | 3 to the right. |
+| `film` | 2 | 2 to the right. |
+| `ceramic`, `electrolytic`, `led`, `inductor`, `thermistor` | 2 | 1 to the right. |
+| `to92` | 3 | Three in a line, one apart. |
+| `dip8`, `dip14`, `dip16` | 8, 14, 16 | N/2 pads a row at 0.1 in, the two rows 3 apart. |
+| `trimmer` | 3 | A triangle 2 by 1. |
+
+A quarter turn clockwise moves an offset `[dc, dr]` to `[-dr, dc]`, so rotation 90
+puts a two-pin part's second pad below its first. Chips, transistors and trimmers
+turn as one piece and may lie any way round. Families with no footprint, such as
+potentiometers, jacks and switches, are named by the check.
+
+The reader does not check footprints. The live check accepts the table above, and
+also a two-pin part with its leads formed: both pads on one straight run along a
+grid axis at any span, with the rotation matching the run. A trimmer's wiper may
+stand 1 to 4 off the line of its ends. The `rot=` must match the rotation the pads
+stand in.
+
+## What the reader refuses
+
+Each refusal carries the 1-based line it is on.
+
+| Message | When |
+| --- | --- |
+| `not a pcb/v1 file: "<first line>"` | The first non-comment line does not match `PCB/v1`, a space, a column count, `x` and a row count. |
+| `the board has no grid` | The column or row count is below 1. |
+| `copper=3: the board has 1 or 2 copper layers` | `copper=` is not 1 or 2. |
+| `pour=x: the ground fill is ground or off` | `pour=` is not `ground` or `off`. |
+| `mask=pink: the board colour is green, red, blue, black, white, yellow or purple` | `mask=` is not one of the seven colours. |
+| `bad PCB/v1 header fields: "foo"` | The header has text after the size, and it holds none of `copper=`, `pour=`, `mask=` or `title=`. |
+| `bad OUTLINE line: <line>` | An `OUTLINE` line is not `OUTLINE c,r-c,r`. |
+| `OUTLINE 3,3-1,1 has its far corner before its near one` | The second corner is above or left of the first. |
+| `OUTLINE 1,1-4,3 is not inside the 3x3 grid` | The outline leaves the canvas. |
+| `bad PART line: <line>` | A `PART` line without an id, a family, a value and pads. |
+| `bad pad "1,1": expected name:col,row` | A pad has no colon. |
+| `not a grid point: "1A" (expected col,row)` | A point is not two integers. |
+| `not a grid point: "0,1" (columns and rows start at 1)` | A column or row is 0. |
+| `a pad at 9,1 is outside the 3x3 grid` | A part pad or `PAD` is off the canvas. |
+| `side=bottom: pcb/v1 places through-hole parts on top only` | `side=` is not `top`. |
+| `rot=45: a part turns 0, 90, 180 or 270 degrees` | `rot=` is not one of the four. |
+| `bad field "foo"` | A `PART` field has no `=`. |
+| `bad TRACE layer "middle": top or bottom` | A trace layer is not `top` or `bottom`. |
+| `a trace needs two points or more: <line>` | A `TRACE` has fewer than two points. |
+| `not a 45 degree or orthogonal segment: 1,1-3,2` | A trace step is neither orthogonal nor exactly 45 degrees. |
+| `a trace point at 9,1 is outside the 3x3 grid` | A trace point is off the canvas. |
+| `a via at 9,9 is outside the 3x3 grid` | A via is off the canvas. |
+| `a link from 1,1 to itself joins nothing` | A `LINK`'s ends are the same point. |
+| `a link 1,1-9,1 is outside the 3x3 grid` | A link end is off the canvas. |
+
+The reader does not check footprints, connectivity, or that items lie inside the
+outline. The editor's live check does. It reports:
+
+- an open, a net in more than one piece of copper, and a short, a piece carrying
+  more than one net, reading the copper against the file's own `NET` lines;
+- two leads in one hole, and a lead and an off-board pad in one hole;
+- a part whose pads do not match its footprint;
+- a pad, trace point or via outside the outline;
+- bodies that overlap, a body past the outline, and bodies close together (a warning);
+- copper on an unused pin, and a circuit member that is on no part of the board;
+- a link end that touches no pad and no copper;
+- a `top` trace on a one-layer board.
+
+A file written with no circuit says so in a comment, `# NET lines: the nets the
+copper makes`, instead of `NET` lines. The reader treats a file as having no
+circuit when that comment appears anywhere in it.
+
+## Sidecar
+
+`<name>.pcb.json`, format `pcb-board-meta/v1`. The shared fields are on the
+[Board Files](/core/formats/boards/) page. The ones that belong to a PCB are
+`enclosure` (a name, or `null`), `size` (`cols` and `rows` of the canvas, each at
+least 1) and `gridMm` (a positive number, `2.54`). A complete real
+sidecar:
+
+```json title="booster.pcb.json"
+{
+  "format": "pcb-board-meta/v1",
+  "sourceCircuit": "sha256:8d9cc0dd67e24eb06ee786bf5531c6f040dd94669d9010ad9acbbb2c4cfcfb67",
+  "circuitHashVersion": "circuit-hash/v1",
+  "savedAt": "2026-11-21T00:00:00.000Z",
+  "enclosure": null,
+  "anchored": [],
+  "size": {
+    "cols": 22,
+    "rows": 13
+  },
+  "gridMm": 2.54
+}
+```
+
+## Example
+
+A complete board: a voltage divider on a 7 by 5 grid with two copper layers, two
+resistors, three off-board pads, three traces, a via and a link. It parses, the
+editor's live check reports no problems and no warnings, and writing it again
+without the map comments gives the same text.
+
+```text title="divider.pcb"
+PCB/v1 7x5 copper=2 pour=off mask=green title="divider"
+OUTLINE 1,1-7,5
+PART R1 resistor 10k anode:1,1;cathode:5,1 rot=0
+PART R2 resistor 10k anode:1,4;cathode:5,4 rot=0
+PAD GND 7,3
+PAD IN 7,4
+PAD OUT 1,3
+TRACE top - 1,4 1,3 3,3 3,2
+TRACE top - 5,1 7,3
+TRACE bottom - 1,1 1,2 3,2
+VIA 3,2
+LINK 5,4 7,4 -
+# NET lines: the nets the copper makes
+# a pin on its own is not listed
+# STATS parts=2 pads=3 traces=3 copper_units=6 vias=1 links=1 copper_layers=2 pour=off mask=green
+```
+
+`R1` and `R2` lie along rows 1 and 4, pads 4 apart. `R2.anode` runs on the top layer
+to `OUT` at `1,3` and on to `3,2`; a via there joins the bottom trace from
+`R1.anode`. `R1.cathode` runs on the top layer to `GND`. `R2.cathode` is joined to
+`IN` by a link. The copper makes three nets: `IN` to `R2`, `OUT` between the
+resistors, and `GND` to `R1`.
+
+## Round trip
+
+The writer is deterministic. It sorts parts by id and pads by name then point,
+writes traces top first and then bottom, ordered by first point and length, with
+each polyline running from its smaller end, sorts vias by point, and orders each
+link's ends. The editor's writer also puts a `# MAP top` and a `# MAP bottom` picture
+before `OUTLINE`; the reader ignores them. The text above is the writer's output
+without the maps. Reading it and writing it again gives the same text.

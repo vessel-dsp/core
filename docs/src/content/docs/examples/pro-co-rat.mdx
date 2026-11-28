@@ -45,7 +45,12 @@ const vdsp = convertCircuitDocumentFile(source, {
 });
 ```
 
-`elements` is official Circuit JSON suitable for downstream tscircuit tooling. `warnings` should be treated as caller-visible conversion diagnostics, not ignored.
+`elements` is official Circuit JSON suitable for downstream tscircuit tooling. `warnings` should be treated as caller-visible conversion diagnostics, not ignored. For this fixture there are two:
+
+```text
+Q1 (jfet): Circuit JSON has no simple_jfet ftype; emitted simple_mosfet depletion-mode source metadata
+_1 (label): used for net naming only; no Circuit JSON source component emitted
+```
 
 ## VDSP source preview
 
@@ -121,9 +126,37 @@ components:
         raw: "100 kΩ"
         value: 100000
         unit: "Ω"
-      Wipe: "0.5"
+      Wipe:
+        raw: "0.5"
+        value: 0.5
+        unit: ""
       Sweep: Logarithmic
 ```
+
+The converter carries each source property across as it found it, so the LiveSPICE `Sweep` stays `Sweep`. That is the first warning in the next section.
+
+## Validate the result
+
+```ts
+import {
+	parseCircuitDocumentFile,
+	validateDocument,
+} from "@vessel-dsp/core";
+
+const vdspDocument = parseCircuitDocumentFile(vdsp, {
+	filename: "Pro Co Rat.vdsp",
+});
+
+const issues = validateDocument(vdspDocument);
+```
+
+The converted Rat validates with three warnings, one each on `Distortion`,
+`Tone`, and `Volume`, all with the code `taper-property-superseded`. `.vdsp`
+states a pot's taper under `Taper`, and `Sweep` is the superseded spelling that
+the LiveSPICE source uses. The document is still valid; the warning is the
+to-do list. [Circuit Vocabulary](/core/formats/vocabulary/) lists
+the canonical values, and the fix for this fixture is `Taper: log` in place of
+`Sweep: Logarithmic`.
 
 ## Control panel from VDSP
 
@@ -145,16 +178,20 @@ const controlIds = panel.knobs.map((knob) => knob.id);
 // ["Distortion", "Tone", "Volume"]
 ```
 
-For this fixture, the generated panel descriptor includes the three front-panel controls and the inferred audio ports:
+For this fixture, the descriptor holds the three front-panel knobs and the two audio jacks, with no switches or LEDs. This is a summary of the control ids:
 
 ```json
 {
 	"knobs": ["Distortion", "Tone", "Volume"],
-	"jacks": ["V1:input", "S1:output"],
+	"jacks": ["V1", "S1"],
 	"switches": [],
 	"leds": []
 }
 ```
+
+Each knob reports a `taper` of `log` and a `defaultPosition` of `0.5`. `V1` has the role `input` and `S1` the role `output`, inferred from the source type names `Circuit.Input` and `Circuit.Speaker`.
+
+`extractDeviceInterface(vdspDocument)` returns the same controls with a `provenance` of `source-inferred`, since this document declares no `deviceInterface`. See [VDSP Interface and Panel](/core/formats/interface/).
 
 If the `.vdsp` source declares physical panel placement metadata, `extractPanel()` returns it as `panel.placement`; otherwise it only reports the inferred controls and ports.
 

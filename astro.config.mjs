@@ -67,9 +67,23 @@ export default defineConfig({
 					items: [
 						{ label: "Supported Formats", link: "/formats/" },
 						{
+							label: "VDSP Interface and Panel",
+							link: "/formats/interface/",
+						},
+						{ label: "Circuit Vocabulary", link: "/formats/vocabulary/" },
+						{
 							label: "Programs and Firmware",
 							link: "/formats/programs-and-firmware/",
 						},
+					],
+				},
+				{
+					label: "Board Files",
+					items: [
+						{ label: "Overview", link: "/formats/boards/" },
+						{ label: "Veroboard (.vero)", link: "/formats/vero/" },
+						{ label: "Perfboard (.perf)", link: "/formats/perf/" },
+						{ label: "PCB (.pcb)", link: "/formats/pcb/" },
 					],
 				},
 				{
@@ -82,10 +96,6 @@ export default defineConfig({
 					label: "Guides",
 					items: [
 						{ label: "Stompbox Layouts", link: "/guides/stompbox/" },
-						{
-							label: "Generated 3D Previews",
-							link: "/guides/generated-3d-previews/",
-						},
 						{ label: "Controls", link: "/guides/controls/" },
 						{ label: "Control UI", link: "/guides/control-ui/" },
 						{ label: "Signal Chain", link: "/guides/signal-chain/" },

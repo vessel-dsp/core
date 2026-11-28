@@ -85,11 +85,19 @@ control:
 | Property | Effect |
 | --- | --- |
 | `Wipe` | Default normalized position, clamped to `0..1`; defaults to `0.5` |
-| `Sweep` or `Taper` | Taper classification: `linear`, `log`, `reverse-log`, or `unknown` |
+| `Taper` (canonical) or `Sweep` (superseded) | Display classification: `linear`, `log`, `reverse-log`, or `unknown`. See below |
 | `Resistance` | Preserved as parsed quantity metadata |
 | `Group` | Shared gang group for related controls |
 | `Description` | Control description |
 | `StepLabels`, `Steps`, `StepCount`, `Detents`, `Positions` | Detented/stepped knob metadata |
+
+The knob's `taper` is a coarse classification for display, not the circuit's
+resistance law. The extractor reads `Sweep` first and `Taper` second, then
+matches the text loosely: `log` or `audio` gives `log` (`reverse-log` when `rev`
+also appears), `lin` gives `linear`, and anything else gives `unknown`. That
+includes the `s-curve`, `stepped`, and `custom` laws. A `.vdsp` declares the real
+law in `Taper`, with the values in [Circuit Vocabulary](/core/formats/vocabulary/),
+and `Sweep` raises `taper-property-superseded`.
 
 Slider controls are detected when `ControlStyle`, `ControlType`,
 `PanelControl`, `UiControl`, or `Style` contains `slider` or `fader`.
@@ -119,7 +127,10 @@ position. The extractor uses explicit source type names such as `SPDT`, `SP3T`,
 terminal count.
 
 LEDs preserve `Color`, `PartNumber`, and `Description`. If `Color` is absent,
-common color names are inferred from `PartNumber`.
+common color names are inferred from `PartNumber`. The panel keeps the colour as
+free text. A separate closed vocabulary (`red`, `yellow`, `green`, `blue`,
+`white`) is what the compiler reads from an LED's `Color`; see
+[Circuit Vocabulary](/core/formats/vocabulary/#led-colour).
 
 Jacks prefer semantic metadata over source type fallback:
 
@@ -306,20 +317,23 @@ previews.
 ## Device interface
 
 Use `extractDeviceInterface(document)` when an app needs stable semantic
-controls for routing or product-level UI. It merges declared `.vdsp`
-`deviceInterface.controls` with controls inferred from the extracted panel, and
-returns provenance for each control.
+controls for routing or product-level UI. It merges the controls a `.vdsp`
+declares in `deviceInterface.controls` with controls inferred from the extracted
+panel, and returns provenance for each control.
 
 ```ts
 import { extractDeviceInterface } from "@vessel-dsp/core";
 
 const deviceInterface = extractDeviceInterface(document);
+// { groups, contexts, controls, groupMemberships, placement?, diagnostics }
 ```
 
-Declared `controlGroups`, `controlContexts`, `controlInterfaces`, and
-`deviceInterface` metadata are preserved by strict `.vdsp` parse and serialize
-flows. Inferred bindings stay separate when they would conflict with authored
-metadata.
+Controls are matched by id. A declared control wins, and an inferred control
+with a different id is added beside it. Declared `controlGroups`,
+`controlContexts`, `controlInterfaces`, `controlOutputs`, and `deviceInterface`
+metadata are preserved by strict `.vdsp` parse and serialize flows.
+[VDSP Interface and Panel](/core/formats/interface/) documents every field, the
+provenance values, and the validation codes.
 
 ## Runtime state
 

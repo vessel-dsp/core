@@ -1,6 +1,6 @@
 ---
 title: Getting Started
-description: Install VesselDSP packages and convert a circuit file through CircuitDocument and Circuit JSON.
+description: Install VesselDSP packages, parse a circuit file into CircuitDocument, read its interface, and convert it to Circuit JSON or .vdsp.
 ---
 
 Install the core conversion package:
@@ -28,7 +28,20 @@ const document = parseCircuitDocumentFile(sourceText, {
 });
 ```
 
-`parseCircuitDocumentFile()` detects the source format from the filename and returns a `CircuitDocument`.
+`parseCircuitDocumentFile()` detects the source format from the filename and returns a `CircuitDocument`. It reads `.vdsp` (and `.yaml`), `.asc`, `.schx`, `.dchxml`, `.cir`, `.net`, `.spice`, and `.circuit.json`. See [Supported Formats](/core/formats/).
+
+## Read the interface
+
+A `.vdsp` can declare the controls a player sees, how they are grouped, and where they sit on a panel. Core derives a typed view of them from any parsed document, declared or inferred:
+
+```ts
+import { extractDeviceInterface, extractPanel } from "@vessel-dsp/core";
+
+const panel = extractPanel(document);
+const deviceInterface = extractDeviceInterface(document);
+```
+
+`panel` groups the knobs, switches, LEDs, and jacks it found. `deviceInterface.controls` lists the same controls with a `provenance` that says whether the file declared them or core inferred them. See [Controls](/core/guides/controls/) and [VDSP Interface and Panel](/core/formats/interface/).
 
 ## Export Circuit JSON
 
@@ -56,7 +69,7 @@ Cross-format conversion goes through `CircuitDocument`, then a target-specific s
 
 ## Intentional lossy export
 
-`.vdsp` v3 can carry physical build metadata that `.asc`, `.schx`, and Circuit JSON cannot fully preserve. Lossy export errors by default.
+`.vdsp` v3 and v4 can carry physical build metadata that `.asc`, `.schx`, and Circuit JSON cannot preserve: `mechanical`, `build`, `bom`, `partProfiles`, `simulationProfiles`, `footprints`, `offBoardWiring`, `boards`, and the panel's `geometry`, element `id`, and `physical` placement. Converting a document that carries any of them to one of those formats errors by default, naming the fields (`Converting to circuit-json would drop v3-only fields: ...`).
 
 ```ts
 import { convertCircuitDocumentFileWithReport } from "@vessel-dsp/core";
@@ -67,6 +80,14 @@ const report = convertCircuitDocumentFileWithReport(vdspSource, {
 	outputFilename: "pedal.circuit.json",
 	lossPolicy: "drop-with-diagnostics",
 });
+
+report.output; // the converted file text
+report.droppedFields; // ["bom", "panel.faces[].elements[].physical", ...]
+report.diagnostics; // one `v3-data-dropped` diagnostic per field
 ```
 
-Use `drop-with-diagnostics` only when dropping v3 build data is intentional and caller-visible.
+Use `drop-with-diagnostics` only when dropping that data is intentional and caller-visible.
+
+## Board layouts
+
+A veroboard, perfboard, or PCB layout is not part of the `.vdsp`. It is a separate `.vero`, `.perf`, or `.pcb` file with a JSON sidecar, and `@vessel-dsp/core` does not read or write it. See [Board Files](/core/formats/boards/).

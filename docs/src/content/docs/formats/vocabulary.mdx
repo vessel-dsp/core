@@ -1,0 +1,197 @@
+---
+title: Circuit Vocabulary
+description: The canonical property keys and package constructs a .vdsp uses for taper, polarity, LED colour, devices inside a package, and transformer windings.
+---
+
+Source schematics state the same fact in many ways: a pot's taper is `A`,
+`Logarithmic`, or `audio`; a transistor's polarity is `NPN`, `N-channel`, or a
+bare `N`. A simulator cannot guess between those, so `.vdsp` fixes one key and
+one set of values for each fact that changes the sound, and reports everything
+else.
+
+Every finding below is a **warning**, with one exception noted. A vocabulary
+that refused every document written before it existed would refuse the whole
+corpus, so a `.vdsp` that predates a key still parses and validates. The warnings
+are the list of what to fix.
+
+## Potentiometer taper
+
+`Taper` is the canonical key for a potentiometer, variable resistor, or
+rheostat. `Sweep` states the same fact and is superseded.
+
+| `Taper` value | Law |
+| --- | --- |
+| `linear` | Resistance proportional to rotation |
+| `log` | The law audio parts also print as "audio" |
+| `reverse-log` | Printed as "reverse audio" or "anti-log" |
+| `reverse-linear` | The reverse of `linear` |
+| `s-curve` | One specific law: Alpha's W(4B) |
+| `stepped` | A stepped control |
+| `custom` | A real curve with no published form |
+
+Case and separators fold, so `Log`, `ReverseLog`, and `reverse_log` are the
+canonical values. Synonyms do not: `audio` and `Logarithmic` are reported.
+Manufacturer letter codes (`A`, `B`, `C`) are deliberately not accepted, because
+the letter's meaning is a convention that differs between makers. Record the
+printed marking in a source property and declare the law in `Taper`. When no
+taper is known, omit the property: values that state absence (`Unknown`,
+`source-unmarked`, `none`) are reported too.
+
+| Code | Reports |
+| --- | --- |
+| `taper-property-superseded` | `Sweep` is present. Declare the law under `Taper` only. |
+| `taper-unrecognized` | The value is not one of the seven laws, including letter codes. |
+| `taper-states-absence` | The value says no taper is known. Omit the property. |
+| `taper-not-a-law` | The value names a package (`trim`) or a travel range (`0..1`), not a law. |
+| `taper-not-a-string` | `Taper` is not a string. |
+| `taper-table-invalid` | `TaperTable` is malformed. |
+
+### Measured taper table
+
+`TaperTable` records a measured law beside the `Taper` kind. Where both are
+present, the table wins wherever a consumer maps a control position to a
+fraction of the track.
+
+```yaml
+properties:
+  Taper: log
+  TaperTable:
+    source: bench sweep of the specimen pot
+    points:
+      - position: 0
+        fraction: 0
+      - position: 0.5
+        fraction: 0.18
+      - position: 1
+        fraction: 1
+```
+
+A table has 2 to 9 points. Positions strictly increase from 0 to 1, and
+fractions never decrease within 0 to 1. `source` is required and names where the
+points were read. A malformed table is a warning in core
+(`taper-table-invalid`), and the compiler refuses it instead of falling back to
+a linear taper. `invalidTaperTableReason()` and `taperTableFieldsOf()` are the
+read side.
+
+## Device polarity
+
+`Polarity` is the canonical key for the carrier polarity of a `bjt`, `jfet`, or
+`mosfet`. `Type` and `Channel` state the same fact and are superseded where they
+carry a polarity. Bipolar devices take `npn` or `pnp`. Field-effect devices take
+`n-channel` or `p-channel`.
+
+| Code | Reports |
+| --- | --- |
+| `polarity-property-superseded` | `Type` or `Channel` carries a polarity. Declare it under `Polarity`. |
+| `polarity-missing` | No polarity is declared, and no `PartNumber`, `Model`, or `Chip` identifies the part. |
+| `polarity-wrong-kind` | An error: a polarity that cannot be true for the kind, such as an `npn` MOSFET. |
+| `polarity-unrecognized`, `polarity-not-a-polarity`, `polarity-not-a-string` | The value is not a polarity, names something that is not one, or is not a string. |
+
+`Type` on a diode (`Zener`, `Germanium`, `Schottky`) is a device family, not a
+polarity, and is not touched.
+
+## LED colour
+
+An LED component states its colour in `Color`, one of `red`, `yellow`, `green`,
+`blue`, or `white`, compared as whole values and case-sensitively
+(`LED_INDICATOR_COLOURS`). The compiler uses it to pick measured colour
+defaults. A value outside the list falls back to the class defaults and the
+compiler reports `led-colour-unmatched`. The panel extractor reads `Color` as
+free text for display and is unaffected.
+
+## Devices inside a package
+
+A component models a schematic symbol, and one symbol can hold several devices:
+a dual rectifier is two diodes on one cathode, a dual op-amp is two amplifiers on
+one supply pair. `devices` declares that split so a consumer never has to parse
+terminal names to rebuild it.
+
+```yaml
+components:
+  - id: D1
+    kind: diode
+    name: D1
+    terminals:
+      - name: a1
+        role: anode
+      - name: a2
+        role: anode
+      - name: k
+        role: cathode
+    devices:
+      - id: first
+        terminals:
+          - a1
+          - k
+      - id: second
+        terminals:
+          - a2
+          - k
+```
+
+- A device lists terminals by `name`. A terminal can belong to several devices,
+  which is how the shared cathode above works.
+- `kind` is optional per device and defaults to the component's. An optocoupler
+  holds an `led` and a `variable-resistor`.
+- Omit `devices` and the component is exactly one device of its own kind using
+  all its terminals. `componentDevices()` returns the same shape either way.
+- A device binds by the `role` its terminals declare. `deviceTerminalRoles()`
+  reads that binding for one device.
+
+`validateComponentDevices()` reports `component-device-terminal-unknown` and
+`component-device-id-duplicate` as errors, and
+`component-device-terminal-orphaned` (a terminal in no device) as a warning.
+Whether a device's roles are enough for its law is left to the consumer.
+
+## Transformer windings
+
+`windings` is the transformer's counterpart to `devices`: it says which
+terminals form each coupled coil, in coil order. The terminals' own `role` says
+which are ends and which are taps: `winding` for an end, `windingTap` or
+`windingCenterTap` for a tap.
+
+```yaml
+components:
+  - id: T1
+    kind: transformer
+    name: T1
+    terminals:
+      - name: p1
+        role: winding
+      - name: p2
+        role: winding
+      - name: s1
+        role: winding
+      - name: s2
+        role: winding
+    windings:
+      - id: pri
+        role: primary
+        terminals:
+          - p1
+          - p2
+      - id: sec
+        role: secondary
+        terminals:
+          - s1
+          - s2
+```
+
+`WINDING_ROLES` is `primary`, `secondary`, `hv`, `filament`, `rectifier-heater`,
+`bias`, `low-voltage`, `auxiliary`, `drive`, and `pickup`. Roles can repeat, which
+is how a second secondary is written. `drive` and `pickup` are for a spring
+reverb tank, whose coils do not transform each other's voltage. A winding can
+carry its own `voltage` and `impedances`.
+
+`validateComponentWindings()` reports `winding-role-unknown`,
+`winding-terminal-shared` (one terminal claimed by two windings), unknown or
+repeated terminals, an empty list, and a duplicate `id` as errors. A
+single-ended winding and `winding-terminal-orphaned` (a winding-role terminal no
+winding couples) are warnings. `windingOfTerminal()` and `windingEndsAndTaps()`
+read the result.
+
+## Terminal roles
+
+Every terminal carries a typed `role`, checked against the vocabulary its
+component kind accepts. [Programs and Firmware](/core/formats/programs-and-firmware/#terminal-roles)
+documents the vocabulary and its diagnostics.

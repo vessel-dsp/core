@@ -5,8 +5,130 @@ import {
 	controlUiRenderedExampleInitialState,
 	controlUiRenderedExampleStateForMessage,
 } from "../../docs/src/components/control-ui-rendered-example-data";
+import {
+	type CircuitDocument,
+	type Component,
+	LED_INDICATOR_COLOURS,
+	POTENTIOMETER_TAPERS,
+	WINDING_ROLES,
+	collectPolarityIssues,
+	collectTaperIssues,
+	componentDevices,
+	convertCircuitDocumentFile,
+	convertCircuitDocumentFileWithReport,
+	extractDeviceInterface,
+	extractPanel,
+	invalidTaperTableReason,
+	parseCircuitDocumentFile,
+	serializeCircuitDocumentFile,
+	serializeCircuitJsonDocument,
+	serializeVdspCircuitDocument,
+	validateComponentDevices,
+	validateComponentWindings,
+	validateDocument,
+} from "../../packages/core/src/index";
 
 const ROOT_DIR = join(import.meta.dir, "..", "..");
+
+// The components half of a complete .vdsp. The interface page's example shows
+// only the interface blocks, so this tail makes it a document core can parse.
+const INTERFACE_EXAMPLE_TAIL = `source:
+  format: interchange
+  filename: interface-demo.vdsp
+components:
+  - id: IN
+    kind: jack
+    name: IN
+    origin:
+      x: 0
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 1
+        position:
+          x: 0
+          y: 0
+      - name: b
+        node: 0
+        position:
+          x: 0
+          y: 20
+    properties:
+      Role: input
+  - id: DRIVE
+    kind: potentiometer
+    name: DRIVE
+    origin:
+      x: 40
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 1
+        position:
+          x: 40
+          y: 0
+      - name: b
+        node: 2
+        position:
+          x: 40
+          y: 20
+      - name: wiper
+        node: 3
+        position:
+          x: 60
+          y: 10
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: ""
+      Wipe: "0.5"
+      Sweep: Logarithmic
+  - id: OUT
+    kind: jack
+    name: OUT
+    origin:
+      x: 80
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 3
+        position:
+          x: 60
+          y: 10
+      - name: b
+        node: 0
+        position:
+          x: 80
+          y: 20
+    properties:
+      Role: output
+  - id: GND1
+    kind: ground
+    name: GND1
+    origin:
+      x: 0
+      y: 20
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 0
+          y: 20
+    properties: {}
+wires: []
+directives: []
+diagnostics: []
+rawAttributes: {}
+`;
 
 function readRepoFile(path: string): string {
 	return readFileSync(join(ROOT_DIR, path), "utf8");
@@ -66,8 +188,6 @@ describe("GitHub Pages documentation site", () => {
 		expect(astroConfig).toContain('"packages/cabinet/src/index.ts"');
 		expect(astroConfig).toContain('"packages/chain/src/index.ts"');
 		expect(astroConfig).toContain('tsconfig: "tsconfig.docs.json"');
-		expect(astroConfig).toContain('label: "Generated 3D Previews"');
-		expect(astroConfig).toContain('link: "/guides/generated-3d-previews/"');
 		expect(astroConfig).toContain('label: "Controls"');
 		expect(astroConfig).toContain('link: "/guides/controls/"');
 		expect(astroConfig).toContain('label: "Control UI"');
@@ -104,13 +224,13 @@ describe("GitHub Pages documentation site", () => {
 		expect(landingPage).toContain("@vessel-dsp/runtime");
 		expect(landingPage).toContain("@vessel-dsp/chain");
 		expect(landingPage).toContain("@vessel-dsp/player");
-		expect(landingPage).toContain("on npm");
+		expect(landingPage).toContain("The published packages are");
 		expect(landingPage).not.toContain("not yet published to npm");
 		expect(landingPage).toContain("/core/guides/signal-chain/");
 		expect(landingPage).toContain("CircuitDocument");
 		expect(landingPage).toContain("class hooks");
 		expect(landingPage).toContain("theme provider");
-		expect(landingPage).toContain("/core/guides/generated-3d-previews/");
+		expect(landingPage).not.toContain("generated-3d-previews");
 		expect(landingPage).toContain("/core/guides/controls/");
 		expect(landingPage).toContain("/core/reference/api/readme/");
 		expect(landingPage).not.toMatch(/playground|workbench|custom editor/i);
@@ -206,163 +326,22 @@ describe("GitHub Pages documentation site", () => {
 		expect(stompboxPage).toContain("@vessel-dsp/control-ui");
 		expect(stompboxPage).toContain("PanelMessage");
 
-		const generated3dPage = readRepoFile(
-			"docs/src/content/docs/guides/generated-3d-previews.mdx",
+		expect(
+			existsSync(
+				join(ROOT_DIR, "docs/public/vendor/vessel-dsp/visual-effects/index.js"),
+			),
+		).toBe(true);
+		expect(readRepoFile("astro.config.mjs")).not.toContain(
+			"generated-3d-previews",
 		);
-		expect(generated3dPage).toContain("title: Generated 3D Previews");
-		expect(generated3dPage).toContain(
-			'import Generated3dPreview from "../../../components/Generated3dPreview.astro";',
-		);
-		expect(generated3dPage).toContain("<Generated3dPreview");
-		expect(generated3dPage).toContain('kind="amp"');
-		expect(generated3dPage).toContain('kind="cabinet"');
-		expect(generated3dPage).toContain("@vessel-dsp/amp");
-		expect(generated3dPage).toContain("@vessel-dsp/cabinet");
-		expect(generated3dPage).toContain("@vessel-dsp/visual-effects");
-		expect(generated3dPage).toContain("createAmpPreviewLayout");
-		expect(generated3dPage).toContain("createAmpPreviewObject3D");
-		expect(generated3dPage).toContain("createAmpPreviewGlb");
-		expect(generated3dPage).toContain("createCabinetPreviewLayout");
-		expect(generated3dPage).toContain("createCabinetPreviewObject3D");
-		expect(generated3dPage).toContain("createCabinetPreviewGlb");
-		expect(generated3dPage).toContain("resolvePreviewEffectPreset");
-		expect(generated3dPage).toContain("applyToonMaterials");
-		expect(generated3dPage).toContain("addToonOutlines");
-		expect(generated3dPage).toContain("applyMaterialGrain");
-		expect(generated3dPage).toContain("reducedMotion");
-		expect(generated3dPage).toContain("not measured CAD");
-		expect(generated3dPage).not.toMatch(/playground|workbench|custom editor/i);
-
-		const generatedPreviewComponent = readRepoFile(
-			"docs/src/components/Generated3dPreview.astro",
-		);
-		expect(generatedPreviewComponent).toContain("data-vessel-generated-preview");
-		expect(generatedPreviewComponent).toContain("data-profile");
-		expect(generatedPreviewComponent).toContain("data-effects");
-		expect(generatedPreviewComponent).toContain("data-background-color");
-		expect(generatedPreviewComponent).toContain("data-grid-color");
-		expect(generatedPreviewComponent).toContain("data-grid-opacity");
-		expect(generatedPreviewComponent).toContain("data-vessel-effect-controls");
-		expect(generatedPreviewComponent).toContain('data-effect-toggle="toon"');
-		expect(generatedPreviewComponent).toContain('data-effect-toggle="grain"');
-		expect(generatedPreviewComponent).toContain('data-effect-toggle="glitch"');
-		expect(generatedPreviewComponent).toContain('data-effect-toggle="crt"');
-		expect(generatedPreviewComponent).toContain("glitch: true");
-		expect(generatedPreviewComponent).toContain("crt: true");
-		expect(generatedPreviewComponent).not.toContain("grainIntensity: 0.05");
-		expect(generatedPreviewComponent).toContain(
-			'"@vessel-dsp/amp": "/core/vendor/vessel-dsp/amp/index.js"',
-		);
-		expect(generatedPreviewComponent).toContain(
-			'"@vessel-dsp/cabinet": "/core/vendor/vessel-dsp/cabinet/index.js"',
-		);
-		expect(generatedPreviewComponent).toContain(
-			'src="/core/generated-3d-preview-viewer.js"',
-		);
-
-		const generatedPreviewRuntime = readRepoFile(
-			"docs/public/generated-3d-preview-viewer.js",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			'import { createAmpPreviewObject3D } from "@vessel-dsp/amp";',
-		);
-		expect(generatedPreviewRuntime).toContain(
-			'import { createCabinetPreviewObject3D } from "@vessel-dsp/cabinet";',
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"VESSEL_PREVIEW_EFFECT_DEFAULTS",
-		);
-		expect(generatedPreviewRuntime).toContain("createPreviewEffectPipeline");
-		expect(generatedPreviewRuntime).toContain("data-vessel-generated-preview");
-		expect(generatedPreviewRuntime).toContain("OrbitControls");
-		expect(generatedPreviewRuntime).toContain("function parseJsonAttribute");
-		expect(generatedPreviewRuntime).toContain("function frameObject");
-		expect(generatedPreviewRuntime).toContain("initGeneratedEffectControls");
-		expect(generatedPreviewRuntime).toContain("applyGeneratedEffectControls");
-		expect(generatedPreviewRuntime).toContain("viewer.dataset.effects = JSON.stringify");
-		expect(generatedPreviewRuntime).toContain("[data-effect-toggle]");
-		expect(generatedPreviewRuntime).toContain("CRTShader");
-		expect(generatedPreviewRuntime).toContain("DigitalGlitch");
-		expect(generatedPreviewRuntime).toContain("renderWithScreenEffects");
-		expect(generatedPreviewRuntime).toContain(
-			"VESSEL_PREVIEW_EFFECT_DEFAULTS.crtBloomIntensity",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"VESSEL_PREVIEW_EFFECT_DEFAULTS.crtContrast",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"uniforms.contrast.value = preset.crtContrast",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"uniforms.saturation.value = preset.crtSaturation",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"effects: pipeline.materialPreset",
-		);
-		expect(generatedPreviewRuntime).toContain("screenEffects.configure(pipeline)");
-		expect(generatedPreviewRuntime).toContain("previewCrtBackgroundForViewer");
-		expect(generatedPreviewRuntime).toContain(
-			"initialPipeline.crtFragmentShader(CRTShader.fragmentShader)",
-		);
-		expect(generatedPreviewRuntime).not.toContain(
-			"function crtFragmentShaderWithOutputEncoding",
-		);
-		expect(generatedPreviewRuntime).not.toContain("linearToOutputTexel");
-		expect(generatedPreviewRuntime).not.toContain("stompboxScreenGrainValue");
-		expect(generatedPreviewRuntime).not.toContain("generatedCrtGrainValue");
-		expect(generatedPreviewRuntime).not.toContain("const DEFAULT_GRAIN_SCALE");
-		expect(generatedPreviewRuntime).not.toContain(
-			"const DEFAULT_CRT_BLOOM_INTENSITY",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"const GLITCH_BURST_MIN_MS = 120;",
-		);
-		expect(generatedPreviewRuntime).toContain("function createGlitchPass");
-		expect(generatedPreviewRuntime).toContain("scheduleNext");
-		expect(generatedPreviewRuntime).toContain("hardEndMs");
-		expect(generatedPreviewRuntime).toContain(
-			"effects.crt.render(renderer, scene, camera, frameMs, effects.glitch);",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"render(activeRenderer, sceneToRender, sceneCamera, frameMs, glitchPass)",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"activeRenderer.render(sceneToRender, sceneCamera);",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"let sourceTexture = renderTarget.texture;",
-		);
-		expect(generatedPreviewRuntime).toContain(
-			"sourceTexture = glitchPass.apply(",
-		);
-		expect(generatedPreviewRuntime).not.toContain("renderTexture(");
-		expect(generatedPreviewRuntime).not.toContain("createSceneTexturePass");
-		expect(generatedPreviewRuntime).not.toContain("createTextureOutputPass");
-		expect(generatedPreviewRuntime).toContain(
-			"DigitalGlitch.fragmentShader.replace",
-		);
-		expect(generatedPreviewRuntime).toContain("THREE.HalfFloatType");
-		expect(generatedPreviewRuntime).toContain("THREE.RedFormat");
-		expect(generatedPreviewRuntime).toContain("THREE.FloatType");
-		expect(generatedPreviewRuntime).not.toContain("function glitchActive");
-
-		for (const path of [
-			"docs/public/vendor/vessel-dsp/amp/index.js",
-			"docs/public/vendor/vessel-dsp/cabinet/index.js",
-			"docs/public/vendor/vessel-dsp/visual-effects/index.js",
-		]) {
-			expect(existsSync(join(ROOT_DIR, path))).toBe(true);
-		}
-		const ampVendor = readRepoFile("docs/public/vendor/vessel-dsp/amp/index.js");
-		expect(ampVendor).toContain("amp-grille-net");
-		expect(ampVendor).toContain('AMP_GRILLE_NET_COLOR = "#cccccc"');
-		expect(ampVendor).not.toContain('from "@vessel-dsp/core"');
-		const cabinetVendor = readRepoFile(
-			"docs/public/vendor/vessel-dsp/cabinet/index.js",
-		);
-		expect(cabinetVendor).toContain("cabinet-grille-net");
-		expect(cabinetVendor).toContain('CABINET_GRILLE_NET_COLOR = "#cccccc"');
-		expect(cabinetVendor).not.toContain('from "@vessel-dsp/core"');
+		expect(
+			existsSync(
+				join(
+					ROOT_DIR,
+					"docs/src/content/docs/guides/generated-3d-previews.mdx",
+				),
+			),
+		).toBe(false);
 
 		const controlsPage = readRepoFile(
 			"docs/src/content/docs/guides/controls.mdx",
@@ -430,7 +409,9 @@ describe("GitHub Pages documentation site", () => {
 		);
 		expect(signalChainPage).toContain("title: Signal Chain");
 		expect(signalChainPage).toContain("@vessel-dsp/chain");
-		expect(signalChainPage).toContain("input-profile -> [user nodes] -> master");
+		expect(signalChainPage).toContain(
+			"input-profile -> [user nodes] -> master",
+		);
 		expect(signalChainPage).toContain("SignalChain");
 		expect(signalChainPage).toContain("InputProfileNode");
 		expect(signalChainPage).toContain("guitarCableLengthMeters");
@@ -446,7 +427,9 @@ describe("GitHub Pages documentation site", () => {
 		expect(signalChainPage).toContain("alkaline-depleted-specimen");
 		expect(signalChainPage).toContain("ideal rms: 0.20087");
 		expect(signalChainPage).toContain("Mains-fed amps are refused by design");
-		expect(signalChainPage).not.toContain("Power-supply rail sag is not implemented");
+		expect(signalChainPage).not.toContain(
+			"Power-supply rail sag is not implemented",
+		);
 		expect(signalChainPage).not.toMatch(/playground|workbench|custom editor/i);
 
 		const controlUiExample = readRepoFile(
@@ -638,10 +621,9 @@ describe("GitHub Pages documentation site", () => {
 			true,
 			true,
 		]);
-		expect(demoProfiles.previewPresets?.map((preset) => preset.glitch)).toEqual([
-			true,
-			true,
-		]);
+		expect(demoProfiles.previewPresets?.map((preset) => preset.glitch)).toEqual(
+			[true, true],
+		);
 		expect(
 			demoProfiles.previewPresets?.map((preset) => preset.linework),
 		).toEqual([true, true]);
@@ -761,14 +743,18 @@ describe("GitHub Pages documentation site", () => {
 		expect(viewerRuntime).toContain(
 			"VESSEL_PREVIEW_EFFECT_DEFAULTS.toonEdgeColor",
 		);
-		expect(viewerRuntime).toContain("VESSEL_PREVIEW_EFFECT_DEFAULTS.grainScale");
+		expect(viewerRuntime).toContain(
+			"VESSEL_PREVIEW_EFFECT_DEFAULTS.grainScale",
+		);
 		expect(viewerRuntime).toContain(
 			"VESSEL_PREVIEW_EFFECT_DEFAULTS.grainIntensity",
 		);
 		expect(viewerRuntime).toContain(
 			"VESSEL_PREVIEW_EFFECT_DEFAULTS.crtContrast",
 		);
-		expect(viewerRuntime).toContain("uniforms.contrast.value = preset.crtContrast");
+		expect(viewerRuntime).toContain(
+			"uniforms.contrast.value = preset.crtContrast",
+		);
 		expect(viewerRuntime).toContain(
 			"uniforms.saturation.value = preset.crtSaturation",
 		);
@@ -944,10 +930,7 @@ describe("GitHub Pages documentation site", () => {
 		).toBe(true);
 		expect(
 			existsSync(
-				join(
-					ROOT_DIR,
-					"docs/public/vendor/vessel-dsp/visual-effects/index.js",
-				),
+				join(ROOT_DIR, "docs/public/vendor/vessel-dsp/visual-effects/index.js"),
 			),
 		).toBe(true);
 		expect(
@@ -1141,7 +1124,8 @@ describe("GitHub Pages documentation site", () => {
 		expect(examplesPage).toContain("extractPanel");
 		expect(examplesPage).toContain("const panel = extractPanel(vdspDocument);");
 		expect(examplesPage).toContain('["Distortion", "Tone", "Volume"]');
-		expect(examplesPage).toContain('"jacks": ["V1:input", "S1:output"]');
+		expect(examplesPage).toContain('"jacks": ["V1", "S1"]');
+		expect(examplesPage).toContain("`V1` has the role `input`");
 		expect(examplesPage).toContain("movePanelElement");
 		expect(examplesPage).toContain('elementId: "tone-knob"');
 		expect(examplesPage).toContain("centerMm: { x: 12, y: -18 }");
@@ -1221,5 +1205,344 @@ describe("GitHub Pages documentation site", () => {
 		const landingPage = readRepoFile("docs/src/content/docs/index.mdx");
 		expect(landingPage).toContain("/core/guides/compiler/");
 		expect(landingPage).toContain("/core/guides/runtime/");
+	});
+
+	test("documents the .vdsp interface blocks, vocabulary, and board files", () => {
+		const astroConfig = readRepoFile("astro.config.mjs");
+		for (const entry of [
+			'label: "VDSP Interface and Panel"',
+			'link: "/formats/interface/"',
+			'label: "Circuit Vocabulary"',
+			'link: "/formats/vocabulary/"',
+			'label: "Board Files"',
+			'link: "/formats/boards/"',
+			'link: "/formats/vero/"',
+			'link: "/formats/perf/"',
+			'link: "/formats/pcb/"',
+		]) {
+			expect(astroConfig).toContain(entry);
+		}
+		expect(astroConfig).not.toContain("generated-3d-previews");
+
+		const formatsPage = readRepoFile("docs/src/content/docs/formats/index.mdx");
+		expect(formatsPage).toContain(".dchxml");
+		expect(formatsPage).toContain("convertDipTrace");
+		expect(formatsPage).toContain("/core/formats/interface/");
+		expect(formatsPage).toContain("/core/formats/vocabulary/");
+		expect(formatsPage).toContain("/core/formats/boards/");
+
+		// The file-reading GLB validators are only in the Node entry.
+		const stompboxGuide = readRepoFile(
+			"docs/src/content/docs/guides/stompbox.mdx",
+		);
+		expect(stompboxGuide).toContain('} from "@vessel-dsp/stompbox/node";');
+		expect(stompboxGuide).not.toMatch(
+			/validateStompboxGlbAssetFile,[^}]*\} from "@vessel-dsp\/stompbox";/,
+		);
+
+		const landingPage = readRepoFile("docs/src/content/docs/index.mdx");
+		expect(landingPage).toContain("/core/formats/boards/");
+		expect(landingPage).not.toMatch(/\(version \d/);
+		expect(landingPage).not.toMatch(/3D preview/i);
+
+		for (const [path, title] of [
+			[
+				"docs/src/content/docs/formats/interface.mdx",
+				"VDSP Interface and Panel",
+			],
+			["docs/src/content/docs/formats/vocabulary.mdx", "Circuit Vocabulary"],
+		] as const) {
+			const page = readRepoFile(path);
+			expect(page).toContain(`title: ${title}`);
+			expect(page).not.toMatch(/playground|workbench|custom editor/i);
+		}
+	});
+
+	test("documents the board files without pointing at private code", () => {
+		const pages = {
+			boards: readRepoFile("docs/src/content/docs/formats/boards.mdx"),
+			vero: readRepoFile("docs/src/content/docs/formats/vero.mdx"),
+			perf: readRepoFile("docs/src/content/docs/formats/perf.mdx"),
+			pcb: readRepoFile("docs/src/content/docs/formats/pcb.mdx"),
+		};
+
+		expect(pages.boards).toContain("title: Board Files");
+		expect(pages.vero).toContain("title: Veroboard files (.vero)");
+		expect(pages.perf).toContain("title: Perfboard files (.perf)");
+		expect(pages.pcb).toContain("title: PCB files (.pcb)");
+
+		// The overview names every kind, sidecar format, and the hash version.
+		for (const text of [
+			"vero-board-meta/v1",
+			"perf-board-meta/v1",
+			"pcb-board-meta/v1",
+			"circuit-hash/v1",
+			"/core/formats/vero/",
+			"/core/formats/perf/",
+			"/core/formats/pcb/",
+		]) {
+			expect(pages.boards).toContain(text);
+		}
+		expect(pages.vero).toContain("`VERO <C>x<R>");
+		expect(pages.perf).toContain("PERF <cols>x<rows>");
+		expect(pages.pcb).toContain("PCB/v1");
+
+		for (const [name, page] of Object.entries(pages)) {
+			// Core reads none of these files, and the pages say so.
+			expect(page, name).toContain("`@vessel-dsp/core` does not read");
+			// The editor is named plainly, and the private repo and package are not.
+			expect(page, name).not.toMatch(/VesselDSP Lab/);
+			expect(page, name).not.toMatch(
+				/website-pcb|github\.com\/vessel-dsp\/(website|board)|@vessel-dsp\/board|\bWP-?\d|work.?package/i,
+			);
+			expect(page, name).not.toMatch(/playground|workbench|custom editor/i);
+		}
+	});
+
+	test("the interface page's example parses, extracts, and round-trips", () => {
+		const page = readRepoFile("docs/src/content/docs/formats/interface.mdx");
+		const example = /```yaml\n([\s\S]*?)```/.exec(page)?.[1];
+		expect(example).toBeDefined();
+		const document = parseCircuitDocumentFile(
+			`${example}${INTERFACE_EXAMPLE_TAIL}`,
+			{ filename: "interface-demo.vdsp" },
+		);
+
+		expect(document.device?.kind).toBe("audio-pedal");
+		expect(document.controlContexts?.map((context) => context.id)).toEqual([
+			"performance",
+		]);
+		expect(document.controlInterfaces?.[0]?.role).toBe("expression");
+		expect(document.controlOutputs?.[0]?.switchMode).toBe("momentary");
+
+		const extracted = extractDeviceInterface(document);
+		const provenanceById = Object.fromEntries(
+			extracted.controls.map((control) => [control.id, control.provenance]),
+		);
+		expect(provenanceById).toEqual({
+			drive: "vdsp-declared",
+			DRIVE: "source-inferred",
+			IN: "source-inferred",
+			OUT: "source-inferred",
+			EXP: "control-interface-declared",
+		});
+		expect(extracted.diagnostics).toEqual([]);
+		expect(extracted.placement?.faces[0]?.id).toBe("top");
+		expect(
+			validateDocument(document).filter((issue) => issue.severity === "error"),
+		).toEqual([]);
+
+		const again = parseCircuitDocumentFile(
+			serializeVdspCircuitDocument(document),
+			{ filename: "again.vdsp" },
+		);
+		expect(again.deviceInterface).toEqual(document.deviceInterface);
+		expect(again.controlGroups).toEqual(document.controlGroups);
+		expect(again.controlOutputs).toEqual(document.controlOutputs);
+		expect(again.panel).toEqual(document.panel);
+
+		// The page says a flow-style sequence is refused.
+		expect(() =>
+			parseCircuitDocumentFile(
+				(example ?? "").replace(
+					"contextIds:\n      - performance",
+					"contextIds: [performance]",
+				) + INTERFACE_EXAMPLE_TAIL,
+				{ filename: "flow.vdsp" },
+			),
+		).toThrow("contextIds: expected array");
+	});
+
+	test("the vocabulary page matches the validators", () => {
+		const component = (kind: string, properties: Record<string, unknown>) =>
+			({
+				id: "X1",
+				kind,
+				name: "X1",
+				origin: { x: 0, y: 0 },
+				rotation: 0,
+				flipped: false,
+				terminals: [],
+				properties,
+			}) as unknown as Component;
+		const taperCodes = (properties: Record<string, unknown>) =>
+			collectTaperIssues(component("potentiometer", properties)).map(
+				(issue) => issue.code,
+			);
+
+		expect([...POTENTIOMETER_TAPERS]).toEqual([
+			"linear",
+			"log",
+			"reverse-log",
+			"reverse-linear",
+			"s-curve",
+			"stepped",
+			"custom",
+		]);
+		expect(taperCodes({ Sweep: "Logarithmic" })).toEqual([
+			"taper-property-superseded",
+		]);
+		expect(taperCodes({ Taper: "A" })).toEqual(["taper-unrecognized"]);
+		expect(taperCodes({ Taper: "audio" })).toEqual(["taper-unrecognized"]);
+		expect(taperCodes({ Taper: "Unknown" })).toEqual(["taper-states-absence"]);
+		expect(taperCodes({ Taper: "trim" })).toEqual(["taper-not-a-law"]);
+		expect(taperCodes({ Taper: "ReverseLog" })).toEqual([]);
+		expect(taperCodes({ Taper: "reverse_log" })).toEqual([]);
+
+		const table = {
+			source: "bench sweep of the specimen pot",
+			points: [
+				{ position: 0, fraction: 0 },
+				{ position: 0.5, fraction: 0.18 },
+				{ position: 1, fraction: 1 },
+			],
+		};
+		expect(invalidTaperTableReason(table)).toBeNull();
+		expect(invalidTaperTableReason({ points: table.points })).not.toBeNull();
+
+		const polarity = (properties: Record<string, unknown>, kind = "bjt") =>
+			collectPolarityIssues(component(kind, properties)).map(
+				(issue) => `${issue.code}:${issue.severity}`,
+			);
+		expect(polarity({ Type: "NPN" })).toEqual([
+			"polarity-property-superseded:warning",
+		]);
+		expect(polarity({})).toEqual(["polarity-missing:warning"]);
+		expect(polarity({ Polarity: "n-channel" })).toEqual([
+			"polarity-wrong-kind:error",
+		]);
+		expect(polarity({ Polarity: "npn" })).toEqual([]);
+		expect(polarity({ Polarity: "n-channel" }, "jfet")).toEqual([]);
+
+		expect([...LED_INDICATOR_COLOURS]).toEqual([
+			"red",
+			"yellow",
+			"green",
+			"blue",
+			"white",
+		]);
+		expect([...WINDING_ROLES]).toEqual([
+			"primary",
+			"secondary",
+			"hv",
+			"filament",
+			"rectifier-heater",
+			"bias",
+			"low-voltage",
+			"auxiliary",
+			"drive",
+			"pickup",
+		]);
+
+		const terminal = (name: string, role: string) => ({
+			name,
+			role,
+			node: 1,
+			position: { x: 0, y: 0 },
+		});
+		const dualDiode = {
+			...component("diode", {}),
+			id: "D1",
+			terminals: [
+				terminal("a1", "anode"),
+				terminal("a2", "anode"),
+				terminal("k", "cathode"),
+			],
+			devices: [
+				{ id: "first", terminals: ["a1", "k"] },
+				{ id: "second", terminals: ["a2", "k"] },
+			],
+		} as unknown as Component;
+		expect(validateComponentDevices(dualDiode)).toEqual([]);
+		expect(componentDevices(dualDiode).map((device) => device.id)).toEqual([
+			"first",
+			"second",
+		]);
+		expect(
+			validateComponentDevices({
+				...dualDiode,
+				devices: [{ id: "first", terminals: ["a1", "nope"] }],
+			} as unknown as Component).map(
+				(issue) => `${issue.code}:${issue.severity}`,
+			),
+		).toContain("component-device-terminal-unknown:error");
+
+		const transformer = {
+			...component("transformer", {}),
+			id: "T1",
+			terminals: [
+				terminal("p1", "winding"),
+				terminal("p2", "winding"),
+				terminal("s1", "winding"),
+				terminal("s2", "winding"),
+			],
+			windings: [
+				{ id: "pri", role: "primary", terminals: ["p1", "p2"] },
+				{ id: "sec", role: "secondary", terminals: ["s1", "s2"] },
+			],
+		} as unknown as Component;
+		expect(validateComponentWindings(transformer)).toEqual([]);
+		expect(
+			validateComponentWindings({
+				...transformer,
+				windings: [
+					{ id: "a", role: "primary", terminals: ["p1", "p2"] },
+					{ id: "b", role: "secondary", terminals: ["p2", "s1"] },
+				],
+			} as unknown as Component).map((issue) => issue.code),
+		).toContain("winding-terminal-shared");
+	});
+
+	test("the Pro Co Rat page matches what core returns", () => {
+		const source = readFileSync(
+			join(ROOT_DIR, "tests/fixtures/schx/livespice-examples/Pro Co Rat.schx"),
+			"utf8",
+		);
+		const vdsp = convertCircuitDocumentFile(source, {
+			inputFilename: "Pro Co Rat.schx",
+			outputFormat: "vdsp",
+			outputFilename: "Pro Co Rat.vdsp",
+		});
+		const document = parseCircuitDocumentFile(vdsp, {
+			filename: "Pro Co Rat.vdsp",
+		});
+		const panel = extractPanel(document);
+		expect(panel.knobs.map((knob) => knob.id)).toEqual([
+			"Distortion",
+			"Tone",
+			"Volume",
+		]);
+		expect(
+			panel.knobs.map((knob) => [knob.taper, knob.defaultPosition]),
+		).toEqual([
+			["log", 0.5],
+			["log", 0.5],
+			["log", 0.5],
+		]);
+		expect(panel.jacks.map((jack) => [jack.id, jack.role])).toEqual([
+			["V1", "input"],
+			["S1", "output"],
+		]);
+		expect(panel.switches).toEqual([]);
+		expect(panel.leds).toEqual([]);
+		expect(
+			validateDocument(document).map((issue) => [
+				issue.code,
+				issue.componentId,
+			]),
+		).toEqual([
+			["taper-property-superseded", "Distortion"],
+			["taper-property-superseded", "Tone"],
+			["taper-property-superseded", "Volume"],
+		]);
+		expect(
+			serializeCircuitJsonDocument(
+				parseCircuitDocumentFile(source, { filename: "Pro Co Rat.schx" }),
+			).warnings,
+		).toHaveLength(2);
+
+		const page = readRepoFile("docs/src/content/docs/examples/pro-co-rat.mdx");
+		expect(page).toContain("taper-property-superseded");
+		expect(page).toContain("two");
 	});
 });

@@ -1,0 +1,229 @@
+---
+title: Board Files
+description: How a VesselDSP project pairs a .vdsp circuit with veroboard, perfboard and PCB layouts, how a sidecar ties a board to its circuit with circuit-hash/v1, and what the editor checks.
+---
+
+A VesselDSP project is a circuit plus its board layouts. The circuit is a
+[`.vdsp` file](/core/formats/). Each layout is a plain text board file beside it,
+and each board file has a JSON sidecar.
+
+| File | What it is |
+| --- | --- |
+| `<project>.vdsp` | The circuit. |
+| `<name>.vero`, `<name>.perf`, `<name>.pcb` | A veroboard, perfboard or PCB layout of that circuit. A project may hold several boards of each kind. |
+| `<board file>.json` | The sidecar of one board file, such as `low-pass.vero.json`. |
+
+The board files are read and written by VesselDSP's board editor.
+`@vessel-dsp/core` does not read or write them. Core still parses the old
+`.vdsp` v3 `boards[]` array, but boards no longer live in the `.vdsp`.
+
+The files are text so that a person or an agent can read and edit them. Keep a
+project's `.vdsp`, board files and sidecars together in one folder.
+
+## The three kinds
+
+| | Veroboard | Perfboard | PCB |
+| --- | --- | --- | --- |
+| Page | [`.vero`](/core/formats/vero/) | [`.perf`](/core/formats/perf/) | [`.pcb`](/core/formats/pcb/) |
+| Format | `vero/v1` | `perf/v1` | `pcb/v1` |
+| First line | `VERO CxR` | `PERF CxR` | `PCB/v1 CxR` |
+| Sidecar | `.vero.json`, `vero-board-meta/v1` | `.perf.json`, `perf-board-meta/v1` | `.pcb.json`, `pcb-board-meta/v1` |
+| Grid | 0.1 in holes, columns numbered, rows lettered | 0.1 in pads, columns numbered, rows lettered | 0.1 in points, columns and rows numbered |
+| A hole or point is written | `5C` | `5E` | `5,3` |
+| Copper | Strips along the rows, broken by cuts and joined by links | None preset: the file lists the copper laid under the board, and jumpers | Traces on one or two layers, vias, and links |
+| Size comes from | The column line and the row lines | The `PERF CxR` header | The `PCB/v1 CxR` header |
+| `NET` lines | Kept so the file round-trips, not read by the check | The nets the check reads the copper against | The nets the check reads the copper against |
+
+## Which file is which
+
+- The kind comes only from the file name's extension (`.vero`, `.perf`,
+  `.pcb`, in any letter case). A name ending `.vero.json`, `.perf.json` or
+  `.pcb.json` is a sidecar, not a board.
+- The editor lists a project's board files by kind: veroboards, then perfboards,
+  then PCBs. Within a kind, `<project>.<ext>` comes first and the rest follow by
+  name, with numbers compared as numbers and letter case ignored.
+- A new board is named `<project>.<ext>` when that is free, else
+  `<project>-2.<ext>`, `<project>-3.<ext>`, and so on. A name is taken when
+  either the file or its sidecar exists, compared without regard to letter case.
+
+## The sidecar
+
+A sidecar is a JSON object written with two-space indent and a final newline. It
+records which circuit the board was saved for, and a few facts the board text has
+no place for.
+
+| Field | Meaning |
+| --- | --- |
+| `format` | Required. The exact format string of the kind: `vero-board-meta/v1`, `perf-board-meta/v1` or `pcb-board-meta/v1`. |
+| `sourceCircuit` | Required. The `circuit-hash/v1` of the circuit the board was saved for: `sha256:` and 64 lowercase hex digits. |
+| `circuitHashVersion` | The hash version that made `sourceCircuit`, `circuit-hash/v1`. It is recorded and not compared on read. When missing it reads as an empty string. |
+| `savedAt` | ISO 8601 time of the save. When missing it reads as an empty string. |
+| `anchored` | Required, may be empty. The items the person pinned, as `part:<id>` and `wire:<name>`. Entries that do not start with `part:` or `wire:` are dropped on read. |
+
+Fields that belong to one kind:
+
+| Sidecar | Extra fields |
+| --- | --- |
+| `.vero.json` | `solvedWith`, optional: absent for a board never solved by the editor. |
+| `.perf.json` | `enclosure` (a name such as `1590B`, or `null`), `stock` (a stock board name such as `4x6`, or `null`), `solvedWith` (or `null`), `run` (or `null`). |
+| `.pcb.json` | `enclosure` (a name, or `null`), `size` (`cols` and `rows` of the canvas), `gridMm` (`2.54`). |
+
+`solvedWith` records how the board was last solved: `planner` (`vero` or `perf`),
+`prefs` (the Auto Solve choices, listed on the veroboard and perfboard pages) and
+`args` (the planner's command-line arguments, as a list of strings). It plays no
+part in deciding whether a board is stale. `run` is `ms` (planner time),
+`threads` (a number or `null`) and `result` (the planner's verdict line).
+
+A sidecar that does not read is treated as if there were none. The reasons
+are:
+
+| Reason | When |
+| --- | --- |
+| `it is not JSON (...)` | The text is not JSON. |
+| `its format is not <format>` | `format` is not the kind's exact string. |
+| `sourceCircuit is not sha256:<hex>` | `sourceCircuit` is missing or is not `sha256:` and 64 lowercase hex digits. |
+| `anchored is not a list` | `anchored` is missing or is not an array. |
+| `enclosure is not a name or null` | Perfboard sidecar only: `enclosure` is neither a string nor `null`. |
+
+Missing optional fields read as: `circuitHashVersion` and `savedAt` empty; on a
+perfboard `enclosure`, `stock`, `solvedWith` and `run` as `null`; on a PCB
+`enclosure` as `null`, `size` as 0 by 0 and `gridMm` as `2.54`.
+
+A complete veroboard sidecar:
+
+```json title="low-pass.vero.json"
+{
+  "format": "vero-board-meta/v1",
+  "sourceCircuit": "sha256:4e1616cb625990b6476c4e6dbb27016bd89d0c3809ab1202a0616b25601e2210",
+  "circuitHashVersion": "circuit-hash/v1",
+  "savedAt": "2026-11-15T00:00:00.000Z",
+  "anchored": []
+}
+```
+
+## circuit-hash/v1
+
+`sourceCircuit` is the hash of the circuit's parts and connections, and of
+nothing else. Moving a part, redrawing a wire, renaming a part or rewording its
+description does not change it, so a layout does not go stale over a tidy-up.
+Changing a value, a part or a connection does.
+
+A change to what is hashed would be a new version, `circuit-hash/v2`, never an
+edit of v1.
+
+The hash is computed from the document that core's
+[`parseInterchangeYamlWithTopology`](/core/reference/api/core/src/functions/parseinterchangeyamlwithtopology/)
+returns for the `.vdsp` text:
+
+1. **Parts.** Every component except those of kind `label`, `ground` and `rail`.
+   Each part becomes `{id, kind, sourceTypeName, terminals, properties}`:
+   - `sourceTypeName` is `null` when the component has none.
+   - `terminals` is a list of `{name, role}`, `role` being `null` when there is
+     none, ordered by `name` with `localeCompare`.
+   - `properties` holds every property except the presentation set `Name`,
+     `Description`, `Label`, `PanelLabel`, `Text`, `Subtext`, `Group`,
+     `JackLabel`, `Interface` and `Mounting`, with its keys sorted.
+2. **Property values.** An array is mapped element by element. An object with
+   both `value` and `unit` becomes `{value, unit}`, which drops the spelling
+   `raw`, so `10k` and `10000` are the same. Any other object has its keys sorted,
+   recursively. Anything else is kept as it is.
+3. **Part order.** Parts are ordered by `id` with `localeCompare`.
+4. **Nets.** The connections are core's own: the document's declared nets, else
+   what its wires join. A pin is written `<id>:<terminal>`. A pin of a `ground`
+   component becomes `GND`. A pin of a `rail` component becomes `RAIL <volts>`,
+   where volts is its `Voltage` property's `value`, or the component id when there
+   is none. A net's members are de-duplicated and sorted as plain strings. A net
+   with fewer than two distinct members is dropped. Nets are ordered by their
+   members joined with a newline, using `localeCompare`.
+5. **Hash.** The canonical string is the JSON text of
+   `{"version":"circuit-hash/v1","parts":[...],"nets":[...]}`, keys in that order.
+   The hash is the SHA-256 of its UTF-8 bytes, written `sha256:` and 64 lowercase
+   hex digits.
+
+Where this says `localeCompare`, it is JavaScript's `String.prototype.localeCompare`
+with the default locale, not a code-point sort.
+
+Not hashed: positions, rotation, flipping, node numbers, wire geometry, the order
+of anything, labels, `ground` and `rail` symbols as parts, the presentation
+properties above, `Mounting`, the `boards` array, and how a value is spelled.
+
+### Worked example
+
+For the minimal v4 document on the [Supported Formats](/core/formats/) page, the
+single pin `R1:a` (node `VIN`) is a net of one member and is dropped. `GND1` is a
+ground symbol, so it is not a part, and its net becomes `GND`. The canonical
+string is:
+
+```text title="canonical string"
+{"version":"circuit-hash/v1","parts":[{"id":"R1","kind":"resistor","sourceTypeName":null,"terminals":[{"name":"a","role":null},{"name":"b","role":null}],"properties":{"Resistance":{"value":10000,"unit":""}}},{"id":"R2","kind":"resistor","sourceTypeName":null,"terminals":[{"name":"a","role":null},{"name":"b","role":null}],"properties":{"Resistance":{"value":10000,"unit":""}}}],"nets":[["GND","R2:b"],["R1:b","R2:a"]]}
+```
+
+and its hash is:
+
+```text title="hash"
+sha256:45e25fa7b8fa2419613ae56181781ba83df5f6ed1291ba32bc8697b1dab27df4
+```
+
+Renaming or moving a part, or writing `10k` as `10000`, leaves that hash
+unchanged. Changing `R1` to `22k` gives
+`sha256:a04063d20270a719c1bfba4a4bcd29ad7d9e2bb1639e8aff5b04084724c1d3b3`.
+
+## States of a board
+
+The editor reads the project and the board file, then compares the sidecar's
+`sourceCircuit` with the circuit's hash now. It never overwrites or discards a
+board because of what it finds.
+
+| State | When | Meaning for the files |
+| --- | --- | --- |
+| No board | The project holds no board file of the kind. | The editor shows its start screen. |
+| Unreadable board | The board text does not parse. | The editor names the reason and, on a best-effort basis, the line. The file is left as it is. |
+| Loaded | The board parses, and it is not a mismatch. | The board opens as it is. |
+| Differs from the circuit | The sidecar's hash differs from the circuit's now, or there is no record, and the board's parts, wires or nets disagree with the circuit. | The editor says so and lists the differences. |
+
+How a veroboard decides "differs":
+
+- The hash is stale when `sourceCircuit` is not the circuit's hash now. With no
+  sidecar, or a sidecar that does not read, there is no record, which is neither
+  stale nor current.
+- A board saved for this very circuit (hash equal) is never a mismatch, however
+  unfinished: it is work in progress.
+- A stale board that still agrees with the circuit's parts and nets is only a
+  quiet note.
+- A board whose `MISSING` line names every part and wire that the circuit has and
+  the board lacks is an unfinished draft. Those missing items, and the opens they
+  cause, are not counted as differences.
+- The differences are: parts or wires on one side only, a part whose family,
+  value or pins differ, a short, and an open.
+
+For perfboards and PCBs the editor compares the hashes only, and shows a badge
+when they differ.
+
+## What is checked
+
+Nothing in a board file or a sidecar stores a verdict. There is no field that
+says a board is verified.
+
+The editor runs a live check of the board against the circuit, for all three
+kinds. It lists problems, and warnings that do not count as problems. A clean
+veroboard reads `0 problems against the circuit`. The badge for a board edited
+in the editor stays "Not verified", for all three kinds, even with no problems:
+a hand edit is never VERIFIED.
+
+| Kind | What the live check covers |
+| --- | --- |
+| Veroboard | Connectivity (short, open, unplaced). The part inventory: ids, family, value and pin names. Hard hole rules: one thing per hole, every hole in the grid, cut holes empty, link ends, a 2-pin part's span, mounting, TO-92 and DIP footprints, a pin under a body. Body overlap and the edge. |
+| Perfboard | Short, open, unplaced, a lone pad, copper on an unused pin, bare jumper ends, a part's two pins in one hole, mounting, axial spans, jumper hazards, shared holes, off-board, under, bodies, edge, and fit on the stock board. |
+| PCB | Open, short, shared hole, footprint, off-board, body, body-close (a warning), edge, unused pin, unplaced, link end, and top copper on a one-layer board. |
+
+The live check is about the board against the circuit's connections. It runs no
+simulation and says nothing about how the pedal sounds. It does not model the
+holes under a body beyond the simple cells, soft costs such as how stretched a
+lead is, or a chip or transistor's pin order against its data sheet.
+
+The word VERIFIED belongs to an offline verifier for veroboards, which is not
+part of the editor. VERIFIED means the board is electrically the circuit: every
+part, pin and off-board wire is on the board with the same value, and the strips,
+cuts and links join exactly the pins the circuit joins, under the planner's board
+model and rules. It does not say the circuit is a good design, how it sounds, or
+how real strips behave beyond that model.

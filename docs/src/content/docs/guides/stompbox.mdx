@@ -264,13 +264,17 @@ const footswitchPartProfile = {
 };
 ```
 
-Validate the GLBs before using them for live preview state:
+Validate the GLBs before using them for live preview state. These two helpers
+read files from disk, so they come from the Node entry,
+`@vessel-dsp/stompbox/node`. The root entry has no `node:fs` import and also
+exports `validateStompboxHardwareProfileAssets()`, which takes a
+`readAssetFile` callback instead of reading the disk itself.
 
 ```ts
 import {
 	validateStompboxGlbAssetFile,
 	validateStompboxHardwareProfileAssets,
-} from "@vessel-dsp/stompbox";
+} from "@vessel-dsp/stompbox/node";
 
 const ledValidation = validateStompboxGlbAssetFile(
 	"/cad/parts/led-bezel-lh5/led.step.glb",

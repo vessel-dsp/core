@@ -1,0 +1,249 @@
+---
+title: Veroboard files (.vero)
+description: The vero/v1 text format for a veroboard (stripboard) layout, with every line type, the part vocabulary, the parser's errors, the sidecar, and complete examples.
+---
+
+A `.vero` file is a pedal laid out on veroboard (stripboard): a grid of holes
+whose copper strips run along the rows, with parts, board wires, links and cuts
+placed on it. The format is `vero/v1`. It is read and written by VesselDSP's
+board editor. `@vessel-dsp/core` does not read it. How a board pairs with a
+`.vdsp` and its sidecar is on the [Board Files](/core/formats/boards/) page.
+
+## Layout of a file
+
+In order: the first line, optional `MISSING` and `UNVERIFIED` lines, the column
+line, one line per row, then the body lines. Blank lines are ignored, and so is
+any line that starts with a word this page does not list. The reader takes the
+body lines in any order after the column line; the writer puts them in the order
+`LINK`, `PART`, `WIRE`, `OFF`, `NET`.
+
+### Header lines
+
+| Line | Syntax | Meaning |
+| --- | --- | --- |
+| First line | `VERO <C>x<R> [max <W>x<H>] [names=exact]` | The first non-blank line. `C` and `R` are informational: the board's size is read from the column line and the row lines, and a disagreement is accepted. `max <W>x<H>` is the largest board the enclosure takes, in columns by rows; the writer emits it only when the board has one. `names=exact` says names and values are escaped (below). |
+| `MISSING` | `MISSING <name> ...` | The circuit's parts and wires that the board does not have yet. Read into the board's missing list; written after the first line when that list is not empty. |
+| `UNVERIFIED` | `UNVERIFIED <id>:<status> ...` | Parts whose pinout no data sheet backs. Ignored on read. The writer rebuilds it from the `pinout=` field of each part whose value is `default`, `unknown`, `substitute` or `unsized`. |
+| Column line | `<n> <n> ...` | The hole column numbers, as whitespace-separated integers. It follows the header lines. A missing or non-integer line gives `missing the column header line`. |
+
+The numbers on the column line and the letters on the row lines are the holes'
+real names, so a board does not have to start at column 1 or row A.
+
+### Row lines
+
+A row line is the row letter, whitespace, then one mark per column in the column
+line's order. The marks start at character offset 5 of the line and are separated
+by whitespace. The writer writes the letter, four spaces, and each mark padded to
+two characters.
+
+The row letter is `chr(64 + row)`: `A` to `Z` for rows 1 to 26, then `[`, `\`,
+`]`, `^`, `_` and the backtick for 27 to 32, then `a` to `z` for 33 to 58.
+
+| Mark | Meaning |
+| --- | --- |
+| `.` | An empty hole. |
+| `X` | A cut: the strip is broken at this hole. The only mark the reader uses. |
+| `o` | A part's pin. |
+| `w` | A board wire's hole. |
+| `L` | A link end. |
+| `#` | Under a part's body. |
+
+Only `X` is read. Every other mark is derived from the `PART`, `WIRE` and `LINK`
+lines and rewritten on save, in the order cut, pin, wire, link end, body.
+
+### Body lines
+
+| Line | Syntax | Meaning |
+| --- | --- | --- |
+| `LINK` | `LINK <hole>-<hole>` | A bare wire joining two holes, which may be anywhere on the board. The writer orders the two ends and sorts the links. |
+| `PART` | `PART <id> <family> <value> <pins> [key=value ...]` | A part. See below. |
+| `WIRE` | `WIRE <name> <hole>` | A board wire: where an off-board part's terminal or a supply connects. `<name>` is `<off-board part>.<terminal>`, such as `V1.anode`, or a supply such as `GND`, `RAIL`, `+9V` or `+9V@BATTERY_9V`. |
+| `OFF` | `OFF <a> <b>` | Two off-board pins joined off the board, as on a board a person drew. Only the first two names are read. |
+| `NET` | `NET <name> ...` | The pins and wires of one net. Kept so the file round-trips. The live check does not read it: it compares the board's copper with the circuit's nets. |
+
+A hole is `<column><row letter>`, such as `5C`: column 5, row C.
+
+### PART lines
+
+- `<id>` is one token. `<family>` is one of the families below. `<value>` is `-`
+  for none.
+- `<pins>` has three forms:
+  - `5C-7C`: two pins, named `1` and `2`.
+  - `5C,5D,5E`: unnamed pins, named `1`, `2`, `3` in order.
+  - `name:hole,name:hole,...`: named pins, the name escaped.
+
+  The writer uses `5C-7C` for two pins named `1` and `2`, a comma list for other
+  unnamed pins, and the named form otherwise.
+- Optional `key=value` fields. The reader keeps `volts`, `dielectric`, `package`,
+  `pinout`, `mount` and `color`, and ignores any other key.
+
+| Field | Meaning |
+| --- | --- |
+| `volts` | A voltage rating, read as a number or a number followed by `V`. It sizes an electrolytic's body. |
+| `dielectric` | What sizes the body: a capacitor's dielectric (`film`, `ceramic`, `electrolytic` or `tantalum`) or a resistor's composition. |
+| `package` | A named or sized body, such as `DO-35`, `TO-92`, `axial 11x5` or `box 7x7`. |
+| `pinout` | Where a chip or transistor's lead order came from: `table`, `default`, `substitute`, `unknown` or `unsized`. The reader keeps any value. |
+| `mount` | `stand` or `flat`: how a resistor or diode is mounted. |
+| `color` | An LED's colour: `red`, `yellow`, `green`, `blue` or `white`. |
+
+### Escapes
+
+With `names=exact`, part values, pin names, wire names, field values and `MISSING`,
+`OFF` and `NET` names are written with these characters escaped: `%` as `%25`,
+space as `%20`, comma as `%2C`, colon as `%3A` and equals as `%3D`. The reader
+reverses any `%` followed by two uppercase hex digits. Without `names=exact`, an
+older file's underscore in a value or a wire name reads as a space.
+
+## Coordinates and units
+
+Every hole is 0.1 in (2.54 mm) from its neighbours. Columns are numbered along a
+strip and rows are lettered across the strips, so each row letter is one strip.
+Holes are written `<column><row letter>`. A cut at a hole breaks the strip there.
+
+## Parts and footprints
+
+The families the editor draws and checks:
+
+| Family | Pins | Pin holes |
+| --- | --- | --- |
+| `resistor`, `diode`, `film`, `ceramic`, `electrolytic`, `led`, `inductor`, `thermistor` | 2 | Both in one column or both in one row. Diagonal legs are refused by the check. |
+| `to92` | 3 | Three adjacent holes of one column, pin 1 at either end. |
+| `dip8`, `dip14`, `dip16` | 8, 14, 16 | Pins 1 to N/2 run down one column, pins N/2 + 1 to N come back up the column 3 columns to the right. Turned half a turn, the pins run up and the second column is 3 to the left. |
+| `trimmer` | 3 | Pins 1 and 3 are two holes apart in a line and pin 2, the wiper, is between them and 1 to 4 holes off that line (2 by default). |
+
+A two-pin part's span is the difference between its pins' column numbers (lying
+along a strip) or row numbers (lying across strips). Adjacent holes are 1 apart.
+The check accepts these spans:
+
+| Family | Across strips | Along a strip, over a cut |
+| --- | --- | --- |
+| `resistor` | 1 to 21 | 2 to 5 |
+| `diode` | 1 to 10 | 2 to 4 |
+| `film` | 1 to 7 | 2 to 4 |
+| `ceramic` | 1 to 7 | 2 to 3 |
+| `electrolytic` | 1 to 7 | 2 |
+| `led` | 1 to 2 | 2 |
+| `inductor` | 1 to 5 | 2 |
+| `thermistor` | 1 to 5 | 2 to 3 |
+
+A part that the circuit holds `flat` needs a span of at least 3. Parts with no footprint here, such
+as jacks, potentiometers, switches and batteries, are off-board: they appear only
+as `WIRE <part>.<terminal>` lines. The enclosure caps for `max` are 21x22 for a
+1590B, 34x30 for a 1590BB and 23x25 for a 125B.
+
+## What the reader refuses
+
+| Message | When |
+| --- | --- |
+| `` not a .vero file: the first line must start `VERO CxR` `` | The first non-blank line does not start with `VERO`, a space, a column count, `x` and a row count. |
+| `missing the column header line` | The line after the header lines is missing, or holds something that is not a whole number. |
+| `bad PART line: <line>` | A `PART` line without an id, a family, a value and pins. |
+| `not a hole: "<token>"` | A hole in a `LINK`, `PART` or `WIRE` line is not a column number and a row letter. |
+| `the board has no holes` | The editor's reader finds no row lines. |
+
+The editor reports the line of a refusal on a best-effort basis. The reader does
+not check anything else: a part outside the grid, an unknown family, a hole used
+twice or a header size that disagrees with the grid all parse. The editor's live
+check names them. Besides the spans and footprints above, it flags:
+
+- two of a pin, a wire and a link end in one hole, and anything outside the grid;
+- a pin or wire in a cut hole, and a link end on a cut;
+- a part whose span contradicts the mounting (`stand` or `flat`) the circuit holds for it;
+- a pin or wire under another part's body, and bodies that overlap or pass the edge;
+- a board wire that is not in the board's outermost row or column (a warning).
+
+## Sidecar
+
+`<name>.vero.json`, format `vero-board-meta/v1`. The fields are on the
+[Board Files](/core/formats/boards/) page. A complete real sidecar, for the first
+example below:
+
+```json title="low-pass.vero.json"
+{
+  "format": "vero-board-meta/v1",
+  "sourceCircuit": "sha256:4e1616cb625990b6476c4e6dbb27016bd89d0c3809ab1202a0616b25601e2210",
+  "circuitHashVersion": "circuit-hash/v1",
+  "savedAt": "2026-11-15T00:00:00.000Z",
+  "anchored": []
+}
+```
+
+When the board has been solved by the editor, the sidecar also carries
+`solvedWith`: `planner` is `"vero"`, `args` is the planner's argument list, and
+`prefs` is this object.
+
+| `prefs` field | Value |
+| --- | --- |
+| `resistors`, `diodes` | `auto`, `flat` or `stand`. |
+| `indexEdge` | `true` to keep one pitch of the factory index edge. |
+| `limit` | `{"kind": "board"}`, `{"kind": "enclosure", "enclosure": "1590B"}` or `{"kind": "grid", "cols": 20, "rows": 10}`. |
+| `clearance` | `strict` or `relaxed`. |
+| `maxSeconds` | A number of seconds, or `null` for the planner's own. |
+
+## Examples
+
+A complete board: a 4 by 4 board that its enclosure would let grow to 7 by 4
+(`max 7x4`), with two parts, eight board wires and four `NET` lines. Reading it and writing it again gives the same text, apart
+from the trailing space the writer leaves after each grid line (see
+[Round trip](#round-trip)).
+
+```text title="low-pass.vero"
+VERO 4x4 max 7x4 names=exact
+     1  2  3  4
+A    w  .  o  w
+B    w  o  #  w
+C    .  o  #  w
+D    w  w  o  w
+PART RMIN resistor 1k anode:2C,cathode:2B
+PART C1 film 10n anode:3A,cathode:3D
+WIRE V1.anode 4C
+WIRE V1.cathode 2D
+WIRE Cutoff.anode 4A
+WIRE Cutoff.cathode 1B
+WIRE Cutoff.wiper 4B
+WIRE O1.anode 1A
+WIRE O1.cathode 4D
+WIRE GND 1D
+NET  C1.anode Cutoff.anode O1.anode
+NET  C1.cathode GND O1.cathode V1.cathode
+NET  Cutoff.cathode Cutoff.wiper RMIN.cathode
+NET  RMIN.anode V1.anode
+```
+
+A smaller board that uses a cut (`X`) and a link (`L`). It parses, the editor's
+hole rules report nothing, and writing it again gives the same text, apart from
+those trailing spaces.
+
+```text title="cut-and-link.vero"
+VERO 6x5 max 6x5 names=exact
+     1  2  3  4  5  6
+A    L  w  .  .  .  .
+B    .  .  .  .  .  .
+C    L  o  X  o  o  w
+D    .  .  .  .  #  .
+E    .  .  .  .  o  w
+LINK 1A-1C
+PART R1 resistor 1k anode:2C,cathode:4C
+PART C1 film 10n anode:5C,cathode:5E
+WIRE IN 2A
+WIRE OUT 6C
+WIRE GND 6E
+```
+
+Here `R1` lies along strip C with a cut between its pins, so its span is 2. `C1`
+stands across strips C to E, span 2, with `#` marking the hole under its body.
+The link joins `1A` to `1C`.
+
+## Round trip
+
+The writer is deterministic. The grid is regenerated from the parts, wires,
+links and cuts, `LINK` lines are sorted, and `PART`, `WIRE` and `NET` lines keep
+the order they were read in. A file the writer produced is read and written back
+byte for byte (the writer adds no final newline). A hand-written file whose marks
+differ from the derived ones comes back with the marks corrected, and nothing
+else changed.
+
+The writer pads every mark to two characters, so the column line and each row
+line end in one trailing space. The examples above have that space removed, so
+that editors that strip trailing whitespace do not change them. The reader does
+not need it.

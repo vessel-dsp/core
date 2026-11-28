@@ -1,6 +1,6 @@
 ---
 title: Supported Formats
-description: File formats supported by @vessel-dsp/core and their conversion boundaries.
+description: Circuit file formats supported by @vessel-dsp/core, the .vdsp schema versions, and where the board files fit.
 ---
 
 `@vessel-dsp/core` converts source files through `CircuitDocument` and target-specific serializers.
@@ -10,10 +10,30 @@ description: File formats supported by @vessel-dsp/core and their conversion bou
 | VesselDSP Source | `.vdsp`, `.yaml` | Project-native `circuit-interchange/v2`, `circuit-interchange/v3`, and `circuit-interchange/v4` YAML documents for source-visible, simulatable CircuitDocument graphs. |
 | LTspice | `.asc` | Parsed and serialized as schematic data. |
 | LiveSPICE | `.schx` | Parsed and serialized as schematic data. |
+| DipTrace schematic | `.dchxml` | Import only. Converted to a `CircuitDocument`; serializing to `.dchxml` is not supported. |
 | tscircuit Circuit JSON | `.circuit.json` | Imported and exported using official `circuit-json` schema validation. |
 | Legacy SPICE netlist | `.cir`, `.net`, `.spice` | Connectivity parser and serializer support outside the v1 bidirectional Circuit JSON contract. |
 
 `.vsdp` and `.asr` are treated as typos, not aliases.
+
+Board layouts are not circuit formats. A veroboard (`.vero`), perfboard
+(`.perf`), or PCB (`.pcb`) layout is a separate text file with a JSON sidecar
+that sits beside the `.vdsp`, and `@vessel-dsp/core` does not read or write it.
+See [Board Files](/core/formats/boards/).
+
+## Reading and writing `.vdsp`
+
+A `.vdsp` is YAML, but the reader accepts a strict subset of it:
+
+- Block mappings and block sequences, indented with spaces. Tabs are refused.
+- Scalars: plain, double-quoted, single-quoted, numbers, `true`, `false`, `null`.
+- The only flow collections are the empty `[]` and `{}`. A list such as
+  `[a, b]` or a map such as `{x: 0}` is refused, so write them as block lines.
+- A duplicate mapping key is an error, not a silent override.
+
+`parseCircuitDocumentFile()` parses a `.vdsp` or `.yaml` file by its filename.
+`validateVdspCircuitDocumentSchema(source)` parses and validates in one call and
+returns either the document with its warnings or the schema errors.
 
 ## Interchange versions (v2, v3, v4)
 
@@ -170,7 +190,8 @@ rawAttributes:
 
 Parsing that file with `parseCircuitDocumentFile` and serializing it back with
 `serializeVdspCircuitDocument` returns a `circuit-interchange/v4` document with
-the same `audio` block:
+the same `audio` block. These are the first lines of the output, which continues
+with every component, node, and wire:
 
 ```yaml
 schema: circuit-interchange/v4
@@ -222,6 +243,49 @@ Use `deviceInterface.controls[].role` for UI/control grouping tokens, not
 compiler semantic roles. That field continues to use lower-kebab open tokens
 such as `gain`, `tone`, or `input-level`.
 
+[VDSP Interface and Panel](/core/formats/interface/) documents the interface
+blocks themselves: `device`, `deviceInterface`, `controlGroups`,
+`controlContexts`, `controlInterfaces`, `controlOutputs`, and `panel`.
+
+## DipTrace import
+
+`parseCircuitDocumentFile(source, { filename: "pedal.dchxml" })` imports a
+DipTrace schematic. Every kind decision cites a discriminating feature of the
+source (the library symbol's whole name, the reference designator class, the
+pin names), and anything the source does not state is left unstated instead of
+guessed. A part the importer cannot classify becomes `kind: unsupported` with a
+typed diagnostic, and it stays in the document.
+
+Two facts the file does not carry are supplied by the caller:
+
+- **Supply voltage.** The default is 9 V, reported as `supply-assumed`.
+- **Pot taper.** A printed marking stays source provenance and `Taper` is left
+  unset, reported as `taper-marking-recorded`. Passing `taperConvention: "alps"`
+  maps the markings `A`, `B`, and `C` to `log`, `linear`, and `reverse-log`.
+
+The importer also proposes the document's `audio` block from the input and
+output jacks (`audio-proposed`, `audio-ports-unresolved`) and states
+`bypass: none` when it finds no bypass switch (`bypass-none`).
+
+`parseCircuitDocumentFile()` uses the defaults and returns only the document. To
+set `supplyVolts` or `taperConvention`, or to read the diagnostics, call the
+two steps yourself:
+
+```ts
+import { convertDipTrace, parseDipTraceSchematic } from "@vessel-dsp/core";
+
+const model = parseDipTraceSchematic(dchxmlText);
+const { document, refusal, diagnostics } = convertDipTrace(model, {
+  supplyVolts: 12,
+  taperConvention: "alps",
+});
+```
+
+`document` is `null` and `refusal` names the reason when the file cannot be
+converted. Each diagnostic has a stable `code`, a `message`, and the
+`componentId` it concerns. The imported document has no parsed schema, so it
+serializes as `circuit-interchange/v3`.
+
 ## Circuit JSON contract
 
 The v1 bidirectional Circuit JSON contract covers `.vdsp`, `.asc`, `.schx`, and `.circuit.json`.
@@ -242,15 +306,25 @@ Unsupported PCB, fabrication, BOM, or simulation-only Circuit JSON elements must
 
 ## VDSP v3 build data
 
-`.vdsp` v3 can preserve reviewed physical build metadata:
+`.vdsp` v3, and v4 as its superset, can preserve reviewed physical build
+metadata:
 
-- build scope
-- mechanical envelopes
-- BOM rows
-- embedded part profiles and board footprints
-- off-board wiring
-- panel drill placement
-- board realizations for stripboard, perfboard, breadboard-pattern protoboard, and fabricated PCB
+- mechanical envelopes (`mechanical`)
+- BOM rows (`bom`)
+- embedded part profiles (`partProfiles`) and simulation profiles
+  (`simulationProfiles`)
+- off-board wiring (`offBoardWiring`)
+- panel drill placement (`panel`, see [VDSP Interface and Panel](/core/formats/interface/))
+- power topology (`power`, see [Programs and Firmware](/core/formats/programs-and-firmware/#power-domains))
+
+### Board layouts live in board files
+
+A veroboard, perfboard, or PCB layout is not part of the `.vdsp`. It is its own
+[board file](/core/formats/boards/) beside the circuit. The v3 blocks that used
+to embed board data (`boards[]`, `footprints`, `build`, and
+`mechanical.internalBoard`) are deprecated and are being removed from core.
+Existing files that carry them still parse and round-trip, but do not write
+them into new documents.
 
 It can also preserve self-contained visual design metadata at top-level
 `appearance`. The `appearance.kind` field is required inside that block and is
@@ -280,7 +354,14 @@ Converting v3 documents to formats that cannot preserve these fields errors by d
 
 ## Further reading
 
-[Programs and Firmware](/core/formats/programs-and-firmware/) documents the
-`.vdsp` declarations for DSP programs, routers, scanned and tapped
-parameters, microcontroller firmware rules, terminal roles, and power
-topology.
+- [VDSP Interface and Panel](/core/formats/interface/) documents the device,
+  control, group, external-jack, and panel blocks.
+- [Circuit Vocabulary](/core/formats/vocabulary/) documents the canonical keys
+  for taper, polarity, and LED colour, and the `devices` and `windings`
+  constructs.
+- [Programs and Firmware](/core/formats/programs-and-firmware/) documents the
+  `.vdsp` declarations for DSP programs, routers, scanned and tapped
+  parameters, microcontroller firmware rules, terminal roles, and power
+  topology.
+- [Board Files](/core/formats/boards/) documents the `.vero`, `.perf`, and
+  `.pcb` layout files and their sidecars.

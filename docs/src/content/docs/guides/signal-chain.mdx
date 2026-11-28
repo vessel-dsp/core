@@ -11,13 +11,13 @@ last. It does not open an `AudioContext`, touch the DOM, or own a device; the
 host drives it block by block.
 
 It composes the other simulation packages: `RuntimeNode` wraps a compiled
-`.vdsp` pedal `Program` from `@vessel-dsp/compiler` 0.4.0 running on
-`@vessel-dsp/runtime` 0.4.1, and `NamNode` plays `.nam` captures through a vendored
+`.vdsp` pedal `Program` from `@vessel-dsp/compiler` running on
+`@vessel-dsp/runtime`, and `NamNode` plays `.nam` captures through a vendored
 WebAssembly engine.
 
 ## Install
 
-`@vessel-dsp/chain` 0.1.7 is on npm, with its pinned `@vessel-dsp/compiler`,
+`@vessel-dsp/chain` is on npm, with its pinned `@vessel-dsp/compiler`,
 `@vessel-dsp/runtime`, and `@vessel-dsp/core` dependencies coming along
 automatically.
 
@@ -55,18 +55,29 @@ as a WASM instance. The chain calls it when it drops the node.
 ## Minimal example
 
 ```ts
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
 	AmpShaperNode,
 	CabinetIrNode,
+	instantiateIrConvolver,
 	SignalChain,
 } from "@vessel-dsp/chain";
+
+// The cabinet node needs the IR convolver engine; see "Cabinet IR node" below.
+const factory = (await import("@vessel-dsp/chain/ir-convolver.js")).default;
+const wasmUrl = import.meta.resolve("@vessel-dsp/chain/ir-convolver.wasm");
+const engine = await instantiateIrConvolver(
+	readFileSync(fileURLToPath(wasmUrl)),
+	factory,
+);
 
 const chain = new SignalChain({
 	sampleRate: 48000,
 	inputProfile: { pickupType: "single-coil", guitarCableLengthMeters: 3 },
 });
 chain.addNode(new AmpShaperNode("amp", "Amp", { gain: 1.5 }));
-chain.addNode(new CabinetIrNode("cab", "Cabinet"));
+chain.addNode(new CabinetIrNode("cab", "Cabinet", { engine }));
 chain.master.setVolumeDb(-12);
 
 const block = new Float64Array(128);
@@ -141,6 +152,15 @@ resonance.
 convolution: a direct time-domain head for the first 128 taps plus FFT
 partitions for the tail. Output is sample-aligned with the input.
 
+The convolution runs in WebAssembly. The package ships the engine as the
+subpaths `@vessel-dsp/chain/ir-convolver.wasm` and
+`@vessel-dsp/chain/ir-convolver.js`. The host passes the wasm bytes to
+`instantiateIrConvolver` and hands the resulting module to each node as
+`{ engine }`, for the same reason the NAM node works this way: an
+`AudioWorkletGlobalScope` has no `fetch`, so instantiation is asynchronous and
+belongs to the caller. A node built without an engine refuses to process rather
+than convolving differently.
+
 - `lowCutHz` and `highCutHz` are 2nd-order Butterworth filters on the wet
   signal. The defaults, 20 Hz and 20 kHz, are transparent; the filters engage
   only when the cutoffs move inward.
@@ -150,13 +170,22 @@ partitions for the tail. Output is sample-aligned with the input.
   cabinet capture. Pass `ir` to use your own mono `Float64Array`.
 
 ```ts
-import { CabinetIrNode } from "@vessel-dsp/chain";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { CabinetIrNode, instantiateIrConvolver } from "@vessel-dsp/chain";
+
+const factory = (await import("@vessel-dsp/chain/ir-convolver.js")).default;
+const wasmUrl = import.meta.resolve("@vessel-dsp/chain/ir-convolver.wasm");
+const engine = await instantiateIrConvolver(
+	readFileSync(fileURLToPath(wasmUrl)),
+	factory,
+);
 
 const ir = [1, 0.5, 0.25, 0.125];
 const impulse = new Float64Array(4);
 impulse[0] = 1;
 
-const transparent = new CabinetIrNode("cab", "Cabinet", { ir });
+const transparent = new CabinetIrNode("cab", "Cabinet", { ir, engine });
 transparent.prepare(48000);
 console.log(
 	"default (transparent):",
@@ -165,6 +194,7 @@ console.log(
 
 const shaped = new CabinetIrNode("cab-eq", "Cabinet EQ", {
 	ir,
+	engine,
 	lowCutHz: 80,
 	highCutHz: 8000,
 });
@@ -181,8 +211,7 @@ lowCut 80 Hz / highCut 8 kHz: 0.1539, 0.4779, 0.5978, 0.4159
 ```
 
 The direct head starts at sample 0, so an impulse comes out as the IR with no
-leading delay. A 48000-tap IR in 128-sample blocks runs at about 27x real time
-under Bun in the package's test harness.
+leading delay.
 
 ## NAM node
 
@@ -641,7 +670,7 @@ Runtime guide.
 Limits, stated plainly:
 
 - It uses the TypeScript reference console. The WASM console in
-  `@vessel-dsp/runtime` 0.4.1 exposes the same `getSupplies`/`setSupply`
+  `@vessel-dsp/runtime` exposes the same `getSupplies`/`setSupply`
   pair for hosts that drive it directly; `RuntimeNode` drives the reference
   console.
 - Op-amp stages draw almost no supply current in the model, so sag on
@@ -658,19 +687,32 @@ Limits, stated plainly:
 master config. `toJson()` serialises it, and `SignalChain.fromJson()` restores
 it. A `nam` snapshot is deliberately not recreated by the default factory,
 because a preset carries neither the engine nor the model; pass a `nodeFactory`
-when the host can supply both.
+when the host can supply both. A `cabinet-ir` snapshot comes back only when the
+host passes the instantiated convolver as `irEngine`, because the impulse
+response and its engine are the host's, not the preset's. Without `irEngine` the
+slot is dropped.
 
 ```ts
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
 	AmpShaperNode,
 	CabinetIrNode,
+	instantiateIrConvolver,
 	SignalChain,
 } from "@vessel-dsp/chain";
+
+const factory = (await import("@vessel-dsp/chain/ir-convolver.js")).default;
+const wasmUrl = import.meta.resolve("@vessel-dsp/chain/ir-convolver.wasm");
+const engine = await instantiateIrConvolver(
+	readFileSync(fileURLToPath(wasmUrl)),
+	factory,
+);
 
 const chain = new SignalChain({ sampleRate: 48000 });
 chain.inputProfile.setGuitarCableLength(6);
 chain.addNode(new AmpShaperNode("amp", "Amp", { gain: 2 }));
-chain.addNode(new CabinetIrNode("cab", "Cabinet", { highCutHz: 8000 }));
+chain.addNode(new CabinetIrNode("cab", "Cabinet", { engine, highCutHz: 8000 }));
 chain.master.setVolumeDb(-3);
 
 const preset = chain.getPreset("My Rig");
@@ -678,7 +720,10 @@ console.log("preset nodes:", preset.nodes.map((n) => n.id).join(", "));
 console.log("preset cable length:", preset.inputProfile.guitarCableLengthMeters);
 
 const json = chain.toJson("My Rig");
-const restored = SignalChain.fromJson(json, { sampleRate: 48000 });
+const restored = SignalChain.fromJson(json, {
+	sampleRate: 48000,
+	irEngine: engine,
+});
 console.log(
 	"restored nodes:",
 	restored.getNodes().map((n) => n.kind).join(" -> "),

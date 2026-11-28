@@ -7,7 +7,7 @@ description: Compile .vdsp schematics into simulation Program ROMs with @vessel-
 
 ## Install
 
-`@vessel-dsp/compiler` 0.7.0 is on npm. Its runtime dependencies (`@vessel-dsp/core`, `js-yaml`) come along automatically.
+`@vessel-dsp/compiler` is on npm. Its runtime dependencies (`@vessel-dsp/core`, `js-yaml`) come along automatically.
 
 ```bash
 bun add @vessel-dsp/compiler
@@ -417,7 +417,7 @@ The join itself is typed evidence only — rail ids, lowered device kinds, and s
 
 ## Artifacts and netlists
 
-`compileToArtifact(source, options)` returns `{ result, artifact }`, where the artifact is null unless compilation succeeded. `emit` renders a program to its deterministic serializable form (`{ text, digest }`: fixed key order, so the same program always produces the same bytes). There is no public `decode` in 0.2.0: program JSON is consumed by the consoles, whose C++ side parses it through its own `ProgramJson.cpp`. `readNetlist(source, options?)` runs the first stage only and is what `resolveSupplyStamps` uses internally so rail nodes resolve exactly as they did at compile time.
+`compileToArtifact(source, options)` returns `{ result, artifact }`, where the artifact is null unless compilation succeeded. `emit` renders a program to its deterministic serializable form (`{ text, digest }`: fixed key order, so the same program always produces the same bytes; the digest changes whenever a compiler release changes what it emits). There is no public `decode` in 0.2.0: program JSON is consumed by the consoles, whose C++ side parses it through its own `ProgramJson.cpp`. `readNetlist(source, options?)` runs the first stage only and is what `resolveSupplyStamps` uses internally so rail nodes resolve exactly as they did at compile time.
 
 ```ts
 import {
@@ -435,7 +435,7 @@ console.log("devices:", readNetlist(resistorDivider).devices.map((d) => d.id).jo
 
 ```text
 artifact null? false
-digest: 8a4b3448c712ba3d
+digest: b12ab5db272320d5
 devices: JIN,JOUT,GND1,R1,R2
 ```
 
