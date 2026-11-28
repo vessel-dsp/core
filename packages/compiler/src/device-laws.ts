@@ -16,6 +16,7 @@
 // carried into the program and applied by whoever runs it, so the curve itself lives in
 // `src/runtime/taper.ts` and no stage here can fold it into a coefficient by accident.
 
+import { resolveCd4046Timing } from "./cd4046";
 import { checkDeclaredProgram } from "./declared-program";
 import {
 	bjtPartRegisteredAsSections,
@@ -3112,6 +3113,27 @@ function resolveDevice(
 				if (fromProgram !== null) return fromProgram;
 				return openIc(device, "registry-open");
 			}
+			// The CD4046B's timing network is per circuit, not per part: C1, R1 and R2 are
+			// external components this packet carries. Read them here, where the netlist is
+			// available, and compile the chip open by name when one is missing. The registry's
+			// law is not mutated, so a second packet with a different R1 cannot see this one's.
+			if (model.law.kind === "phase-locked-loop") {
+				const timing = resolveCd4046Timing(device, netlist);
+				if (timing.outcome !== "resolved") {
+					return {
+						outcome: "law",
+						device: device.id,
+						law: { kind: "open" },
+						openReason: "per-circuit-model-value-unresolved",
+						insteadOfRefusal: timing.reason,
+					};
+				}
+				return {
+					outcome: "law",
+					device: device.id,
+					law: { ...model.law, ...timing.timing },
+				};
+			}
 			return { outcome: "law", device: device.id, law: model.law };
 		}
 		if (model.kind === "macro") {
@@ -5266,7 +5288,9 @@ export function findIcsNotExecuted(
 								? `${head}: it is a charge pump whose supply input is declared but whose output terminal drives nothing else in the circuit, so stamping its derived rail would change nothing and it is compiled as open.`
 						: reason === "registry-arity-mismatch"
 					? `${head}: ${resolution.insteadOfRefusal ?? "its registry entry could not bind the declared terminals"}. The part is registered, so this is an arity disagreement rather than an unknown chip: either the document declares a shell rather than the part's own pins, or the catalog needs an entry at this terminal count.${wiring} It is compiled as open rather than refusing the pedal.`
-					: reason === "registry-open"
+					: reason === "per-circuit-model-value-unresolved"
+						? `${head}: its registered model needs a value this circuit was expected to state, but ${resolution.insteadOfRefusal ?? "that value could not be read from the packet"}, so the model cannot be instantiated and the chip is compiled as open rather than given a default.`
+						: reason === "registry-open"
 							? `${head}: the registry states no executable model for it and it is compiled as open. Whatever it does in the real circuit is absent.`
 							: reason === "declared-class-without-model"
 								? `${head}: no registered part model binds it -- ${resolution.insteadOfRefusal ?? "the registry supplied none"} -- and ${

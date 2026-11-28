@@ -193,6 +193,24 @@ export function stampPatternCells(
 			}
 			break;
 		}
+		case "phase-locked-loop": {
+			// Five outputs and the zener are each a conductance to the chip's VSS pin:
+			// every branch stamps the full square. The 1-nS high-impedance state of the
+			// phase-comparator-II output is a smaller value on the same cells, never a
+			// different shape, so the union over samples is one square per branch.
+			const branches = [
+				stamp.vcoOut,
+				stamp.pc1Out,
+				stamp.pc2Out,
+				stamp.phasePulses,
+				stamp.demodOut,
+				stamp.zener,
+			];
+			for (const node of branches) {
+				addSquare2(node, stamp.vssNode);
+			}
+			break;
+		}
 		case "vccs": {
 			// One-directional couplings only; both consoles skip ground terminals.
 			if (stamp.outP !== 0) {
@@ -537,6 +555,23 @@ export function provablyNonzeroEntries(
 					const row = auxRow(stamp.sourceIndex, offset);
 					pair(row, qNode);
 					pair(row, stamp.vssNode);
+				}
+				break;
+			}
+			case "phase-locked-loop": {
+				// Every one of the six branches is a conductance between its pin and VSS
+				// with a strictly positive value (1 S driven, 1 nS high-impedance, and the
+				// zener never exactly zero), so all four cells are provable.
+				const vss = stamp.vssNode;
+				for (const node of [
+					stamp.vcoOut,
+					stamp.pc1Out,
+					stamp.pc2Out,
+					stamp.phasePulses,
+					stamp.demodOut,
+					stamp.zener,
+				]) {
+					pair(node, vss);
 				}
 				break;
 			}

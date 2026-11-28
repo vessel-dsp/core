@@ -244,6 +244,31 @@ export const STAMP_SHAPES = {
 		ports: "nodes",
 		newton: true,
 	},
+	// The whole CD4046B. Five outputs are driven through a 1-ohm conductance to VSS
+	// (no auxiliary rows), the zener is a solution-dependent branch, and the VCO and
+	// comparators read five more pins: every named node is a write-or-read row. Its
+	// memory advances once per sample, like the flip-flop's, but the zener keeps it in
+	// the Newton set.
+	"phase-locked-loop": {
+		nodes: [
+			"signalIn",
+			"comparatorIn",
+			"phasePulses",
+			"pc1Out",
+			"pc2Out",
+			"vcoOut",
+			"vcoIn",
+			"demodOut",
+			"inhibit",
+			"zener",
+			"vddNode",
+			"vssNode",
+		],
+		aux: 0,
+		ports: "nodes",
+		newton: true,
+		dynamic: true,
+	},
 	"linear-vca": {
 		nodes: ["plus", "minus", "output", "control"],
 		aux: 0,

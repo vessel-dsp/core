@@ -344,6 +344,7 @@ StampKind parseStampKind(const std::string& s) {
     if (s == "comparator") return StampKind::Comparator;
     if (s == "spring-reverb") return StampKind::SpringReverb;
     if (s == "macro-audio-source") return StampKind::MacroAudioSource;
+    if (s == "phase-locked-loop") return StampKind::PhaseLockedLoop;
     return StampKind::Unknown;
 }
 
@@ -450,6 +451,16 @@ Stamp parseStamp(const JsonValue& obj) {
     st.inputMinus = obj.getInt("inputMinus", -1);
     st.outputPlus = obj.getInt("outputPlus", -1);
     st.outputMinus = obj.getInt("outputMinus", -1);
+    st.signalIn = obj.getInt("signalIn", -1);
+    st.comparatorIn = obj.getInt("comparatorIn", -1);
+    st.phasePulses = obj.getInt("phasePulses", -1);
+    st.pc1Out = obj.getInt("pc1Out", -1);
+    st.pc2Out = obj.getInt("pc2Out", -1);
+    st.vcoOut = obj.getInt("vcoOut", -1);
+    st.vcoIn = obj.getInt("vcoIn", -1);
+    st.demodOut = obj.getInt("demodOut", -1);
+    st.inhibit = obj.getInt("inhibit", -1);
+    st.zener = obj.getInt("zener", -1);
 
     st.sourceIndex = obj.getInt("sourceIndex", -1);
     st.sourceIndex2 = obj.getInt("sourceIndex2", -1);
@@ -484,6 +495,13 @@ Stamp parseStamp(const JsonValue& obj) {
     st.reverseBeta = obj.getDouble("reverseBeta", 1.0);
     st.leakageAmps = obj.getDouble("leakageAmps", 0.0);
     st.thresholdVolts = obj.getDouble("thresholdVolts", 2.5);
+    st.r1Ohms = obj.getDouble("r1Ohms", 1.0);
+    st.r2Ohms = obj.getDouble("r2Ohms", 0.0);
+    st.c1Farads = obj.getDouble("c1Farads", 1e-9);
+    st.pinCapacitanceFarads = obj.getDouble("pinCapacitanceFarads", 3.2e-11);
+    st.demodOffsetVolts = obj.getDouble("demodOffsetVolts", 1.8);
+    st.zenerVolts = obj.getDouble("zenerVolts", 5.2);
+    st.zenerOhms = obj.getDouble("zenerOhms", 40.0);
     st.transconductance = obj.getDouble("transconductance", 0.001);
     st.channelLengthModulation = obj.getDouble("channelLengthModulation", 0.0);
     st.subthresholdVolts = obj.getDouble("subthresholdVolts", 0.0);

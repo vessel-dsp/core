@@ -59,6 +59,7 @@ enum class StampKind {
     Comparator,
     SpringReverb,
     MacroAudioSource,
+    PhaseLockedLoop,
     Unknown
 };
 
@@ -146,6 +147,19 @@ struct Stamp {
     NodeId inputMinus = -1;
     NodeId outputPlus = -1;
     NodeId outputMinus = -1;
+    // CD4046B phase-locked loop. The supply pins ride vddNode/vssNode and every
+    // driven output is a conductance to vssNode, so the three-state comparator-II
+    // output is a 1 nS conductance rather than an auxiliary row.
+    NodeId signalIn = -1;
+    NodeId comparatorIn = -1;
+    NodeId phasePulses = -1;
+    NodeId pc1Out = -1;
+    NodeId pc2Out = -1;
+    NodeId vcoOut = -1;
+    NodeId vcoIn = -1;
+    NodeId demodOut = -1;
+    NodeId inhibit = -1;
+    NodeId zener = -1;
 
     // Auxiliary / State Indices
     int32_t sourceIndex = -1;
@@ -240,6 +254,14 @@ struct Stamp {
     double biasVolts = 0.0;
     double highVolts = 5.0;
     double defaultFrequency = 50000.0;
+    // CD4046B timing and part facts. r2Ohms == 0 means pin 12 is open (no offset).
+    double r1Ohms = 1.0;
+    double r2Ohms = 0.0;
+    double c1Farads = 1e-9;
+    double pinCapacitanceFarads = 3.2e-11;
+    double demodOffsetVolts = 1.8;
+    double zenerVolts = 5.2;
+    double zenerOhms = 40.0;
     double ledThresholdVolts = 1.8;
     double ledTransconductance = 0.01;
     double ldrMinOhms = 100.0;
