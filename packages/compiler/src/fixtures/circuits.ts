@@ -16316,3 +16316,323 @@ ${unresolvedPosition ? `      Options: Normal,Effect
 ` : ""}      Description: "Bypass engagement contract footswitch."
 wires: []
 `;
+
+// --- CD4046B phase-locked loop fixtures -------------------------------------------------------
+//
+// The chip is one 16-terminal package whose terminal names are the datasheet's own
+// function names prefixed by pin number (`pin9_vco_in`), which is how a packet written
+// from SCHS043B names them and what `cd4046Nodes` resolves. The timing network is real
+// components: C1 between pins 6 and 7, R1 from pin 11 to the chip's VSS, R2 optionally
+// from pin 12. Nothing about the loop filter or the feedback divider is baked into the
+// chip's law, so these fixtures wire whichever loop they are testing.
+
+export type Cd4046FixtureOptions = {
+	readonly name: string;
+	readonly supplyVolts: number;
+	readonly r1Ohms: number;
+	/** `null` leaves pin 12 open: the datasheet's no-offset configuration. */
+	readonly r2Ohms: number | null;
+	readonly c1Farads: number;
+	/**
+	 * VCO IN's source when there is no loop filter, in volts. Ignored when
+	 * `loopFilter` is present.
+	 */
+	readonly vcoInVolts?: number;
+	readonly inhibitVolts?: number;
+	readonly output: "vcoOut" | "pc1Out" | "pc2Out" | "phasePulses" | "demodOut";
+	/** Tie VCO OUT to COMPARATOR IN (the PLL feedback). */
+	readonly comparatorInFromVcoOut: boolean;
+	/**
+	 * An RC low-pass from one comparator's output to VCO IN, the loop filter the
+	 * datasheet leaves external. `comparator` picks pin 2 or pin 13.
+	 */
+	readonly loopFilter?: {
+		readonly comparator: 1 | 2;
+		readonly rOhms: number;
+		readonly cFarads: number;
+	} | null;
+	/**
+	 * Optional resistor from VDD to pin 15, which turns the chip's internal 5.2 V
+	 * zener into a shunt regulator on that node.
+	 */
+	readonly zenerSupplyOhms?: number | null;
+	/** Omit C1 entirely, to test the named refusal for a missing timing capacitor. */
+	readonly omitC1?: boolean;
+	/** Omit R1 entirely, to test the named refusal for a missing timing resistor. */
+	readonly omitR1?: boolean;
+	/**
+	 * Where R2 returns. The datasheet's R2 goes to VSS; `"vdd"` is a wrongly drawn
+	 * packet, used to prove the resolver refuses a connected pin it cannot read rather
+	 * than silently treating it as the no-offset configuration.
+	 */
+	readonly r2Return?: "vss" | "vdd";
+	readonly partNumber?: string;
+};
+
+const CD4046_PIN_NAMES: readonly string[] = [
+	"phase_pulses",
+	"phase_comp_i_out",
+	"comparator_in",
+	"vco_out",
+	"inhibit",
+	"c1_1",
+	"c1_2",
+	"vss",
+	"vco_in",
+	"demodulator_out",
+	"r1_to_vss",
+	"r2_to_vss",
+	"phase_comp_ii_out",
+	"signal_in",
+	"zener",
+	"vdd",
+];
+
+function fixtureComponent(input: {
+	readonly id: string;
+	readonly kind: string;
+	readonly name: string;
+	readonly sourceTypeName: string;
+	readonly terminals: readonly {
+		readonly name: string;
+		readonly node: number;
+		readonly role?: string;
+	}[];
+	readonly properties: readonly (readonly [string, string])[];
+}): string {
+	const terminals = input.terminals
+		.map(
+			(terminal) => `      - name: ${terminal.name}
+${terminal.role === undefined ? "" : `        role: ${terminal.role}\n`}        node: ${terminal.node}
+        position:
+          x: 0
+          y: 0`,
+		)
+		.join("\n");
+	const properties = input.properties
+		.map(([key, value]) => `      ${key}: "${value}"`)
+		.join("\n");
+	return `  - id: ${input.id}
+    kind: ${input.kind}
+    name: ${input.name}
+    sourceTypeName: ${input.sourceTypeName}
+    origin:
+      x: 0
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+${terminals}
+    properties:
+${properties}
+`;
+}
+
+/**
+ * One CD4046B PLL fixture. Node map: 0 ground, 1 input/SIGNAL IN, 2 output,
+ * 20..35 the chip's pins 1..16.
+ */
+export function cd4046PhaseLockedLoop(
+	options: Cd4046FixtureOptions,
+): string {
+	const pinNode = (pin: number): number => 20 + pin - 1;
+	const outputPin: Record<Cd4046FixtureOptions["output"], number> = {
+		vcoOut: 4,
+		pc1Out: 2,
+		pc2Out: 13,
+		phasePulses: 1,
+		demodOut: 10,
+	};
+	// Package pins first, then the fixture's wiring overrides. COMPARATOR IN is tied to
+	// VCO OUT *after* the output pin has possibly moved to the output jack's node, so the
+	// feedback is the same node as pin 4 in every output configuration.
+	const pinNodes = CD4046_PIN_NAMES.map((_, index) => pinNode(index + 1));
+	pinNodes[7] = 0; // pin 8 is VSS: circuit ground in this fixture
+	pinNodes[13] = 1; // pin 14 is SIGNAL IN: the input jack
+	pinNodes[outputPin[options.output] - 1] = 2; // the observed pin
+	if (options.comparatorInFromVcoOut) {
+		pinNodes[2] = pinNodes[3] as number;
+	}
+	const chipTerminals = CD4046_PIN_NAMES.map((functionName, index) => ({
+		name: `pin${index + 1}_${functionName}`,
+		node: pinNodes[index] as number,
+	}));
+
+	const components: string[] = [
+		fixtureComponent({
+			id: "JIN",
+			kind: "jack",
+			name: "SIGNAL_IN_JACK",
+			sourceTypeName: "Circuit.Input",
+			terminals: [{ name: "tip", node: 1 }],
+			properties: [["Description", "Signal input; not a clock driver."]],
+		}),
+		fixtureComponent({
+			id: "JOUT",
+			kind: "jack",
+			name: "VCO_OUT_JACK",
+			sourceTypeName: "Circuit.Output",
+			terminals: [{ name: "tip", node: 2 }],
+			properties: [["Description", "Phase comparator I output."]],
+		}),
+		fixtureComponent({
+			id: "GND",
+			kind: "ground",
+			name: "VSS",
+			sourceTypeName: "Circuit.Ground",
+			terminals: [{ name: "terminal", node: 0 }],
+			properties: [],
+		}),
+		fixtureComponent({
+			id: "VDD",
+			kind: "voltage-source",
+			name: "SUPPLY",
+			sourceTypeName: "Circuit.VoltageSource",
+			terminals: [
+				{ name: "plus", node: pinNode(16), role: "positive" },
+				{ name: "minus", node: 0, role: "negative" },
+			],
+			properties: [["Voltage", `${options.supplyVolts}`]],
+		}),
+		fixtureComponent({
+			id: "IC1",
+			kind: "ic",
+			name: "PLL",
+			sourceTypeName: "Circuit.IC",
+			terminals: chipTerminals,
+			properties: [
+				["PartNumber", options.partNumber ?? "CD4046BE"],
+				["Description", "Bucket brigade clock driver."],
+			],
+		}),
+	];
+
+	if (!options.omitC1) {
+		components.push(
+			fixtureComponent({
+				id: "C1",
+				kind: "capacitor",
+				name: "REVERB_TANK",
+				sourceTypeName: "Circuit.Capacitor",
+				terminals: [
+					{ name: "a", node: pinNode(6) },
+					{ name: "b", node: pinNode(7) },
+				],
+				properties: [["Capacitance", `${options.c1Farads}`]],
+			}),
+		);
+	}
+	if (!options.omitR1) {
+		components.push(
+			fixtureComponent({
+				id: "R1",
+				kind: "resistor",
+				name: "BBD_DELAY",
+				sourceTypeName: "Circuit.Resistor",
+				terminals: [
+					{ name: "a", node: pinNode(11) },
+					{ name: "b", node: 0 },
+				],
+				properties: [["Resistance", `${options.r1Ohms}`]],
+			}),
+		);
+	}
+	components.push(
+		fixtureComponent({
+			id: "INHIBIT",
+			kind: "voltage-source",
+			name: "INHIBIT_DRIVE",
+			sourceTypeName: "Circuit.VoltageSource",
+			terminals: [
+				{ name: "plus", node: pinNode(5), role: "positive" },
+				{ name: "minus", node: 0, role: "negative" },
+			],
+			properties: [["Voltage", `${options.inhibitVolts ?? 0}`]],
+		}),
+	);
+
+	if (options.r2Ohms !== null) {
+		components.push(
+			fixtureComponent({
+				id: "R2",
+				kind: "resistor",
+				name: "CLOCK_DRIVER",
+				sourceTypeName: "Circuit.Resistor",
+				terminals: [
+					{ name: "a", node: pinNode(12) },
+					{
+						name: "b",
+						node: options.r2Return === "vdd" ? pinNode(16) : 0,
+					},
+				],
+				properties: [["Resistance", `${options.r2Ohms}`]],
+			}),
+		);
+	}
+
+	if (options.loopFilter !== undefined && options.loopFilter !== null) {
+		const filter = options.loopFilter;
+		const comparatorNode = pinNodes[filter.comparator === 1 ? 1 : 12] as number;
+		components.push(
+			fixtureComponent({
+				id: "R3",
+				kind: "resistor",
+				name: "LOOP_FILTER_R",
+				sourceTypeName: "Circuit.Resistor",
+				terminals: [
+					{ name: "a", node: comparatorNode },
+					{ name: "b", node: pinNode(9) },
+				],
+				properties: [["Resistance", `${filter.rOhms}`]],
+			}),
+			fixtureComponent({
+				id: "C2",
+				kind: "capacitor",
+				name: "LOOP_FILTER_C",
+				sourceTypeName: "Circuit.Capacitor",
+				terminals: [
+					{ name: "a", node: pinNode(9) },
+					{ name: "b", node: 0 },
+				],
+				properties: [["Capacitance", `${filter.cFarads}`]],
+			}),
+		);
+	} else {
+		components.push(
+			fixtureComponent({
+				id: "VCOIN",
+				kind: "voltage-source",
+				name: "VCO_CONTROL",
+				sourceTypeName: "Circuit.VoltageSource",
+				terminals: [
+					{ name: "plus", node: pinNode(9), role: "positive" },
+					{ name: "minus", node: 0, role: "negative" },
+				],
+				properties: [["Voltage", `${options.vcoInVolts ?? 0}`]],
+			}),
+		);
+	}
+
+	if (
+		options.zenerSupplyOhms !== undefined &&
+		options.zenerSupplyOhms !== null
+	) {
+		components.push(
+			fixtureComponent({
+				id: "RZ",
+				kind: "resistor",
+				name: "ZENER_BIAS",
+				sourceTypeName: "Circuit.Resistor",
+				terminals: [
+					{ name: "a", node: pinNode(16) },
+					{ name: "b", node: pinNode(15) },
+				],
+				properties: [["Resistance", `${options.zenerSupplyOhms}`]],
+			}),
+		);
+	}
+
+	return `${header(options.name)}components:
+${components.join("")}wires: []
+`;
+}
