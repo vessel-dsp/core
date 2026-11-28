@@ -4067,14 +4067,21 @@ void Engine::applyStamp(
                 double driveRaw = gateSource - stamp.thresholdVolts;
                 // Subthreshold conduction, mirroring reference-runtime.ts: softplus
                 // effective drive when subthresholdVolts > 0 (JFETs), legacy hard
-                // cutoff otherwise (MOSFETs carry 0 — bit-identical old behavior).
+                // cutoff otherwise (MOSFETs carry no channel current below threshold).
                 double subVolts = stamp.subthresholdVolts;
                 double drive = driveRaw;
                 if (subVolts > 0.0) {
                     double x = driveRaw / subVolts;
                     drive = x > 40.0 ? driveRaw : (x < -40.0 ? subVolts * std::exp(x) : subVolts * std::log1p(std::exp(x)));
                 } else if (driveRaw <= 0.0) {
-                    return std::make_tuple(0.0, 0.0, 1e-12);
+                    // Genuinely cut off: `I = 0`, and the derivative is zero too. A token
+                    // conductance here would not be a harmless conditioning fudge -- the
+                    // companion `I0 - g*v0` turns it into `g*v = g*v0`, a source holding the
+                    // device's previous drain-source voltage, which has no fixed point on its
+                    // own and makes Newton relax a node only the off channel touches by a
+                    // constant factor per iteration. `GMIN_SIEMENS` already conditions every
+                    // node, so nothing is lost. Mirrors reference-runtime.ts's cut-off branch.
+                    return std::make_tuple(0.0, 0.0, 0.0);
                 }
                 if (drainSource < drive) {
                     double current = beta * drainSource * (2.0 * drive - drainSource) * (1.0 + lambda * drainSource);
@@ -4085,7 +4092,10 @@ void Engine::applyStamp(
                 }
                 double current = beta * drive * drive * (1.0 + lambda * drainSource);
                 double gm = 2.0 * beta * drive * (1.0 + lambda * drainSource);
-                double gds = beta * drive * drive * lambda + 1e-12;
+                // No token conductance: with lambda 0 the law does not depend on vds, and
+                // inventing 1e-12 S would stamp the previous-vds pseudo-memory documented at
+                // the cut-off branch. Mirrors reference-runtime.ts.
+                double gds = beta * drive * drive * lambda;
                 return std::make_tuple(current, gm, gds);
             };
 

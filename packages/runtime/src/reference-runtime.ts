@@ -7941,8 +7941,31 @@ export class ReferenceRuntime {
 									? subVolts * Math.exp(x)
 									: subVolts * Math.log1p(Math.exp(x));
 					} else if (driveRaw <= 0) {
-						// Genuinely cut off. A tiny conductance keeps the row non-singular.
-						return { current: 0, gm: 0, gds: 1e-12 };
+						// Genuinely cut off, so the law is `I = 0` and its derivative is zero
+						// too. A token conductance here is **not** a harmless conditioning
+						// fudge: a companion stamp is built from `I(v) ~= I0 + g*(v - v0)`, so
+						// `{current: 0, gds: g}` does not stamp a small resistor, it stamps
+						// `g * v = g * v0` -- a voltage source holding the device's **previous**
+						// drain-source voltage.
+						//
+						// That pseudo-memory has no fixed point of its own, so where an off
+						// channel is the only element touching a node, Newton damps the node by
+						// a constant factor instead of solving it. Measured on the PUP-6 phaser
+						// (2026-11-28): its six CD4069 p-channel halves are cut off with their
+						// Vdd pin unconnected, so the floating rail is touched by six of these
+						// stamps plus `gmin` and nothing else. The node relaxed by exactly
+						// `6/7` per iteration (`-1.2572e-4 -> -1.0776e-4 -> -9.236e-5`) and
+						// dominated the convergence test for 24 iterations per sample on a
+						// signal where the rest of the circuit had moved by ~1e-9 V.
+						//
+						// Zero is the exact derivative and is safe: `GMIN_SIEMENS` already puts
+						// 1e-12 S from every node to ground (see its comment -- a structurally
+						// empty row is exactly what it exists for), the same magnitude this
+						// token provided between drain and source, so conditioning is unchanged
+						// and no row becomes singular. The residual is unchanged as well (the
+						// law still carries no current), so every operating point this reaches
+						// is the one it reached before.
+						return { current: 0, gm: 0, gds: 0 };
 					}
 					if (drainSource < drive) {
 						// Triode.
@@ -7958,11 +7981,14 @@ export class ReferenceRuntime {
 								beta * drainSource * (2 * drive - drainSource) * lambda,
 						};
 					}
-					// Saturation.
+					// Saturation. No token conductance on the derivative: with `lambda = 0`
+					// the law does not depend on `vds`, and inventing 1e-12 S here would stamp
+					// the same previous-`vds` pseudo-memory the cut-off branch documents.
+					// `GMIN_SIEMENS` is what keeps the matrix non-singular.
 					return {
 						current: beta * drive * drive * (1 + lambda * drainSource),
 						gm: 2 * beta * drive * (1 + lambda * drainSource),
-						gds: beta * drive * drive * lambda + 1e-12,
+						gds: beta * drive * drive * lambda,
 					};
 				};
 

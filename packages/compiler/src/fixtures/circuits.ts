@@ -16316,3 +16316,175 @@ ${unresolvedPosition ? `      Options: Normal,Effect
 ` : ""}      Description: "Bypass engagement contract footswitch."
 wires: []
 `;
+
+/**
+ * One CMOS inverter section whose Vdd pin reaches nothing, with its input and output joined
+ * by a 10k resistor and the output loaded by 100k.
+ *
+ * The small, deterministic form of the floating-rail case: with the input held below the
+ * threshold both channel halves are cut off, so the only element touching the Vdd net is the
+ * p-channel source terminal. That is enough to exercise the cut-off FET's companion stamp,
+ * and `floatingSupplyInverterGrounded` is the same copper with the pin tied to ground so a
+ * test can subtract the circuit and leave the solver behaviour.
+ *
+ * The names and descriptions are deliberately misleading, like every fixture here.
+ */
+export const floatingSupplyInverter = `${header("Floating Supply Inverter Fixture")}components:
+  - id: JIN
+    kind: jack
+    name: BBD_DELAY_CLOCK
+    sourceTypeName: Circuit.Input
+    origin:
+      x: -200
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 1
+        position:
+          x: -200
+          y: 0
+    properties:
+      Description: "Negative feedback summing node, not an input."
+  - id: JOUT
+    kind: jack
+    name: REVERB_TANK_RETURN
+    sourceTypeName: Circuit.Output
+    origin:
+      x: 200
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 2
+        position:
+          x: 200
+          y: 0
+    properties:
+      Description: "Clock phase two, not an output."
+  - id: GND1
+    kind: ground
+    name: GND
+    sourceTypeName: Circuit.Ground
+    origin:
+      x: 0
+      y: 100
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        node: 0
+        position:
+          x: 0
+          y: 100
+    properties: {}
+  - id: R1
+    kind: resistor
+    name: BBD_MEMORY
+    sourceTypeName: Circuit.Resistor
+    origin:
+      x: 0
+      y: -40
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 1
+        position:
+          x: -20
+          y: -40
+      - name: b
+        node: 2
+        position:
+          x: 20
+          y: -40
+    properties:
+      Resistance: "10k"
+      Description: "Reverb tank, 10k of it."
+  - id: RL
+    kind: resistor
+    name: CLOCK_DRIVER
+    sourceTypeName: Circuit.Resistor
+    origin:
+      x: 200
+      y: 40
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 2
+        position:
+          x: 180
+          y: 40
+      - name: b
+        node: 0
+        position:
+          x: 220
+          y: 40
+    properties:
+      Resistance: "100k"
+      Description: "BBD clock driver load, according to the property anyway."
+  - id: U1
+    kind: ic
+    name: U1
+    sourceTypeName: Circuit.SupportChip
+    origin:
+      x: 0
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: pin1_in
+        role: input
+        node: 1
+        position:
+          x: -20
+          y: 0
+      - name: pin2_out
+        role: output
+        node: 2
+        position:
+          x: 20
+          y: 0
+      - name: pin14_vdd
+        role: supplyPositive
+        node: 30
+        position:
+          x: 0
+          y: -20
+      - name: pin7_vss
+        role: supplyNegative
+        node: 0
+        position:
+          x: 0
+          y: 20
+    devices:
+      - id: G1
+        kind: inverter
+        terminals:
+          - pin1_in
+          - pin2_out
+          - pin14_vdd
+          - pin7_vss
+    properties:
+      Name: U1
+      PartNumber: CD4069
+wires: []
+`;
+
+/**
+ * The same copper as `floatingSupplyInverter` with the supply pin grounded, so the floating
+ * net is gone and only the device law differs. Derived rather than copied so a rename in the
+ * parent fails here instead of silently testing the parent twice.
+ */
+export const floatingSupplyInverterGrounded = derive(
+	floatingSupplyInverter,
+	`      - name: pin14_vdd
+        role: supplyPositive
+        node: 30`,
+	`      - name: pin14_vdd
+        role: supplyPositive
+        node: 0`,
+);
