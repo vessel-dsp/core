@@ -5683,7 +5683,7 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		const decayDb = (rendered: Float64Array): number =>
 			20 * Math.log10(windowRms(rendered, 2.5) / windowRms(rendered, 0));
 		expect(decayDb(halved)).toBeCloseTo(decayDb(datasheet), 6);
-	});
+	}, 30_000); // two six-second renders; the 5 s default is under the work on this host too
 });
 
 describe("the MN3101 BBD clock generator, the law the scoreboard found unpinned", () => {
