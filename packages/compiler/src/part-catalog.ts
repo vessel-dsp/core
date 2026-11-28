@@ -4698,6 +4698,68 @@ const entries: readonly PartEntry[] = [
 		}
 	},
 
+// --- CMOS Micropower Phase-Locked Loop (CD4046B, CD4046BE) - the Parasit Studio "Into the Unknown" core ---------------
+	//
+	// Pin table verified from TI CD4046B `SCHS043B` (revised July 2003), "TERMINAL ASSIGNMENT",
+	// p.3-124 (PDF page 2): 1 PHASE PULSES, 2 PHASE COMP I OUT, 3 COMPARATOR IN, 4 VCO OUT,
+	// 5 INHIBIT, 6 C1(1), 7 C1(2), 8 VSS, 9 VCO IN, 10 DEMODULATOR OUT, 11 R1 TO VSS,
+	// 12 R2 TO VSS, 13 PHASE COMP II OUT, 14 SIGNAL IN, 15 ZENER, 16 VDD.
+	//
+	// The law is the chip, not one application circuit. Its loop filter, feedback divider and
+	// timing parts are the packet's own components; `resolveCd4046Timing` reads C1 between pins
+	// 6 and 7 and R1/R2 from pins 11/12 to the chip's VSS node by connectivity, and the entry
+	// leaves all three null. A packet missing C1 or R1 compiles the chip open with an
+	// `ic-not-executed` warning that names the missing part (never a default oscillator).
+	//
+	// **Pin roles are not a `terminalRoleGroups` signature.** Identification is by exact part
+	// id, the strongest rung; the pin map in `cd4046.ts` reads each terminal's whole role token
+	// (`pin9_vco_in` folds to `vcoin`) or its package pin number, and falls back to canonical
+	// 16-pin position only when neither rung names anything -- never a mix.
+	//
+	// The frequency law is ON Semiconductor MC14046B `MC14046B/D` (a pin-for-pin replacement
+	// for the CD4046B, per that datasheet's own first page) Figure 2 "Design Information",
+	// p.4: fmin = 1/(R2*(C1+32 pF)), fmax = 1/(R1*(C1+32 pF)) + fmin, linearly interpolated
+	// across VCO IN from VSS to VDD. The TI datasheet states the same characteristic only as
+	// curves (Fig. 4 p.3-127 center frequency, Fig. 6 p.3-128 frequency offset); the report at
+	// `~/patches-open/into-the-unknown-chip-operators-2026-11-28/` records the points read off
+	// Fig. 4 and this law's error against them. MC14046B's note that calculated component
+	// values may be "in error by as much as a factor of 4" is why the law is marked an
+	// approximation in `types.ts` rather than a calibrated fit.
+	//
+	// Other cited part facts, all from SCHS043B: the 32 pF is in the equation above; the 1.8 V
+	// source-follower offset is the static table's "Offset Voltage (VCOIN - VDEMOD), RS > 10 k:
+	// 1.8 V typ, 2.5 V max", p.3-128; the zener is the datasheet's feature line "A 5.2-V Zener
+	// diode is provided for supply regulation", p.3-124, with 40 ohm dynamic resistance at
+	// IZ = 1 mA, p.3-128.
+	{
+		"partIds": [
+			"CD4046B",
+			"CD4046BE"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [],
+		"firmware": {
+			"firmwareClass": "fixed-function",
+			"basis": [
+				"TI CD4046B (SCHS043B): a CMOS micropower phase-locked loop -- a VCO, two phase comparators, a source-follower demodulator and a supply zener, all fixed analog and logic blocks.",
+				"No instruction stream in the datasheet; the die holds comparators and an oscillator, not a program"
+			]
+		},
+		"model": {
+			"kind": "law",
+			"law": {
+				"kind": "phase-locked-loop",
+				"r1Ohms": null,
+				"r2Ohms": null,
+				"c1Farads": null,
+				"pinCapacitanceFarads": 3.2e-11,
+				"demodOffsetVolts": 1.8,
+				"zenerVolts": 5.2,
+				"zenerOhms": 40
+			}
+		}
+	},
+
 // --- Active Physical Dynamics Compandors (NE570, NE571, SA571) --------------------------------------------------------------
 	//
 	// Pin table verified against `parts/vca-ota/NE570/datasheets/onsemi-ne570-d.pdf` (onsemi

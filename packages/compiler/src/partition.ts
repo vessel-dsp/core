@@ -117,6 +117,10 @@ const NEWTON_BY_LAW_KIND: Readonly<
 	// whose saturation is a mode switch like any railed op-amp. Conservative true:
 	// linear drive still converges in one pass, clipping takes Newton iterations.
 	"power-amp": true,
+	// A CD4046B's VCO phase and both comparators are committed once per sample, but its
+	// internal zener is a piecewise-linear branch read from the iterate, so the stamp is
+	// nonlinear across the pass for the same reason a diode is.
+	"phase-locked-loop": true,
 };
 
 function lawNeedsNewton(law: DeviceLaw): boolean {

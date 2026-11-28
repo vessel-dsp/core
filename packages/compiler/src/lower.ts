@@ -46,6 +46,7 @@ import type {
 } from "./types";
 import { GROUND } from "./types";
 import { foldToken } from "./registry";
+import { cd4046Nodes } from "./cd4046";
 import { LoweringError } from "./errors";
 import {
 	nodeOccurrenceCounts,
@@ -1497,6 +1498,60 @@ export function lowerRegion(
 					floatOhms: law.floatOhms,
 					sensitivity: law.sensitivity,
 				});
+				break;
+			}
+			case "phase-locked-loop": {
+				// The chip's pins by role or package position, and the three timing values
+				// stage 3 read from the packet's own connected parts. A null here means a
+				// caller lowered the registry's unresolved law without stage 3 having
+				// filled it, which is a compiler defect rather than a circuit fact -- refuse
+				// by name rather than invent a default oscillator.
+				if (
+					law.r1Ohms === null ||
+					law.c1Farads === null ||
+					!(law.r1Ohms > 0) ||
+					!(law.c1Farads > 0)
+				) {
+					throw new LoweringError(
+						`phase-locked-loop ${device.id} reached lowering without a resolved R1/C1 timing network`,
+						device.id,
+					);
+				}
+				const pins = cd4046Nodes(device);
+				if (pins.outcome !== "resolved") {
+					throw new LoweringError(
+						`phase-locked-loop ${device.id} has an unresolvable pin: ${pins.reason}`,
+						device.id,
+					);
+				}
+				stamps.push({
+					kind: "phase-locked-loop",
+					signalIn: pins.nodes.signalIn,
+					comparatorIn: pins.nodes.comparatorIn,
+					phasePulses: pins.nodes.phasePulses,
+					pc1Out: pins.nodes.pc1Out,
+					pc2Out: pins.nodes.pc2Out,
+					vcoOut: pins.nodes.vcoOut,
+					vcoIn: pins.nodes.vcoIn,
+					demodOut: pins.nodes.demodOut,
+					inhibit: pins.nodes.inhibit,
+					zener: pins.nodes.zener,
+					vddNode: pins.nodes.vdd,
+					vssNode: pins.nodes.vss,
+					r1Ohms: law.r1Ohms,
+					// 0 is the stamp's "pin 12 open" encoding; the datasheet's R2 is a
+					// positive resistor or absent, and stage 3 refuses zero.
+					r2Ohms: law.r2Ohms ?? 0,
+					c1Farads: law.c1Farads,
+					pinCapacitanceFarads: law.pinCapacitanceFarads,
+					demodOffsetVolts: law.demodOffsetVolts,
+					zenerVolts: law.zenerVolts,
+					zenerOhms: law.zenerOhms,
+					stateIndex: stateCount,
+				});
+				// phase, VCO level, signal logic, comparator logic, comparator-II driver
+				// state, last-advanced sample marker, comparator-I output level.
+				stateCount += 7;
 				break;
 			}
 			case "port-engage": {

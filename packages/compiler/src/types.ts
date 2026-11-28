@@ -1020,6 +1020,65 @@ export type DeviceLaw =
 			/** Series impedance of each driven winding, in ohms. See `SUPPLY_SOURCE_OHMS`. */
 			readonly windingSourceOhms: number;
 	  }
+	| {
+			/**
+			 * The CD4046B micropower phase-locked loop, as the datasheet's block diagram
+			 * draws it: a VCO (pins 4, 5, 6, 7, 9, 11, 12), phase comparator I (pins 2,
+			 * 3, 14), phase comparator II with its phase-pulses indicator (pins 1, 3, 13,
+			 * 14), the VCO-input source follower (pins 9, 10), and the supply zener
+			 * (pin 15). The loop filter, the feedback divider and the timing parts are
+			 * external components the packet already carries -- this law never invents
+			 * them.
+			 *
+			 * **The three timing values are per circuit, not per part.** They are `null`
+			 * in the registry and filled by stage 3 from the packet's own connectivity
+			 * (`resolveCd4046Timing`): C1 between pins 6 and 7, R1 from pin 11 to the
+			 * chip's VSS node, R2 from pin 12 to VSS. R2 is `null` when absent, which the
+			 * datasheet defines as no frequency offset ("resistor R2 enables the VCO to
+			 * have a frequency offset if required", SCHS043B p.3-124). A chip whose C1 or
+			 * R1 cannot be resolved is compiled `open` with an `ic-not-executed` warning
+			 * rather than given a silent default.
+			 *
+			 * **Frequency law, cited.** ON Semiconductor MC14046B (pin-for-pin
+			 * replacement for the CD4046B; its own datasheet says so) Figure 2,
+			 * "Design Information", page 4:
+			 *
+			 *   fmin = 1 / (R2 * (C1 + 32 pF))            (VCO IN = VSS)
+			 *   fmax = 1 / (R1 * (C1 + 32 pF)) + fmin     (VCO IN = VDD)
+			 *
+			 * with the VCO's input voltage interpolating linearly between them. The
+			 * TI datasheet states the same characteristic as curves (SCHS043B Fig. 4
+			 * p.3-127, center frequency at VCO IN = VDD/2 versus C1 for R1 = 10 k,
+			 * 100 k, 1 M at VDD = 5, 10, 15 V; Fig. 6 p.3-128, frequency offset versus C1
+			 * and R2), and the report records the points read off Fig. 4 and the error of
+			 * this fit against them. **It is an approximation**: the MC14046B's own note
+			 * says calculated component values "may be in error by as much as a factor
+			 * of 4".
+			 *
+			 * The +32 pF is the timing pin's own capacitance, stated in that equation. The
+			 * 1.8 V source-follower offset is SCHS043B's static table ("Offset Voltage
+			 * (VCOIN - VDEMOD), RS > 10 k: 1.8 V typ, 2.5 V max", p.3-128). The zener is
+			 * SCHS043B's own feature line, "A 5.2-V Zener diode is provided for supply
+			 * regulation" (p.3-124), with 40 ohm dynamic resistance at 1 mA (p.3-128).
+			 * These four are part facts, so they ride the law rather than being repeated
+			 * as engine constants.
+			 */
+			readonly kind: "phase-locked-loop";
+			/** R1, pin 11 to VSS. `null` in the registry; resolved from the packet. */
+			readonly r1Ohms: number | null;
+			/** R2, pin 12 to VSS; `null` when the pin is open (no offset). */
+			readonly r2Ohms: number | null;
+			/** C1 between pins 6 and 7. `null` in the registry; resolved from the packet. */
+			readonly c1Farads: number | null;
+			/** Internal capacitance added to C1 by the datasheet equation, 32 pF. */
+			readonly pinCapacitanceFarads: number;
+			/** VCO IN minus DEMOD OUT, volts. 1.8 V typical, SCHS043B p.3-128. */
+			readonly demodOffsetVolts: number;
+			/** Internal zener voltage, 5.2 V, SCHS043B p.3-124. */
+			readonly zenerVolts: number;
+			/** Internal zener dynamic resistance, 40 ohm, SCHS043B p.3-128. */
+			readonly zenerOhms: number;
+	  }
 	| { readonly kind: "open" }
 	| {
 			/**
@@ -1730,7 +1789,15 @@ export type OpenIcReason =
 	// open rather than asserting a rail no load can observe.
 	| "charge-pump-output-unloaded"
 	| "registry-open"
-	| "declared-class-without-model";
+	| "declared-class-without-model"
+	/**
+	 * The part is registered with an executable model, but a value that model needs is
+	 * per circuit rather than per part and the packet does not state it. The first case:
+	 * a CD4046B whose C1/R1 timing network cannot be read from its own connectivity.
+	 * The chip is compiled open and the resolution's `insteadOfRefusal` names the missing
+	 * component -- never a silent default oscillator.
+	 */
+	| "per-circuit-model-value-unresolved";
 
 /**
  * Which phase-3 bucket an unmodelled core belongs in (board-p3 row 1).
@@ -2376,6 +2443,61 @@ export type Stamp =
 			readonly pullDownOhms: number;
 			readonly floatOhms: number;
 			readonly sensitivity: number;
+	  }
+	| {
+			/**
+			 * The CD4046B PLL: VCO, both phase comparators, phase pulses, demodulator
+			 * follower and supply zener, in one operator because the blocks share pins
+			 * and state (the VCO output is the comparator input in every PLL, and both
+			 * comparators read the same two pins).
+			 *
+			 * **Every output is driven through a 1-ohm conductance to the VSS pin**, the
+			 * same output impedance the `logic-divider` and `d-flip-flop` stamps use, not
+			 * an auxiliary row. The three-state phase-comparator-II output is expressed by
+			 * lowering that conductance to 1 nS when both drivers are off; the loop
+			 * filter's capacitor then holds the control voltage, which is exactly what
+			 * the datasheet says the open output does ("the voltage on the capacitor of
+			 * the low-pass filter [is held] constant", SCHS043B p.3-128).
+			 *
+			 * The supply pins ride the stamp: every high level is VDD's solved voltage,
+			 * every low is VSS's, and the logic threshold is the solved mid-supply. No
+			 * constant supply is frozen into a program.
+			 *
+			 * **State, seven slots from `stateIndex`:** phase, VCO output level, previous
+			 * signal logic, previous comparator logic, phase-comparator-II driver state
+			 * (0 low, 1 high, 2 high-impedance), last-advanced sample marker, phase
+			 * comparator I output level. The marker is a state slot rather than the C++
+			 * console's `shiftGuard` because `shiftGuard` is indexed by stamp index and
+			 * `stateIndex` is not a stamp index.
+			 *
+			 * The VCO output uses a polyBLEP band-limited square on the accumulated
+			 * phase, so an edge that falls between samples is placed at its sub-sample
+			 * time instead of being quantised to the sample grid. See the consoles'
+			 * `phaseLockedLoopVcoLevel`.
+			 */
+			readonly kind: "phase-locked-loop";
+			readonly signalIn: NodeId;
+			readonly comparatorIn: NodeId;
+			readonly phasePulses: NodeId;
+			readonly pc1Out: NodeId;
+			readonly pc2Out: NodeId;
+			readonly vcoOut: NodeId;
+			readonly vcoIn: NodeId;
+			readonly demodOut: NodeId;
+			readonly inhibit: NodeId;
+			readonly zener: NodeId;
+			readonly vddNode: NodeId;
+			readonly vssNode: NodeId;
+			/** R1 to VSS, ohms, resolved from the packet. Always positive. */
+			readonly r1Ohms: number;
+			/** R2 to VSS, ohms; 0 means the pin is open, which is no offset. */
+			readonly r2Ohms: number;
+			readonly c1Farads: number;
+			readonly pinCapacitanceFarads: number;
+			readonly demodOffsetVolts: number;
+			readonly zenerVolts: number;
+			readonly zenerOhms: number;
+			readonly stateIndex: number;
 	  };
 
 /**
