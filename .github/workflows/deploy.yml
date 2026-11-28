@@ -24,8 +24,9 @@ jobs:
                   bun-version: 1.2.2
             - run: bun install --frozen-lockfile
             - run: bun run typecheck
-            - run: bun run build
-            - run: bun test
+            # The docs build reads package sources through tsconfig.docs.json and needs no
+            # package `dist/` or wasm. `bun run build` and `bun test` need the runtime wasm
+            # (gitignored, built with em++) and run in ci.yml, so they cannot block a deploy.
             - run: bun run build:pages
             - uses: actions/configure-pages@v5
               with:

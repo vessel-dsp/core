@@ -1,0 +1,37 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    verify:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.2.2
+
+            - run: bun install --frozen-lockfile
+
+            # The runtime build copies `src/wasm/`, which is gitignored: it is the C++ console
+            # compiled with em++. Same emsdk version as publish.yml.
+            - uses: mymindstorm/setup-emsdk@v14
+              with:
+                  version: 3.1.74
+
+            - run: bun run --cwd packages/runtime build:wasm
+            - run: bun run typecheck
+            - run: bun run build
+            - run: bun test
