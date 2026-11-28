@@ -1,6 +1,12 @@
 # Release prep: runtime 0.20.6 / chain 0.1.38 / player 0.2.36 (2026-11-28, repair of 0.20.5; compiler 0.23.4 and core 0.19.0 unchanged)
 
-**Status: PREPARED, not published.** Prepared in a fresh clone on branch `release-0206`, on top of `b88ad8f` (the repair) over
+**Status: PUBLISHED 2026-11-28 (owner: "Publish fix, deploy staging", "Fix only, patch release").** Three tags live on npm from main
+`47bb620`, one at a time: `runtime-v0.20.6` (run 46184931846), `chain-v0.1.38` (46185475011), `player-v0.2.36` (46185974671); no
+reruns. The player tarball answered 404 for about five minutes after `npm view` showed the version (registry lag). Checked from an
+empty directory: `npm i @vessel-dsp/player@0.2.36` and `npm ls --all` clean (compiler 0.23.4, core 0.19.0, runtime 0.20.6, chain
+0.1.38); published wasm sha256 `25c393277677255e`. The engine-shift gate re-run on the PUBLISHED packages reads the same as the
+pre-publish run below: IDENTICAL 178, WITHIN-BOUND 31, SHIFTED 9, DEGRADED 0. Website: pins moved and deployed to STAGING only
+(`cd4f0edc`); production not touched. Prepared in a fresh clone on branch `release-0206`, on top of `b88ad8f` (the repair) over
 `7427847` (the 0.20.5 release prep). Compiler 0.23.4 and core 0.19.0 are unchanged and not tagged.
 
 ## What ships
