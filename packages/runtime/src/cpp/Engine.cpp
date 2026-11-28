@@ -4691,11 +4691,6 @@ void Engine::applyStamp(
             // advances the oscillator, and neither does a second Newton iteration.
             const double marker = static_cast<double>(elapsedSamples_) + 1.0;
             if (!dc && state[static_cast<size_t>(stateIdx) + 5] != marker) {
-                // Start the stopped VCO low; see the TS console's comment. This is the
-                // state from which a phase-comparator-II loop can acquire.
-                if (state[static_cast<size_t>(stateIdx) + 5] == 0.0) {
-                    state[static_cast<size_t>(stateIdx)] = 0.5;
-                }
                 state[static_cast<size_t>(stateIdx) + 5] = marker;
                 const double signal = solution[stamp.signalIn];
                 const double comparator = solution[stamp.comparatorIn];
@@ -4711,19 +4706,34 @@ void Engine::applyStamp(
                     (signalLogic == 0.5)
                         ? 0.5
                         : (signalLogic == static_cast<double>(comparatorHigh) ? 0.0 : 1.0);
-                // Phase comparator II: edge-triggered three-state.
+                // Phase comparator II: the datasheet's positive-edge three-state machine.
+                // Mirrors the TS console's comment and SCHA002A Figure 7 / SCHS043B
+                // p.3-126: a positive SIGNAL edge advances n-on -> off -> p-on and holds
+                // at p-on; a positive COMPARATOR edge advances p-on -> off -> n-on and
+                // holds at n-on. Neither edge reads the other input's level, so the
+                // detector is a phase-frequency detector and input duty does not matter.
+                // Coincident edges end at off (the zero-phase-error state).
                 const int signalBit = (signalLogic == 1.0) ? 1 : 0;
                 const int previousSignal = static_cast<int>(state[static_cast<size_t>(stateIdx) + 2]);
                 const int previousComparator = static_cast<int>(state[static_cast<size_t>(stateIdx) + 3]);
                 const bool signalRose = (signalBit == 1 && previousSignal == 0);
                 const bool comparatorRose = (comparatorHigh == 1 && previousComparator == 0);
-                if (signalRose && comparatorHigh == 0) {
-                    state[static_cast<size_t>(stateIdx) + 4] = 1.0;
-                } else if (comparatorRose && signalBit == 0) {
-                    state[static_cast<size_t>(stateIdx) + 4] = 0.0;
-                } else if ((signalRose && comparatorHigh == 1) ||
-                           (comparatorRose && signalBit == 1)) {
+                if (signalRose && comparatorRose) {
                     state[static_cast<size_t>(stateIdx) + 4] = 2.0;
+                } else if (signalRose) {
+                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 4]);
+                    if (driver == 0) {
+                        state[static_cast<size_t>(stateIdx) + 4] = 2.0;
+                    } else if (driver == 2) {
+                        state[static_cast<size_t>(stateIdx) + 4] = 1.0;
+                    }
+                } else if (comparatorRose) {
+                    const int driver = static_cast<int>(state[static_cast<size_t>(stateIdx) + 4]);
+                    if (driver == 1) {
+                        state[static_cast<size_t>(stateIdx) + 4] = 2.0;
+                    } else if (driver == 2) {
+                        state[static_cast<size_t>(stateIdx) + 4] = 0.0;
+                    }
                 }
                 state[static_cast<size_t>(stateIdx) + 2] = static_cast<double>(signalBit);
                 state[static_cast<size_t>(stateIdx) + 3] = static_cast<double>(comparatorHigh);

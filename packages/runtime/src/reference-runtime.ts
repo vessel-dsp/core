@@ -7311,14 +7311,6 @@ export class ReferenceRuntime {
 				// advance the oscillator twice. A DC operating-point pass (`dc`) never
 				// advances it either: the phase is circuit memory, not a bias point.
 				if (!dc && (state[stateIdx + 5] ?? 0) !== marker) {
-					// A real VCO stopped at zero control sits at *some* output state; the
-					// datasheet does not say which. Starting low is the state that lets a
-					// phase-comparator-II loop start at all: with the comparator low, the
-					// first signal edge turns the p driver on and charges the loop filter.
-					// (Starting high leaves PC II high-impedance and the loop deadlocked.)
-					if ((state[stateIdx + 5] ?? 0) === 0) {
-						state[stateIdx] = 0.5;
-					}
 					state[stateIdx + 5] = marker;
 					const signal = solution[stamp.signalIn] ?? 0.0;
 					const comparator = solution[stamp.comparatorIn] ?? 0.0;
@@ -7341,26 +7333,45 @@ export class ReferenceRuntime {
 							: signalLogic === comparatorHigh
 								? 0.0
 								: 1.0;
-					// Phase comparator II: edge-triggered, three-state. A positive signal edge
-					// while the comparator is low turns the p driver on; a positive comparator
-					// edge while the signal is low turns the n driver on; the edge that finds
-					// the other input already high turns both off (high impedance). See the
-					// datasheet's phase-comparator-II description, SCHS043B p.3-126-128.
+					// Phase comparator II: the datasheet's positive-edge three-state machine
+					// (SCHA002A Figure 7, p.9; SCHS043B p.3-126). A positive SIGNAL edge
+					// advances n-on -> off -> p-on and holds at p-on; a positive COMPARATOR
+					// edge advances p-on -> off -> n-on and holds at n-on. Neither edge reads
+					// the other input's level, which is what makes the detector a
+					// phase-FREQUENCY detector and its behaviour independent of input duty.
+					//
+					// The figure's twelve states are (driver state) x (tracked input levels):
+					// n-on = 2 (0,1), 4 (0,0), 10 (1,1), 12 (1,0); p-on = 3 (1,0), 5 (0,0),
+					// 9 (1,1), 11 (0,1); off = 1 (0,0), 6 (1,1), 7 (0,1), 8 (1,0). Falling
+					// edges only move between the figure states with the same driver; the
+					// driver changes exactly on the positive edges above.
+					//
+					// Coincident rising edges (both in one sample) end at off: the figure
+					// assumes one transition at a time and cannot order them, and off is the
+					// zero-phase-error result, so choosing an arbitrary order would bias the
+					// loop by up to one sample every cycle.
 					const signalBit = signalLogic === 1 ? 1 : 0;
 					const previousSignal = state[stateIdx + 2] ?? 0;
 					const previousComparator = state[stateIdx + 3] ?? 0;
 					const signalRose = signalBit === 1 && previousSignal === 0;
 					const comparatorRose =
 						comparatorHigh === 1 && previousComparator === 0;
-					if (signalRose && comparatorHigh === 0) {
-						state[stateIdx + 4] = 1;
-					} else if (comparatorRose && signalBit === 0) {
-						state[stateIdx + 4] = 0;
-					} else if (
-						(signalRose && comparatorHigh === 1) ||
-						(comparatorRose && signalBit === 1)
-					) {
+					if (signalRose && comparatorRose) {
 						state[stateIdx + 4] = 2;
+					} else if (signalRose) {
+						const driver = state[stateIdx + 4] ?? 0;
+						if (driver === 0) {
+							state[stateIdx + 4] = 2;
+						} else if (driver === 2) {
+							state[stateIdx + 4] = 1;
+						}
+					} else if (comparatorRose) {
+						const driver = state[stateIdx + 4] ?? 0;
+						if (driver === 1) {
+							state[stateIdx + 4] = 2;
+						} else if (driver === 2) {
+							state[stateIdx + 4] = 0;
+						}
 					}
 					state[stateIdx + 2] = signalBit;
 					state[stateIdx + 3] = comparatorHigh;
