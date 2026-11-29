@@ -1,3 +1,4 @@
+import { propertyStringValue } from "./properties";
 import type { CircuitDocument, Point } from "./types";
 
 export type NodeId = number;
@@ -136,6 +137,8 @@ function pointOnLeadAxis(p: Point, lead: LeadAxis): boolean {
 
 function unionLeadTaps(uf: UnionFind, doc: CircuitDocument): void {
 	for (const component of doc.components) {
+		// A package that declares its devices has its pins wherever each unit is drawn: its origin is not a body they lead to.
+		if ((component.devices?.length ?? 0) > 0) continue;
 		for (const terminal of component.terminals) {
 			const lead = computeLeadAxis(terminal.position, component.origin);
 			if (lead === null) {
@@ -155,6 +158,22 @@ function unionLeadTaps(uf: UnionFind, doc: CircuitDocument): void {
 					}
 				}
 			}
+		}
+	}
+}
+
+/** Net labels (`named-wire`) that carry the same `WireName` are one net, as LiveSPICE reads them. */
+function unionNetLabels(uf: UnionFind, doc: CircuitDocument): void {
+	const firstByName = new Map<string, string>();
+	for (const component of doc.components) {
+		if (component.kind !== "named-wire") continue;
+		const name = propertyStringValue(component.properties.WireName);
+		if (name === null || name.length === 0) continue;
+		for (const terminal of component.terminals) {
+			const key = pointKey(terminal.position);
+			const first = firstByName.get(name);
+			if (first === undefined) firstByName.set(name, key);
+			else uf.union(first, key);
 		}
 	}
 }
@@ -216,6 +235,7 @@ export function resolveConnectivity(doc: CircuitDocument): Connectivity {
 
 	unionTJunctions(uf, doc);
 	unionLeadTaps(uf, doc);
+	unionNetLabels(uf, doc);
 
 	const first = groundPoints[0];
 	if (first !== undefined) {
