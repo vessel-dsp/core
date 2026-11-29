@@ -1,6 +1,6 @@
 # Release prep: core 0.19.1 / compiler 0.23.6 / runtime 0.20.8 / chain 0.1.40 / player 0.2.38 (2026-11-29, net labels join by name; multi-unit packages take no lead taps)
 
-**Status: PREPARED, not published.** Owner, 2026-11-29: "push to production and staging". Change commit `95a7916` on top of `aa3e845` (the 0.23.5 record).
+**Status: PUBLISHED 2026-11-29 (website staging and production).** Owner, 2026-11-29: "push to production and staging". Change commit `95a7916` on top of `aa3e845` (the 0.23.5 record); release commit `cd7eb08` on main. Tags pushed one at a time, each after the previous package was on npm.
 
 ## What ships
 
@@ -25,6 +25,17 @@ stompbox re-pins core in the repository and keeps 0.6.17 (not published). The ot
 - No hardware comparison, no browser or phone measurement, no hardware ratchet.
 - Wasm byte identity with CI's emcc.
 
-## Publish order
+## After publishing
+
+- npm (UTC): core 0.19.1 16:48:24, compiler 0.23.6 16:51:45, runtime 0.20.8 16:56:50, chain 0.1.40 17:00:37, player 0.2.38 17:05:51.
+- Empty-directory `npm install` of the published versions resolves core 0.19.1 / compiler 0.23.6 / runtime 0.20.8 / chain 0.1.40 with a clean `npm ls`; `v2_dsp.wasm` sha256 `25c393277677255e`, the same bytes as published 0.20.7.
+- Engine-shift gate on the published packages, WASM console, 219 documents (artifacts `71c2b49e0` in a clean sparse clone, the website's templates and seeded pedals, and the phaser circuit), self-check PASS both times:
+  - against 0.23.5 / 0.20.7 / 0.1.39 / 0.2.37: **IDENTICAL 219, SHIFTED 0, DEGRADED 0** (only core files differ among compiler, runtime and core, so nothing needed rendering).
+  - against the live production engine 0.23.3 / 0.20.4 / 0.1.36 / 0.2.34 (served wasm hash equalled that engine): **IDENTICAL 178, WITHIN-BOUND 30, SHIFTED 11, DEGRADED 0**: the ten of the 0.23.5 record plus the new phaser circuit.
+- Browser player proof (headless Chromium, published and live player worklet + wasm): fails identically on both (tight bound exceeded on every leg, correlation 1.0000, audible in all windows); no leg fails only on the published one.
+- Website deployed with these pins: staging `d4c12786-6ca1-4c7c-88c1-2f1b3809254d` (was `2c71cd90`), production `b68a9ccc-94b0-4a1f-ae79-83f4dd598972` (was `e8a51fbf`).
+- Not proven: hardware comparison, listening, phone or Safari.
+
+## Publish order (done)
 
 Tags from main, one at a time, each after the previous is on npm: `v0.19.1`, `compiler-v0.23.6`, `runtime-v0.20.8`, `chain-v0.1.40`, `player-v0.2.38`.
