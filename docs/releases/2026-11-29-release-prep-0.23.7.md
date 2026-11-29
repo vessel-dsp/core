@@ -1,6 +1,10 @@
 # Release prep: compiler 0.23.7 / runtime 0.20.9 / chain 0.1.41 / player 0.2.39 (2026-11-29, BC550B registry row)
 
-**Status: PREP (not published).** One registry row plus the version, pin, changelog and test edits. Core 0.19.1 unchanged, not tagged.
+**Status: PUBLISHED 2026-11-29.** Four tags live on npm, published by CI with provenance from
+main `ca401f3`, one at a time, each after the previous was visible on the registry:
+`compiler-v0.23.7`, then `runtime-v0.20.9`, `chain-v0.1.41` and `player-v0.2.39`.
+Checked from an empty directory: the four install with a clean `npm ls --all` (core 0.19.1 deduped).
+The workbench pin is not moved and nothing is deployed.
 
 ## What ships
 
