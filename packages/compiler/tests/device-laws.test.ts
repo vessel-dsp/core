@@ -1630,19 +1630,50 @@ describe("a CMOS gate the source split out of a hex-inverter package", () => {
 		expect(resolution?.outcome).toBe("law");
 		const law = resolution?.outcome === "law" ? resolution.law : undefined;
 		expect(law?.kind).toBe("inverter");
-		return law as { kind: "inverter"; thresholdVolts?: number; transconductance: number };
+		return law as {
+			kind: "inverter";
+			thresholdVolts?: number;
+			transconductance: number;
+			nThresholdVolts?: number;
+			nTransconductance?: number;
+			nSubthresholdVolts?: number;
+		};
 	}
 
-	it("takes the cited threshold of an RCA-lineage part from its package entry", () => {
-		expect(inverterLaw(gate("U3.G1", "CD4069")).thresholdVolts).toBe(1.5);
-		expect(inverterLaw(gate("U3.G1", "CD4069UBE")).thresholdVolts).toBe(1.5);
+	it("takes the cited N-channel values from its package entry and keeps the P values shared", () => {
+		for (const partId of ["CD4069", "CD4069UBE"]) {
+			const law = inverterLaw(gate("U3.G1", partId));
+			expect(law.thresholdVolts).toBe(1.5);
+			expect(law.transconductance).toBe(0.005);
+			expect(law.nThresholdVolts).toBe(1.43);
+			expect(law.nTransconductance).toBe(1.45e-3);
+			expect(law.nSubthresholdVolts).toBe(0.10254);
+		}
 	});
 
-	it("leaves a part the ruling does not cover on the 2 V class default", () => {
-		expect(inverterLaw(gate("U2.G1", "MC14069UB")).thresholdVolts).toBe(2);
+	it("leaves a part the ruling does not cover on the 2 V class default with no N overrides", () => {
+		const law = inverterLaw(gate("U2.G1", "MC14069UB"));
+		expect(law.thresholdVolts).toBe(2);
+		expect(law.nThresholdVolts).toBeUndefined();
+		expect(law.nTransconductance).toBeUndefined();
+		expect(law.nSubthresholdVolts).toBeUndefined();
 	});
 
-	it("keeps a threshold the document itself states", () => {
-		expect(inverterLaw(gate("U3.G1", "CD4069", { thresholdVolts: 1.2 })).thresholdVolts).toBe(1.2);
+	it("keeps a shared threshold the document itself states, on both channels", () => {
+		const law = inverterLaw(gate("U3.G1", "CD4069", { thresholdVolts: 1.2 }));
+		expect(law.thresholdVolts).toBe(1.2);
+		expect(law.nThresholdVolts).toBe(1.2);
+	});
+
+	it("keeps a shared transconductance and subthreshold the document itself states, on both channels", () => {
+		const law = inverterLaw(
+			gate("U3.G1", "CD4069", {
+				transconductance: 2e-3,
+				subthresholdVolts: 0.05,
+			}),
+		);
+		expect(law.transconductance).toBe(2e-3);
+		expect(law.nTransconductance).toBe(2e-3);
+		expect(law.nSubthresholdVolts).toBe(0.05);
 	});
 });

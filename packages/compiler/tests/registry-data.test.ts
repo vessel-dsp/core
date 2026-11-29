@@ -1307,31 +1307,55 @@ describe("TL07x orderable ids (owner request 2026-11-27)", () => {
 	});
 });
 
-describe("CMOS hex inverter N-channel threshold (owner ruling 2026-11-27)", () => {
+describe("CMOS hex inverter N-channel values (owner ruling 2026-11-28)", () => {
 	const sectionLaws = (partId: string) => {
 		const entry = registryEntryFor(pedalPartCatalog, { partId, evidence: "exact-part" });
 		if (entry === null || entry.model.kind !== "sections") return null;
 		return { entry, laws: entry.model.sections.map((section) => section.law) };
 	};
 
-	it("states the cited RCA threshold on every section of the RCA-lineage ids, and cites only that", () => {
+	it("states the cited N-channel values on every section of the RCA-lineage ids, with the P values unchanged", () => {
 		for (const partId of ["CD4069", "CD4069UBE"]) {
 			const found = sectionLaws(partId);
 			expect(found?.laws).toHaveLength(6);
 			for (const law of found?.laws ?? []) {
 				expect(law.kind).toBe("inverter");
-				expect((law as { thresholdVolts?: number }).thresholdVolts).toBe(1.5);
+				const inverter = law as {
+					thresholdVolts?: number;
+					transconductance: number;
+					nThresholdVolts?: number;
+					nTransconductance?: number;
+					nSubthresholdVolts?: number;
+				};
+				expect(inverter.thresholdVolts).toBe(1.5);
+				expect(inverter.transconductance).toBe(0.005);
+				expect(inverter.nThresholdVolts).toBe(1.43);
+				expect(inverter.nTransconductance).toBe(1.45e-3);
+				expect(inverter.nSubthresholdVolts).toBe(0.10254);
 			}
-			expect(found?.entry.citedParams).toEqual(["thresholdVolts"]);
+			expect(found?.entry.citedParams).toEqual([
+				"thresholdVolts",
+				"transconductance",
+				"subthresholdVolts",
+			]);
 		}
 	});
 
-	it("leaves the Motorola and HC ids on the 2 V class default the ruling does not cover", () => {
+	it("leaves the Motorola and HC ids on the 2 V class default with no N overrides", () => {
 		for (const partId of ["MC14069UB", "MC14069UBP", "74HCU04", "74HCU04N"]) {
 			const found = sectionLaws(partId);
 			expect(found?.laws).toHaveLength(6);
 			for (const law of found?.laws ?? []) {
-				expect((law as { thresholdVolts?: number }).thresholdVolts).toBe(2);
+				const inverter = law as {
+					thresholdVolts?: number;
+					nThresholdVolts?: number;
+					nTransconductance?: number;
+					nSubthresholdVolts?: number;
+				};
+				expect(inverter.thresholdVolts).toBe(2);
+				expect(inverter.nThresholdVolts).toBeUndefined();
+				expect(inverter.nTransconductance).toBeUndefined();
+				expect(inverter.nSubthresholdVolts).toBeUndefined();
 			}
 		}
 	});
@@ -1351,10 +1375,24 @@ describe("CMOS hex inverter N-channel threshold (owner ruling 2026-11-27)", () =
 		}
 	});
 
-	it("keeps the cited record's source naming the mirror and the ruling", () => {
-		const param = cmosHexInverterNmosRecords[0]?.params.thresholdVolts;
-		expect(param?.value).toBe(1.5);
-		expect(param?.source).toContain("MIRROR");
-		expect(param?.source).toContain("CMS-272");
+	it("keeps the cited record's source naming the chart, the handle and the by-eye derivation", () => {
+		const record = cmosHexInverterNmosRecords[0];
+		const threshold = record?.params.thresholdVolts;
+		const transconductance = record?.params.transconductance;
+		const subthreshold = record?.params.subthresholdVolts;
+		expect(threshold?.value).toBe(1.43);
+		expect(transconductance?.value).toBe(1.45e-3);
+		expect(subthreshold?.value).toBe(0.10254);
+		for (const param of [threshold, transconductance, subthreshold]) {
+			expect(param?.basis).toBe("community");
+			expect(param?.sourceKind).toBe("published-measurement");
+			expect(param?.author).toContain("dylan159");
+			expect(param?.url).toBe("https://www.freestompboxes.org/viewtopic.php?t=32247");
+			expect(param?.source).toContain("dylan159");
+			expect(param?.source).toContain("Admit Dylan's chart now");
+		}
+		expect(threshold?.source).toContain("2.90 mS/V");
+		expect(transconductance?.source).toContain("1.45e-3");
+		expect(subthreshold?.source).toContain("0.10254");
 	});
 });

@@ -225,18 +225,31 @@ function entryIdsOf(record: PartDataEntry): readonly string[] {
 }
 
 /**
- * The six-inverter `sections` entry for a CMOS hex inverter whose N-channel threshold is a
+ * The six-inverter `sections` entry for a CMOS hex inverter whose N-channel values are a
  * cited record (`cmosHexInverterNmosRecords`). Section terminals are the package pairing
  * cross-checked 2026-09-05 against mxr-micro-flanger (in/out, then pin 14 VDD and pin 7 VSS shared,
- * mirrored half included). Transconductance is the class default the unregistered path stamps,
- * repeated by value for the reason given above; the record states the threshold only, so
- * `citedParams` says so.
+ * mirrored half included).
+ *
+ * The record states the N-channel values only. The P-channel of these ids keeps the
+ * RCA-lineage 1.5 V (owner ruling 2026-11-27), the class transconductance 5e-3 and the
+ * hard cutoff; those are the law's shared fields, and the record's note carries the RCA
+ * citation. A part with no N-channel record (MC14069UB, 74HCU04, CD4009, CD4007) keeps the
+ * same shared fields for both channels, so its program is unchanged. `citedParams` lists
+ * the three N-channel parameters the record states; the P-channel constants are not
+ * record parameters and are deliberately not claimed as cited.
  */
 function cmosHexInverterEntry(record: PartDataEntry): PartEntry {
-	const thresholdVolts = citedValueOf(record, "thresholdVolts");
-	if (record.class !== "mosfet" || thresholdVolts === undefined) {
+	const nThresholdVolts = citedValueOf(record, "thresholdVolts");
+	const nTransconductance = citedValueOf(record, "transconductance");
+	const nSubthresholdVolts = citedValueOf(record, "subthresholdVolts");
+	if (
+		record.class !== "mosfet" ||
+		nThresholdVolts === undefined ||
+		nTransconductance === undefined ||
+		nSubthresholdVolts === undefined
+	) {
 		throw new Error(
-			`${record.partIds.join(",")}: a CMOS hex-inverter entry needs a mosfet record that states thresholdVolts`,
+			`${record.partIds.join(",")}: a CMOS hex-inverter entry needs a mosfet record that states thresholdVolts, transconductance and subthresholdVolts`,
 		);
 	}
 	const gates: readonly (readonly [number, number])[] = [
@@ -256,7 +269,17 @@ function cmosHexInverterEntry(record: PartDataEntry): PartEntry {
 		model: {
 			kind: "sections",
 			sections: gates.map(([input, output]) => ({
-				law: { kind: "inverter", transconductance: 0.005, thresholdVolts },
+				law: {
+					kind: "inverter",
+					// P-channel: RCA CMS-272 p4 "typically 1.5 volts" (owner ruling 2026-11-27)
+					// and the class transconductance with the hard cutoff.
+					transconductance: 0.005,
+					thresholdVolts: 1.5,
+					// N-channel: the cited record.
+					nThresholdVolts,
+					nTransconductance,
+					nSubthresholdVolts,
+				},
 				terminals: [input, output, 13, 6],
 			})),
 			pinout: Array.from({ length: 14 }, () => null),

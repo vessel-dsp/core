@@ -1067,6 +1067,15 @@ export type DeviceLaw =
 			readonly transconductance: number;
 			readonly biasVolts?: number;
 			readonly thresholdVolts?: number;
+			/**
+			 * N-channel overrides for the complementary pair. Absent fields keep the shared
+			 * `thresholdVolts` / `transconductance` and the hard cutoff, which is what every
+			 * inverter catalog entry stated before the CD4069 N-channel record existed.
+			 * The P-channel stamp always reads the shared fields and `subthresholdVolts: 0`.
+			 */
+			readonly nThresholdVolts?: number;
+			readonly nTransconductance?: number;
+			readonly nSubthresholdVolts?: number;
 	  }
 	| {
 			/** CMOS NAND Logic Gate: output is high (VDD) if not both inputs are high. */

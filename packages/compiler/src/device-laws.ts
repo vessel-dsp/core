@@ -3122,6 +3122,11 @@ function resolveDevice(
 	// A registered part's numbers reach a source-declared device here; see
 	// `packageDeviceParameters`. A no-op for every device that did not come from a `devices:`
 	// declaration, which today is all of them.
+	//
+	// The pre-merge parameters are kept because a document that states a parameter itself
+	// must still win over the package's N-channel refinement: the inverter case below reads
+	// this object, not the merged one, for the N overrides.
+	const declaredParameters = device.parameters;
 	const fromRegistry = packageDeviceParameters(device, registry);
 	if (Object.keys(fromRegistry).length > 0) {
 		device = {
@@ -3803,7 +3808,23 @@ function resolveDevice(
 		}
 		case "ota":
 			return otaDeviceClassLaw(device);
-		case "inverter":
+		case "inverter": {
+			// The N-channel refinements come from the package entry, but a document that states
+			// the shared parameter itself still wins: `declaredParameters` is the pre-merge
+			// object, so an explicit threshold/transconductance applies to both channels exactly
+			// as it did before the N override existed.
+			const nThresholdVolts =
+				declaredParameters.nThresholdVolts ??
+				declaredParameters.thresholdVolts ??
+				device.parameters.nThresholdVolts;
+			const nTransconductance =
+				declaredParameters.nTransconductance ??
+				declaredParameters.transconductance ??
+				device.parameters.nTransconductance;
+			const nSubthresholdVolts =
+				declaredParameters.nSubthresholdVolts ??
+				declaredParameters.subthresholdVolts ??
+				device.parameters.nSubthresholdVolts;
 			return {
 				outcome: "law",
 				device: device.id,
@@ -3812,8 +3833,16 @@ function resolveDevice(
 					transconductance: device.parameters.transconductance ?? 5e-3,
 					biasVolts: device.parameters.biasVolts ?? 4.5,
 					thresholdVolts: device.parameters.thresholdVolts ?? 2.0,
+					...(nThresholdVolts === undefined ? {} : { nThresholdVolts }),
+					...(nTransconductance === undefined
+						? {}
+						: { nTransconductance }),
+					...(nSubthresholdVolts === undefined
+						? {}
+						: { nSubthresholdVolts }),
 				},
 			};
+		}
 		case "nand-gate":
 			return {
 				outcome: "law",
