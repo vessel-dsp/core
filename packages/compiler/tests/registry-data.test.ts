@@ -944,13 +944,13 @@ describe("wave-4 fill inventory", () => {
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
-		expect(bjtRegistryRecords).toHaveLength(124);
+		expect(bjtRegistryRecords).toHaveLength(125);
 		expect(diodeRegistryRecords).toHaveLength(24);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(33 + 124 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
+		expect(partRegistryData).toHaveLength(33 + 125 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
@@ -1107,7 +1107,7 @@ describe("cross-source corroboration census (2026-11-03)", () => {
 	);
 
 	it("carries a KiCad-Spice-Library corroboration on every parameter a card agreed with (within 2x)", () => {
-		expect(withCorroboration).toHaveLength(112);
+		expect(withCorroboration).toHaveLength(113);
 		for (const { param } of withCorroboration) {
 			expect(param.corroboration).toContain(KSL);
 			expect(param.corroboration).toContain("/blob/a8688952bcaab19f567bc4db237b60bde03ef310/Models/");
