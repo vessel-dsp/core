@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (core)
+## core 0.19.1 / compiler 0.23.6 / runtime 0.20.8 / chain 0.1.40 / player 0.2.38
 
-**Drawn wiring reads two more things the way a schematic means them (`resolveConnectivity`; not published).** Net labels (`named-wire`) with the same `WireName` are now one net, as LiveSPICE reads them. A part that declares `devices` (a multi-unit package such as a CD4069) no longer takes lead taps: its pins stand wherever each unit is drawn, so a wire end between a pin and the part's origin is not on that pin. Of 460 distinct `.vdsp` / `.schx` / `.asc` files compared with the previous reading, four change: two LiveSPICE fixtures and one `.vdsp` converted from LiveSPICE gain their label joins, and the new PUP 6 drawing reads as its netlist. No file's declared node ledger changes. `.asc` imports are unaffected: LTspice flags carry no `WireName`.
+**Drawn wiring reads two more things the way a schematic means them (core 0.19.1, `resolveConnectivity`; compiler 0.23.6, runtime 0.20.8, chain 0.1.40 and player 0.2.38 only re-pin exactly).** Net labels (`named-wire`) with the same `WireName` are now one net, as LiveSPICE reads them. A part that declares `devices` (a multi-unit package such as a CD4069) no longer takes lead taps: its pins stand wherever each unit is drawn, so a wire end between a pin and the part's origin is not on that pin. Of 460 distinct `.vdsp` / `.schx` / `.asc` files compared with the previous reading, four change their geometric reading: two LiveSPICE fixtures and one `.vdsp` converted from LiveSPICE gain their label joins, and a six-stage phaser drawn with separate gates and net labels reads as its netlist. No file's declared node ledger changes. `.asc` imports are unaffected: LTspice flags carry no `WireName`. Why: a schematic drawn with net flags and with the six gates of a CD4069 apart was re-read as 69 nets instead of 52 when an editor saved it. No engine source, `Program`, stamp or API change.
 
 ## core 0.19.0 / compiler 0.23.5 / runtime 0.20.7 / chain 0.1.39 / player 0.2.37
 
