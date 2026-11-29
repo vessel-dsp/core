@@ -1,6 +1,6 @@
 {
   "name": "@vessel-dsp/runtime",
-  "version": "0.20.6",
+  "version": "0.20.7",
   "description": "Real-time MNA simulation runtime and solver console for VesselDSP Program ROMs.",
   "keywords": [
     "guitar-pedal",
@@ -58,7 +58,7 @@
     "generate-kernels": "bun scripts/generate-kernels.ts"
   },
   "dependencies": {
-    "@vessel-dsp/compiler": "0.23.4"
+    "@vessel-dsp/compiler": "0.23.5"
   },
   "publishConfig": {
     "access": "public"
