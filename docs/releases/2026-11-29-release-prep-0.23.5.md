@@ -1,6 +1,6 @@
 # Release prep: compiler 0.23.5 / runtime 0.20.7 / chain 0.1.39 / player 0.2.37 (2026-11-29, CD4069 N-channel from the author's measured chart)
 
-**Status: PREPARED, not published.** Owner: "Admit Dylan's chart now" (2026-11-28), "C is better then E" (the gradual turn-on, by ear), then "release" (2026-11-29). Prepared in a fresh clone on branch `release-0235`, on top of `11c4562` (the change) over `6993b27` (the 0.20.6 record). Core 0.19.0 unchanged, not tagged.
+**Status: PUBLISHED 2026-11-29 (staging website only; production not deployed).** Owner: "Admit Dylan's chart now" (2026-11-28), "C is better then E" (the gradual turn-on, by ear), then "release" (2026-11-29). Prepared in a fresh clone on branch `release-0235`, on top of `11c4562` (the change) over `6993b27` (the 0.20.6 record); release commit `c97f1c9` on main. Tags pushed one at a time, each after the previous was on npm: `compiler-v0.23.5` (npm 09:27Z), `runtime-v0.20.7` (09:32Z), `chain-v0.1.39` (09:36Z), `player-v0.2.37` (09:40Z). Core 0.19.0 unchanged, not tagged.
 
 ## What ships
 
@@ -29,6 +29,15 @@ Sourcing report (worker, read-only, 2026-11-28; not committed): every manufactur
 
 In the fresh clone, with the version edits and exact pins in place: `bun install --frozen-lockfile`, `bun run typecheck`, `bun run --cwd packages/runtime build:wasm`, `bun run build` exit 0; `bun test` 2846 pass, 0 fail (after the WASM build).
 
+## After publishing
+
+- Empty-directory `npm install` of the four published versions resolves compiler 0.23.5, runtime 0.20.7, chain 0.1.39, core 0.19.0; wasm sha256 `25c393277677255e`, the same bytes as published 0.20.6.
+- Engine-shift gate on the published packages, WASM console, 218 documents, artifacts `71c2b49e0` in a clean sparse clone (this replaces the working-tree corpus used before publishing) plus the website's templates and seeded pedals, self-check PASS both times:
+  - against the live staging engine (0.23.4 / 0.20.6 / 0.1.38 / 0.2.36): **IDENTICAL 217, SHIFTED 1** (`amps/sunn-beta-lead`, figures as above), **DEGRADED 0**.
+  - against the live production engine (0.23.3 / 0.20.4 / 0.1.36 / 0.2.34; served wasm hash equals that engine): **IDENTICAL 178, WITHIN-BOUND 30, SHIFTED 10, DEGRADED 0**. The ten are `sunn-beta-lead` and the nine of the 0.20.6 release record (`boss-bf-3` extracted-nets candidate -4.40 dB at 0.1 V; `boss-tr-2`, `boss-mt-2`, `boss-tw-1`, `moogerfooger-mf-102` residuals; `boss-hm-2`, `ibanez-ts808`, `pro-co-rat`, `pro-co-rat-2-v4b-op07cp` silence only).
+- PUP 6 (committed fixture, published packages, WASM console under Bun, 700 Hz tone, 14 s after 8 s settle): share of time the output phase sits within 10 % of its resting end, 0.23.4 -> 0.23.5: 60 -> 5 % at BIAS 0, 74 -> 24 % at BIAS 0.10 (the page default), 92 -> 22 % at 0.16; static -> sweeping at 0.20. Real-time load with a plucked signal 33-34 % (33-35 % before), 45 % on an 8 kHz tone case (32 % before); no block over budget on 0.23.5.
+- Website staging deployed with these pins: `141f245a-e57c-496c-9b95-b530f35ff777` (was `0687a9f0`). The owner's listen is still owed.
+
 ## Not proven here
 
 - No hardware comparison: the values come from one hobbyist's chart of two chips, read by eye.
@@ -36,6 +45,6 @@ In the fresh clone, with the version edits and exact pins in place: `bun install
 - No browser or phone measurement; no hardware ratchet.
 - Wasm byte identity with CI's emcc.
 
-## Publish order
+## Publish order (done)
 
 Tags from main, one at a time, each after the previous is on npm: `compiler-v0.23.5`, `runtime-v0.20.7`, `chain-v0.1.39`, `player-v0.2.37`.
