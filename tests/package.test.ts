@@ -952,7 +952,7 @@ describe("release metadata", () => {
 		expect(controlUiDistTypes).toContain("ControlUiThemeProvider");
 		expect(controlUiDistTypes).toContain("createControlUiState");
 		expect(changelog).toStartWith(
-			"# Changelog\n\n## core 0.19.1 / compiler 0.23.6 / runtime 0.20.8 / chain 0.1.40 / player 0.2.38\n\n",
+			"# Changelog\n\n## core 0.19.1 / compiler 0.23.7 / runtime 0.20.9 / chain 0.1.41 / player 0.2.39\n\n",
 		);
 		expect(changelog).toContain("## compiler 0.5.0 / runtime 0.5.0 / chain 0.1.8 / player 0.2.6");
 		expect(changelog).toContain("## runtime 0.4.1 / chain 0.1.7 / player 0.2.5");
