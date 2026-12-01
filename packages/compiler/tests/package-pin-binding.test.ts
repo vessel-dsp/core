@@ -459,6 +459,7 @@ describe("package-pin binding: every stated table executes (row 22)", () => {
 	const duals: TableCase[] = [];
 	const quads: TableCase[] = [];
 	const others: { label: string; numbers: string[] }[] = [];
+	const shells: { label: string; part: string; numbers: string[] }[] = [];
 	type SingleCase = {
 		label: string;
 		part: string;
@@ -474,6 +475,13 @@ describe("package-pin binding: every stated table executes (row 22)", () => {
 		if (stated === undefined) continue;
 		const part = entry.partIds[0];
 		if (part === undefined) continue;
+		// An empty-sections entry is a presence shell: its pin table is real and must
+		// bind, but it compiles no element, so it has its own control below rather than
+		// the LM386 one.
+		if (model.sections.length === 0) {
+			shells.push({ label: part, part, numbers: [...stated.numbers] });
+			continue;
+		}
 		if (stated.packagePins !== undefined) {
 			if (
 				model.sections.length !== 1 ||
@@ -840,6 +848,46 @@ ${extra}`;
 				throw new Error(`new table shape needs its own control: ${table.label}`);
 			const { warnings } = compileOk(lm386Doc(table.numbers));
 			expect(droppedChips(warnings)).toEqual([]);
+		});
+	}
+
+	// Empty-sections presence shells: the package pin table is real and binds, but the entry
+	// compiles no element by design. The circuit must still compile, and the chip must be
+	// named by its own typed warning (`non-executable-support-shell`), not be refused.
+	function shellDoc(part: string, names: readonly string[], nodes: readonly number[]): string {
+		return `schema: circuit-interchange/v4
+audio:
+  input: IN
+  output: OUT
+  bypass: none
+metadata:
+  name: "Non-executable support shell"
+  description: "A passive link around a chip the engine does not execute."
+  partNumber: ""
+source:
+  format: vdsp
+components:
+${jack("IN", "Circuit.Input", 1)}
+${jack("OUT", "Circuit.Output", 2)}
+${ground()}
+${rail()}
+${resistor("RL", 1, 2, "10k", 10000)}
+${mergedIc(part, names, nodes)}`;
+	}
+
+	for (const shell of shells) {
+		it(`${shell.label}: numbered package compiles as a reported non-executable shell`, () => {
+			const names = [...shell.numbers];
+			// VCC on the rail and GND on ground keep the package in the circuit; the other
+			// pins ride private nodes, which is all a shell can do with them.
+			const nodes = names.map((_, index) => 20 + index);
+			const vcc = names.indexOf("4");
+			const gnd = names.indexOf("12");
+			if (vcc !== -1) nodes[vcc] = 5;
+			if (gnd !== -1) nodes[gnd] = 0;
+			const { warnings } = compileOk(shellDoc(`"${shell.part}"`, names, nodes));
+			expect(droppedChips(warnings)).toEqual([]);
+			expect(warnings.filter((w) => w.code === "non-executable-support-shell")).toHaveLength(1);
 		});
 	}
 });

@@ -23,6 +23,7 @@ import {
 	ledRegistryRecords,
 	mosfetRegistryRecords,
 	opampGainBandwidthAbsent,
+	opampInputBiasAbsent,
 	opampOutputSwingAbsent,
 	opampRegistryRecords,
 	powerAmpRegistryRecords,
@@ -938,7 +939,10 @@ describe("wave-4 fill inventory", () => {
 		// PN200A is a different gain bin), AC125 Ge PNP BF 100 TYP + IS 3.44e-5 (Mullard 2 mA VBE
 		// TYP 105 mV), NTE85 IS 2.52e-14 + BF 173.2 (NTE 100-300 bin); 2N5484 full channel
 		// (Central 0.3-3.0 V and 1.0-5.0 mA midpoints).
-		expect(opampRegistryRecords).toHaveLength(33);
+		// Part-rows task (2026-12-01): one op-amp row (MC33172: GBW TYP 1.8 MHz and the printed
+		// input figures from the vendored onsemi MC33171/D Rev. 14 sheet; its swing pair stays
+		// absent under D4), taking the table to 34.
+		expect(opampRegistryRecords).toHaveLength(34);
 		expect(zenerRegistryRecords).toHaveLength(36);
 		expect(jfetRegistryRecords).toHaveLength(29);
 		expect(regulatorRegistryRecords).toHaveLength(7);
@@ -950,7 +954,7 @@ describe("wave-4 fill inventory", () => {
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(33 + 125 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
+		expect(partRegistryData).toHaveLength(34 + 125 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
@@ -1394,5 +1398,85 @@ describe("CMOS hex inverter N-channel values (owner ruling 2026-11-28)", () => {
 		expect(threshold?.source).toContain("2.90 mS/V");
 		expect(transconductance?.source).toContain("1.45e-3");
 		expect(subthreshold?.source).toContain("0.10254");
+	});
+});
+
+describe("part rows added from the 2026-12-01 datasheets", () => {
+	const entryFor = (partId: string, terminalCount: number) =>
+		registryEntryFor(pedalPartCatalog, { partId, evidence: "exact-part" }, terminalCount);
+
+	it("MC33172P binds the dual 8-pin entry with the printed GBW, gain and input figures", () => {
+		expect(registryOpampGainBandwidth(pedalPartCatalog, "MC33172P")).toBe(1.8e6);
+		const params = findPartRegistryData("MC33172P")?.params;
+		expect(params?.inputBiasCurrentTypAmps?.value).toBe(20e-9);
+		expect(params?.inputBiasCurrentMaxAmps?.value).toBe(100e-9);
+		expect(params?.inputOffsetVoltageMaxVolts?.value).toBe(4.5e-3);
+		expect(params?.inputOffsetCurrentMaxAmps?.value).toBe(20e-9);
+		const record = opampRegistryRecords.find((row) =>
+			row.partIds.some((id) => foldPartId(id) === foldPartId("MC33172P")),
+		);
+		expect(record?.inputBiasDirection?.direction).toBe("out-of-pin");
+		const entry = entryFor("MC33172P", 8);
+		expect(entry?.model.kind).toBe("sections");
+		if (entry?.model.kind !== "sections") return;
+		expect(entry.model.pinout).toHaveLength(8);
+		expect(entry.model.sections).toHaveLength(2);
+		expect(entry.model.packagePinNumbers?.numbers).toEqual([
+			"1",
+			"2",
+			"3",
+			"4",
+			"5",
+			"6",
+			"7",
+			"8",
+		]);
+		for (const section of entry.model.sections) {
+			expect(section.law.kind).toBe("ideal-opamp");
+			if (section.law.kind !== "ideal-opamp") continue;
+			expect(section.law.openLoopGain).toBe(500000);
+			expect(section.law.gainBandwidthHz).toBe(1.8e6);
+			// The cited direction is out-of-pin, so the nominal bias is negative.
+			expect(section.law.inputBiasPlusAmps).toBe(-20e-9);
+			expect(section.law.inputBiasMinusAmps).toBe(-20e-9);
+			expect(section.law.outputSwingDropHighVolts).toBeUndefined();
+			expect(section.law.outputSwingDropLowVolts).toBeUndefined();
+		}
+	});
+
+	it("LM308N joins the LM308 entry and every list LM308 is on", () => {
+		const lm308 = entryFor("LM308", 3);
+		const lm308n = entryFor("LM308N", 3);
+		expect(lm308n).not.toBeNull();
+		expect(lm308n).toBe(lm308);
+		expect(lm308n?.partIds).toContain("LM308N");
+		for (const list of [opampGainBandwidthAbsent, opampOutputSwingAbsent, opampInputBiasAbsent]) {
+			expect(
+				list.some((row) =>
+					row.partIds.some((id) => foldPartId(id) === foldPartId("LM308N")),
+				),
+			).toBe(true);
+		}
+	});
+
+	it("XR-2206 and its order codes bind the 16-pin presence shell, not an executing law", () => {
+		for (const partId of [
+			"XR2206",
+			"XR-2206",
+			"XR2206P",
+			"XR-2206P",
+			"XR2206CP",
+			"XR-2206CP",
+			"XR2206D",
+			"XR-2206D",
+		]) {
+			const entry = entryFor(partId, 16);
+			expect(entry, partId).not.toBeNull();
+			expect(entry?.model.kind, partId).toBe("sections");
+			if (entry?.model.kind !== "sections") continue;
+			expect(entry.model.sections, partId).toHaveLength(0);
+			expect(entry.model.pinout, partId).toHaveLength(16);
+			expect(entry.model.packagePinNumbers?.numbers, partId).toHaveLength(16);
+		}
 	});
 });

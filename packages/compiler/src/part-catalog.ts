@@ -6855,6 +6855,78 @@ const entries: readonly PartEntry[] = [
 		}
 	},
 
+// --- Exar XR-2206 monolithic function generator, 16-pin PDIP/SOIC ---------------------------------------
+	//
+	// The XR-2206 is a fixed-function analog LSI: a voltage-controlled oscillator with current
+	// switches, a multiplier and sine shaper, a unity-gain output buffer and an internal regulator
+	// (Exar XR-2206 Rev. 1.04, February 2008, Figure 1 Block Diagram p2 and System Description p5).
+	// **The engine has no function-generator operator and this entry does not add one.** It is
+	// registered as a non-executable presence shell, the same shape as the SCL4043A and CD4047
+	// shells above: `sections: []` keeps the package's pin identity and pinout while compiling no
+	// element, so a document containing the chip still compiles, and
+	// `findNonExecutableClockDrivers` names it with `non-executable-support-shell`.
+	//
+	// Pinout: PIN DESCRIPTION table p3, identical numbering for 16 Lead PDIP/CDIP (0.300") and
+	// 16 Lead JEDEC SOIC (0.300") -- 1 AMSI, 2 STO, 3 MO, 4 VCC, 5 TC1, 6 TC2, 7 TR1, 8 TR2,
+	// 9 FSKI, 10 BIAS, 11 SYNCO, 12 GND, 13 WAVEA1, 14 WAVEA2, 15 SYMA1, 16 SYMA2. The ORDERING
+	// INFORMATION p1 prints XR-2206P, XR-2206CP and XR-2206D; bare XR-2206 is the family name in
+	// the title and General Description. Ids fold ignoring case and separators, so the
+	// un-hyphenated spellings a document may use (`XR2206P`) resolve to these ids and are not
+	// listed twice.
+	{
+		"partIds": [
+			"XR-2206",
+			"XR-2206P",
+			"XR-2206CP",
+			"XR-2206D"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [],
+		"model": {
+			"kind": "sections",
+			"sections": [],
+			"pinout": [
+				"AMSI",
+				"STO",
+				"MO",
+				"VCC",
+				"TC1",
+				"TC2",
+				"TR1",
+				"TR2",
+				"FSKI",
+				"BIAS",
+				"SYNCO",
+				"GND",
+				"WAVEA1",
+				"WAVEA2",
+				"SYMA1",
+				"SYMA2"
+			],
+			"packagePinNumbers": {
+				"numbers": [
+				"1",
+				"2",
+				"3",
+				"4",
+				"5",
+				"6",
+				"7",
+				"8",
+				"9",
+				"10",
+				"11",
+				"12",
+				"13",
+				"14",
+				"15",
+				"16"
+				],
+				"source": "Exar XR-2206 Rev. 1.04 (Feb 2008) PIN DESCRIPTION table p3 (16 Lead PDIP/CDIP and 16 Lead JEDEC SOIC, same numbering): 1 AMSI, 2 STO, 3 MO, 4 VCC, 5 TC1, 6 TC2, 7 TR1, 8 TR2, 9 FSKI, 10 BIAS, 11 SYNCO, 12 GND, 13 WAVEA1, 14 WAVEA2, 15 SYMA1, 16 SYMA2"
+			}
+		}
+	},
+
 // --- CD4013AE dual D flip-flop, mxr-m117r-flanger's own pin-legend terminal names ------------------------------------------
 	//
 	// Functionally the same part the existing CD4013/CD4013BE/uPD4013C/CD4013B entry above already
@@ -8558,9 +8630,17 @@ const entries: readonly PartEntry[] = [
 	// 3 INPUT+, 4 V-, 5 NC, 6 OUTPUT, 7 V+, 8 COMP 2); the entry keeps the LF351
 	// three-terminal capture (IN+ pin3, IN- pin2, OUT pin6), which is the same
 	// LM741-compatible single layout.
+	//
+	// `LM308N` joins this entry from National TL/H/7758 (Dec 1994): the Connection
+	// Diagrams p7 order-number line under the 8-pin molded DIP `TL/H/7758-15` prints
+	// `LM308N`, and Physical Dimensions p10 gives the package as `N08E`. That sheet's
+	// own pin diagram is the same three signal pins (2 INPUT-, 3 INPUT+, 6 OUTPUT),
+	// with pins 1/8 the compensation terminals; no parameter changes, and the id is
+	// listed with the same figures in the gain-bandwidth, swing and bias absent lists.
 	{
 		"partIds": [
-			"LM308"
+			"LM308",
+			"LM308N"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -9057,6 +9137,117 @@ const entries: readonly PartEntry[] = [
 						11,
 						12,
 						13
+					]
+				}
+			]
+		}
+	},
+
+	// onsemi MC33172 dual op-amp, the dual member of the MC33171/D Rev. 14 (July 2025)
+	// family above, now read from the vendored copy at
+	// `parts/op-amps/MC33172/sources/onsemi-mc33172-datasheet.pdf`. DC table p3
+	// (VCC = +15 V, VEE = -15 V, RL to ground, TA = 25 C): 'Large Signal Voltage Gain
+	// (VO = +-10 V, RL = 10 k), AVOL MIN 50 TYP 500 V/mV' -- used as `openLoopGain:
+	// 500000`. GBW and the input figures live in the data-registry row (1.8 MHz TYP,
+	// 20 nA TYP / 100 nA MAX bias, 4.5 mV MAX VOS, 20 nA MAX IOS; AC table p4 and DC
+	// table p3), stamped by the passes below. The output-swing pair is deliberately
+	// untyped (D4 freeze; see `opampOutputSwingAbsent`), although VOH/VOL are printed
+	// at +-15 V on p3.
+	//
+	// Pinout: PIN CONNECTIONS DUAL (Top View) p2 -- 1 Output 1, 2 Inputs 1 (-),
+	// 3 Inputs 1 (+), 4 VEE, 5 Inputs 2 (+), 6 Inputs 2 (-), 7 Output 2, 8 VCC --
+	// the standard dual order, same pin-numbered role convention as the TL072 entry
+	// above. The ids are the orderable names read off p9 ORDERING INFORMATION plus the
+	// p10 MARKING DIAGRAMS (`MC3317xP` with x = 2, and `3317x` with x = 2). The V-grade
+	// orderables (`MC33172VDG`, `MC33172VDR2G`) and the NCV automotive code are printed
+	// on the same pages but are grade/prefix variants; this row claims the standard
+	// grade's orderables plus the two marking-diagram spellings the table implies.
+	{
+		"partIds": [
+			"MC33172",
+			"MC33172P",
+			"MC33172PG",
+			"MC33172D",
+			"MC33172DG",
+			"MC33172DR2G"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [
+			[
+				"OUT_A_pin1"
+			],
+			[
+				"INVERTING_A_pin2"
+			],
+			[
+				"NONINVERTING_A_pin3"
+			],
+			[
+				"V_MINUS_pin4"
+			],
+			[
+				"NONINVERTING_B_pin5"
+			],
+			[
+				"INVERTING_B_pin6"
+			],
+			[
+				"OUT_B_pin7"
+			],
+			[
+				"V_PLUS_pin8"
+			]
+		],
+		"model": {
+			"kind": "sections",
+			"pinout": [
+				"OUT_A",
+				"IN_A_MINUS",
+				"IN_A_PLUS",
+				"VEE",
+				"IN_B_PLUS",
+				"IN_B_MINUS",
+				"OUT_B",
+				"VCC"
+			],
+			"packagePinNumbers": {
+				"numbers": [
+				"1",
+				"2",
+				"3",
+				"4",
+				"5",
+				"6",
+				"7",
+				"8"
+				],
+				"source": "onsemi MC33171/D Rev. 14 (Jul 2025) PIN CONNECTIONS DUAL (Top View) p2: 1 Output 1, 2 Inputs 1 -, 3 Inputs 1 +, 4 VEE, 5 Inputs 2 +, 6 Inputs 2 -, 7 Output 2, 8 VCC"
+			},
+			"sections": [
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 500000
+					},
+					"terminals": [
+						2,
+						1,
+						0
+					]
+				},
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 500000
+					},
+					"terminals": [
+						4,
+						5,
+						6
 					]
 				}
 			]
