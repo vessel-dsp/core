@@ -1473,8 +1473,8 @@ void Engine::prepare(const EngineOptions& options) {
             sc.foldRetryStart.assign(static_cast<size_t>(sc.size), 0.0);
             sc.foldRetrySaved.assign(static_cast<size_t>(sc.size), 0.0);
         }
-        ptcX_.assign(static_cast<size_t>(blockScratch_[0].size), 0.0);
-        ptcNext_.assign(static_cast<size_t>(blockScratch_[0].size), 0.0);
+        // (`ptcX_`/`ptcNext_` are sized at their use site, not here: `blockScratch_` is built
+        // later in this function, so anything sized from it here is sized against nothing.)
         attemptSnapshots_.assign(blocks, BlockSnapshot{});
         directSnapshots_.assign(blocks, BlockSnapshot{});
         rescueSnapshots_.assign(static_cast<size_t>(kTimeStepCutMaxDepth) + 2, BlockSnapshot{});
@@ -5826,6 +5826,18 @@ bool Engine::rescueByPseudoTransient(size_t blockIdx, double inputSample, double
     auto& previous = blockOperatingPoints_[blockIdx];
     const auto& block = program_.blocks[blockIdx];
     const int32_t size = scratch.size;
+    // **These two buffers hold one block's unknowns, and the block is the caller's.** Sized here,
+    // against `size`, because `prepare()` sizes them before `blockScratch_` exists (so they were
+    // always empty) and because the block a rescue runs on is not necessarily block 0 or the
+    // widest one: `solveDense` writes `size` doubles through `ptcNext_.data()`, and a buffer that
+    // is shorter than the block corrupts the heap -- the jtm45 corpus throw, where the next
+    // engine's `prepare()` then dies. Growing only, so a steady-state retry allocates nothing.
+    if (ptcX_.size() < static_cast<size_t>(size)) {
+        ptcX_.assign(static_cast<size_t>(size), 0.0);
+    }
+    if (ptcNext_.size() < static_cast<size_t>(size)) {
+        ptcNext_.assign(static_cast<size_t>(size), 0.0);
+    }
     std::vector<double>& anchor = rescueGuess_;            // x_k: the previous accepted solution
     std::vector<double>& x = ptcX_;
     anchor.assign(previous.begin(), previous.end());
