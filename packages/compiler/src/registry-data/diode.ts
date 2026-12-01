@@ -72,6 +72,40 @@ const MC_1N456A_WHY =
 const MC_1N456A_AUTHOR =
 	"Spectrum Software (Micro-Cap standard library, mirrored by thecowgoesmoo/SPICEyPedals)";
 
+// OA1154: the RhPf Electronics IV Bench n=100 median curve (community), fitted in this run.
+const RHPF_OA1154_PAGE = "https://rhpfelectronics.com/nerd-lab/iv-bench/";
+const RHPF_OA1154_INDEX =
+	"https://rhpfelectronics.com/wp-content/uploads/nerd_lab/iv-bench/json/index.json";
+const RHPF_OA1154_JSON =
+	"https://rhpfelectronics.com/wp-content/uploads/nerd_lab/iv-bench/json/OA1154.json";
+// The OA1154 record of index.json, verbatim (that file pretty-prints with four spaces).
+const RHPF_OA1154_QUOTE =
+	'"slug": "OA1154",\n' +
+	'    "diode_type": "OA1154",\n' +
+	'    "type": "Germanium",\n' +
+	'    "n": 100,\n' +
+	'    "vf5_median": 0.868588209152222';
+const RHPF_OA1154_SOURCE =
+	`RhPf Electronics IV Bench, OA1154 record in the bench index ${RHPF_OA1154_INDEX} ` +
+	`(page ${RHPF_OA1154_PAGE}), read 2026-12-01. Verbatim record fragment:\n` +
+	`${RHPF_OA1154_QUOTE}\n` +
+	"The page's Data and Method states the curves were measured with a Peak Atlas DCA75 " +
+	"Pro at 25 C, 51 points per curve, current accuracy +/- 0.25 mA and voltage accuracy " +
+	`+/- 1% +/- 0.006 V; the 100 measured samples are in ${RHPF_OA1154_JSON} (mA and V). ` +
+	"This value is a least-squares fit of Shockley-plus-Rs (V = N*Vt*ln(I/IS + 1) + I*Rs, " +
+	"Vt = 0.025852 V) to the 100-sample median curve at 0.2, 0.5, 1, 2, 3, 5, 7 and 9 mA " +
+	"(rms residual 5.5 mV, max 7.2 mV; script /tmp/opencode/oa1154-handoff/fit.py and raw " +
+	"JSON /tmp/opencode/oa1154-handoff/oa1154-iv.json on this host).";
+const RHPF_OA1154_WHY =
+	"No Tungsram OA1154 datasheet found (the search returned this bench and the NJ " +
+	"Semi/BKC single-maximum sheet: Vf max 1.2 V at 10 mA, no typical pair, so form 4 " +
+	"cannot be met). The only public SPICE card found, Qucs-S GeDiodes.lib 'OA1154Q' " +
+	"(Is=15u, N=2.7), implies 0.294 V at 1 mA -- below both the n=100 bench curve and the " +
+	"1.2 V sheet maximum -- and its Rs field reads 15n (15 nOhm), so it is not credible. " +
+	"No manufacturer model and no owner bench measurement for this part.";
+const RHPF_OA1154_AUTHOR =
+	"RhPf Electronics (IV Bench, Peak Atlas DCA75 Pro measurements)";
+
 const ST_BAT46_PAGE = "https://www.st.com/en/diodes-and-rectifiers/bat46.html";
 const ST_ZIP_CAUTION =
 	"Owner download /home/joseph/projects/VesselDSP/tmp/st_signal_schottky_diodes_pspice_models_v4.zip " +
@@ -1599,6 +1633,62 @@ export const diodeRegistryRecords: readonly PartDataEntry[] = definePartData([
 				author: MC_1N456A_AUTHOR,
 				retrievedDate: "2026-11-26",
 				whyNoBetterSource: MC_1N456A_WHY,
+			},
+		},
+	},
+	{
+		// OA1154 germanium point-contact diode (Tungsram number). Community: the RhPf
+		// Electronics IV Bench n=100 median curve, least-squares fitted to Shockley-plus-Rs
+		// in this run -- the first fitted community diode row (the others transcribe a
+		// published card). IS, N and RS are the fit's three parameters; the fit's limits
+		// (the 10 mA extrapolation, the median against the hot tail, sub-0.2 mA) are
+		// disclosed in the note.
+		partIds: ["OA1154"],
+		class: "diode",
+		material: "germanium", // the index record types the part "Germanium".
+		note:
+			"Fit-derived from RhPf's n=100 median curve, not transcribed from a printed " +
+			"card, and three tensions are disclosed rather than resolved. (1) The fit " +
+			"extrapolates to 1.277 V at 10 mA, above the NJ Semi/BKC sheet's 1.2 V maximum " +
+			"for this number; the two sources are probably different makers sharing it " +
+			"(Tungsram point-contact against NJ Semi gold-bonded). (2) The curve is the " +
+			"family-typical median of 100 units, not the hot tail: this row puts Vf at " +
+			"0.413 V for 1 mA, and a unit reading 0.7-0.8 V at ~1 mA sits well above it. " +
+			"(3) Below 0.2 mA the fit is unverified: the DCA75's current accuracy is " +
+			"+/- 0.25 mA, the same order as the currents there.",
+		params: {
+			saturationCurrent: {
+				value: 4.159e-5,
+				basis: "community",
+				source: RHPF_OA1154_SOURCE,
+				sourceKind: "published-measurement",
+				url: RHPF_OA1154_JSON,
+				quote: RHPF_OA1154_QUOTE,
+				author: RHPF_OA1154_AUTHOR,
+				retrievedDate: "2026-12-01",
+				whyNoBetterSource: RHPF_OA1154_WHY,
+			},
+			emissionCoefficient: {
+				value: 4.134,
+				basis: "community",
+				source: RHPF_OA1154_SOURCE,
+				sourceKind: "published-measurement",
+				url: RHPF_OA1154_JSON,
+				quote: RHPF_OA1154_QUOTE,
+				author: RHPF_OA1154_AUTHOR,
+				retrievedDate: "2026-12-01",
+				whyNoBetterSource: RHPF_OA1154_WHY,
+			},
+			seriesResistance: {
+				value: 69.1,
+				basis: "community",
+				source: RHPF_OA1154_SOURCE,
+				sourceKind: "published-measurement",
+				url: RHPF_OA1154_JSON,
+				quote: RHPF_OA1154_QUOTE,
+				author: RHPF_OA1154_AUTHOR,
+				retrievedDate: "2026-12-01",
+				whyNoBetterSource: RHPF_OA1154_WHY,
 			},
 		},
 	},
