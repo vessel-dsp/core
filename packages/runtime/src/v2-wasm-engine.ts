@@ -371,6 +371,18 @@ export class V2WasmEngine {
 		};
 	}
 
+	/**
+	 * Undamped-retry telemetry: samples whose direct solve failed and the retry rescued (the
+	 * sample was accepted by the ordinary convergence test at the standard gmin), and the
+	 * Newton iterations those retries spent. Both read 0 when the direct solve never fails.
+	 */
+	public getUndampedRetryTelemetry(): { readonly rescuedSamples: number; readonly iterations: number } {
+		return {
+			rescuedSamples: this.mod._v2_engine_get_undamped_retry_samples(this.handle),
+			iterations: this.mod._v2_engine_get_undamped_retry_iterations(this.handle),
+		};
+	}
+
 	public getPredictorOrder(blockIdx: number): number {
 		return this.mod._v2_engine_get_predictor_order(this.handle, blockIdx);
 	}

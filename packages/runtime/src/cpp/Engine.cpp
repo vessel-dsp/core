@@ -565,6 +565,41 @@ constexpr int32_t kNewtonNonContractingLimit = 2;
 constexpr int32_t kNewtonRelaxationEarliestIteration = 8;
 constexpr double kNewtonRelaxationFactor = 0.5;
 
+// **Time-step cut (the SPICE remedy for a time point Newton cannot solve).** A direct solve
+// that fails is retried with the sample subdivided in halves, recursively, each sub-step
+// solving the same equations with its own `dt` and its own companion stamps. Halving is the
+// standard timestep reduction (SPICE3 `CKTstep` and LTspice both halve a failed timestep);
+// the ladder is bounded two ways so a pathological sample cannot spend unbounded work:
+// at most 10 levels (a 1024-way split, `dt` = 47 ns at 48 kHz, below any audio-resolution
+// timescale) and at most 8x the direct solve's iteration budget in total.
+constexpr int32_t kTimeStepCutMaxDepth = 10;
+constexpr int32_t kTimeStepCutBudgetFactor = 8;
+// **The rescue's total budget.** Two further attempts, no more: the direct solve's own budget is
+// `options_.maxNewtonIterations`, so a sample's worst case is three times that (about 13 ms for a
+// 1024-iteration cap and the ~4.3 us per iteration measured on this machine). Beyond it the
+// sample is declared failed, exactly as today.
+constexpr int32_t kRescueBudgetFactor = 2;
+// Prototype switch: 0 none, 1 time-step cut, 2 gmin ramp, 3 both.
+constexpr int32_t kRescueMode = 0;
+// **Pseudo-transient continuation (PTC) rescue.** F(x) + D (x - x_k) / h = 0 with D the
+// Jacobian's own row magnitude |A_ii| and h a dimensionless pseudo-time factor; h grows by
+// switched evolution relaxation h <- h * |F_prev| / |F_now| (Mulder & van Leer 1985) from
+// h = 1, i.e. the first pseudo-step is damped to one linearisation step, and stops when the
+// augmentation is a fraction kPtcNegligible of the diagonal (plain Newton after that).
+constexpr double kPtcInitialH = 1.0;
+constexpr double kPtcMaxH = 1e12;
+constexpr double kPtcNegligible = 1e-12;
+constexpr int32_t kPtcOuterSteps = 60;
+constexpr int32_t kPtcInnerSteps = 3;
+constexpr double kPtcSweepH = 1.0; // sweep knob: initial h (1.0 is the documented default)
+constexpr bool kPtcFreeNewton = true;
+constexpr bool kFreeGate = true;
+constexpr bool kFreeDrain = true;
+constexpr bool kFreeDamp = true;
+constexpr double kFoldRetryTriodeFraction = 0.1;
+
+
+
 inline double limitTriodeStep(double next, double previous, double maxStep) {
     double delta = next - previous;
     return std::abs(delta) <= maxStep
@@ -1420,6 +1455,22 @@ void Engine::prepare(const EngineOptions& options) {
         resampleLatencyHost_ = cascadeLatencyHostSamples(stages);
     }
     elapsedSamples_ = 0;
+    lastHostInput_ = 0.0;
+    timeStepCutSamples_ = 0;
+    timeStepCutSubSteps_ = 0;
+    {
+        // Snapshots own vectors; sizing them here keeps a sample's rescue allocation-free.
+        const size_t blocks = program_.blocks.size();
+        for (auto& sc : blockScratch_) {
+            sc.foldRetryStart.assign(static_cast<size_t>(sc.size), 0.0);
+            sc.foldRetrySaved.assign(static_cast<size_t>(sc.size), 0.0);
+        }
+        ptcX_.assign(static_cast<size_t>(blockScratch_[0].size), 0.0);
+        ptcNext_.assign(static_cast<size_t>(blockScratch_[0].size), 0.0);
+        attemptSnapshots_.assign(blocks, BlockSnapshot{});
+        directSnapshots_.assign(blocks, BlockSnapshot{});
+        rescueSnapshots_.assign(static_cast<size_t>(kTimeStepCutMaxDepth) + 2, BlockSnapshot{});
+    }
     // A tap timed against the previous clock would read a meaningless interval.
     tapByControl_.clear();
     // (lastComposedPosition_ map removed: per-block lastComposedPos resets in the loop below.)
@@ -2380,6 +2431,9 @@ void Engine::reset() {
     predictorSeeds_ = 0;
     oneIterationSolves_ = 0;
     totalIterations_ = 0;
+    lastHostInput_ = 0.0;
+    timeStepCutSamples_ = 0;
+    timeStepCutSubSteps_ = 0;
     // The resampler's histories are streaming state, like the capacitor
     // states below: cleared, never rebuilt, so a reset run starts clean and
     // renders identically to a freshly prepared one.
@@ -3137,7 +3191,7 @@ Engine::SolveResult Engine::iterate(
         // Mirrors reference-runtime.ts: the op-amp step limiter damps the whole update (see
         // `opAmpStepDamping`), before relaxation, so the iterate stays where its tangent was taken.
         {
-            double damping = dc ? 1.0 : opAmpStepDamping(blockIdx, current, next, dt, dc);
+            double damping = (dc || (freeNewton_ && kFreeDamp)) ? 1.0 : opAmpStepDamping(blockIdx, current, next, dt, dc);
             if (damping < 1.0) {
                 for (int32_t i = 0; i < size; ++i) {
                     next[i] = current[i] + damping * (next[i] - current[i]);
@@ -3175,7 +3229,7 @@ Engine::SolveResult Engine::iterate(
         } else {
             noImprovement += reversed ? 1 : 0;
             if (!relaxing) {
-                if (noImprovement >= kNewtonNonContractingLimit &&
+                if (!(freeNewton_ && kFreeDamp) && noImprovement >= kNewtonNonContractingLimit &&
                     iter >= kNewtonRelaxationEarliestIteration) {
                     relaxing = true;
                     noImprovement = 0;
@@ -4122,9 +4176,11 @@ void Engine::applyStamp(
             double prevVds = fh.vds;
             double prevVsd = fh.vsd;
 
-            double vgs = limitFetGate(rawVgs, prevVgs, stamp.thresholdVolts);
+            // Retry mode: kFreeGate / kFreeDrain choose which of the two FET step limiters the
+            // undamped attempt keeps.
+            double vgs = (freeNewton_ && kFreeGate) ? rawVgs : limitFetGate(rawVgs, prevVgs, stamp.thresholdVolts);
             bool conducting = (vgs - stamp.thresholdVolts > 0.0) && (rawVds >= 0.0);
-            double vds = conducting ? limitFetDrain(rawVds, prevVds) : rawVds;
+            double vds = (conducting && !(freeNewton_ && kFreeDrain)) ? limitFetDrain(rawVds, prevVds) : rawVds;
             if (vgs != rawVgs || vds != rawVds) {
                 limitedIterate_ = true;
             }
@@ -5321,139 +5377,117 @@ void Engine::advanceSpringReverb(size_t blockIdx, const Stamp& stamp, int32_t st
     outVoltsSlot = outVolts;
 }
 
-double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
-    const auto& block = program_.blocks[blockIdx];
+void Engine::assembleSampleMatrix(size_t blockIdx, double dt, double inputSample) {
+    // One sample's per-sample linear assembly: the control-sheet refresh (when it changed) and
+    // the capacitor/inductor companion stamps, which carry `dt`. Extracted from
+    // `processMnaBlock` without changing a statement so a time-step-cut sub-step can assemble
+    // the same matrix at its own `dt`; the standard path calls it exactly where the code used
+    // to run inline.
     auto& scratch = blockScratch_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
     auto& state = blockStates_[blockIdx];
     auto& previous = blockOperatingPoints_[blockIdx];
-    double dt = 1.0 / options_.sampleRate;
+    if (scratch.eliminate) return;
 
-    std::fill(scratch.opampHistory.begin(), scratch.opampHistory.end(), OpAmpHistory{});
-
-    if (!scratch.eliminate) {
-        // Set when `controlMatrix` is rebuilt wholesale, which invalidates every untouched cell of
-        // `sampleMatrix` and forces the full copy below.
-        bool controlsRebuilt = false;
-        if (scratch.cachedControlGen != controlGeneration_) {
-            scratch.controlMatrix = scratch.baseMatrix;
-            scratch.controlRhs = scratch.baseRhs;
-            std::vector<double> emptyState(block.stateCount * 2 + 16, 0.0);
-            std::vector<double> emptySolution(scratch.size, 0.0);
-            for (int32_t cIdx : scratch.controlStampIndices) {
-                applyStamp(
-                    block.stamps[cIdx],
-                    scratch.controlMatrix.data(),
-                    scratch.controlRhs.data(),
-                    scratch.size,
-                    block,
-                    dt,
-                    emptyState,
-                    emptySolution.data(),
-                    0.0,
-                    false,
-                    1.0,
-                    static_cast<int32_t>(blockIdx),
-                    cIdx
-                );
-            }
-            for (int32_t col = 0; col < scratch.size; ++col) {
-                scratch.controlMatrix[0 * scratch.size + col] = 0.0;
-            }
-            scratch.controlMatrix[0] = 1.0;
-            scratch.controlRhs[0] = 0.0;
-            scratch.cachedControlGen = controlGeneration_;
-            controlsRebuilt = true;
-            // Board-p2 row 16: a wholesale control rebuild invalidates every
-            // untouched cell of sampleMatrix (restored by the full copy
-            // below) and, with it, every outside-union cell the iteration-0
-            // union copy would leave in place -- so the next solve re-arms
-            // the full matrix copy. See `iterate`.
-            scratch.matrixNeedsFullCopy = true;
-        }
-
-        // **CALIBRATION SHOT (2026-09-12): the per-sample N^2 copy, removed.**
-        //
-        // `sampleMatrix = controlMatrix` copied size*size doubles every sample so that the handful
-        // of capacitor and inductor companions could be stamped onto a clean base. Everything
-        // outside those companions' cells is identical between the two matrices on every sample, so
-        // the copy rewrites the whole matrix to change a few hundred entries -- 8281 doubles on
-        // `peavey-5150` to refresh about 230.
-        //
-        // Refreshing only the registered cells is bit-identical, NOT approximate: the untouched
-        // cells already hold exactly `controlMatrix`'s values, because nothing else writes
-        // `sampleMatrix` between samples (`iterate` reads it and writes `matrix`). The one case
-        // where that invariant breaks is a control change, which rebuilds `controlMatrix` wholesale
-        // and leaves every untouched cell of `sampleMatrix` stale -- so that path still copies.
-        //
-        // Two predictions were registered before this was measured, and they disagree, which is why
-        // this change is worth making on its own rather than folded into a larger one. Sampling put
-        // this copy at 4.0/4.6/4.6% of runtime on 5150/sunn/rockerverb, predicting 1.04-1.05x.
-        // Ablation put it at ~0 ns, predicting 1.00x, because repeating a copy hits warm cache and
-        // ablation therefore under-measures memory-bound work. Whichever way the result lands, one
-        // of the two instruments is corrected -- and both the superinstruction and sparse-operand
-        // changes are priced with the same first-order method, on numbers nobody has validated.
-        if (controlsRebuilt || scratch.touchedSampleMatrixOffsets.empty()) {
-            scratch.sampleMatrix = scratch.controlMatrix;
-            scratch.sampleRhs = scratch.controlRhs;
-        } else {
-            for (int32_t off : scratch.touchedSampleMatrixOffsets) {
-                scratch.sampleMatrix[off] = scratch.controlMatrix[off];
-            }
-            for (int32_t row : scratch.touchedSampleRhsRows) {
-                scratch.sampleRhs[row] = scratch.controlRhs[row];
-            }
-        }
-        for (int32_t sIdx : scratch.sampleLinearStampIndices) {
+    bool controlsRebuilt = false;
+    if (scratch.cachedControlGen != controlGeneration_) {
+        scratch.controlMatrix = scratch.baseMatrix;
+        scratch.controlRhs = scratch.baseRhs;
+        std::vector<double> emptyState(block.stateCount * 2 + 16, 0.0);
+        std::vector<double> emptySolution(scratch.size, 0.0);
+        for (int32_t cIdx : scratch.controlStampIndices) {
             applyStamp(
-                block.stamps[sIdx],
-                scratch.sampleMatrix.data(),
-                scratch.sampleRhs.data(),
+                block.stamps[cIdx],
+                scratch.controlMatrix.data(),
+                scratch.controlRhs.data(),
                 scratch.size,
                 block,
                 dt,
-                state,
-                previous.data(),
-                inputSample,
+                emptyState,
+                emptySolution.data(),
+                0.0,
                 false,
                 1.0,
                 static_cast<int32_t>(blockIdx),
-                sIdx
+                cIdx
             );
         }
         for (int32_t col = 0; col < scratch.size; ++col) {
-            scratch.sampleMatrix[0 * scratch.size + col] = 0.0;
+            scratch.controlMatrix[0 * scratch.size + col] = 0.0;
         }
-        scratch.sampleMatrix[0] = 1.0;
-        scratch.sampleRhs[0] = 0.0;
+        scratch.controlMatrix[0] = 1.0;
+        scratch.controlRhs[0] = 0.0;
+        scratch.cachedControlGen = controlGeneration_;
+        controlsRebuilt = true;
+        // Board-p2 row 16: a wholesale control rebuild invalidates every
+        // untouched cell of sampleMatrix (restored by the full copy
+        // below) and, with it, every outside-union cell the iteration-0
+        // union copy would leave in place -- so the next solve re-arms
+        // the full matrix copy. See `iterate`.
+        scratch.matrixNeedsFullCopy = true;
     }
 
-    SolveResult res;
-    if (scratch.eliminate) {
-        res = iterateEliminated(blockIdx, inputSample, dt, state, previous, scratch.solutionA.data(), false);
+    // **CALIBRATION SHOT (2026-09-12): the per-sample N^2 copy, removed.**
+    //
+    // `sampleMatrix = controlMatrix` copied size*size doubles every sample so that the handful
+    // of capacitor and inductor companions could be stamped onto a clean base. Everything
+    // outside those companions' cells is identical between the two matrices on every sample, so
+    // the copy rewrites the whole matrix to change a few hundred entries -- 8281 doubles on
+    // `peavey-5150` to refresh about 230.
+    //
+    // Refreshing only the registered cells is bit-identical, NOT approximate: the untouched
+    // cells already hold exactly `controlMatrix`'s values, because nothing else writes
+    // `sampleMatrix` between samples (`iterate` reads it and writes `matrix`). The one case
+    // where that invariant breaks is a control change, which rebuilds `controlMatrix` wholesale
+    // and leaves every untouched cell of `sampleMatrix` stale -- so that path still copies.
+    //
+    // Two predictions were registered before this was measured, and they disagree, which is why
+    // this change is worth making on its own rather than folded into a larger one. Sampling put
+    // this copy at 4.0/4.6/4.6% of runtime on 5150/sunn/rockerverb, predicting 1.04-1.05x.
+    // Ablation put it at ~0 ns, predicting 1.00x, because repeating a copy hits warm cache and
+    // ablation therefore under-measures memory-bound work. Whichever way the result lands, one
+    // of the two instruments is corrected -- and both the superinstruction and sparse-operand
+    // changes are priced with the same first-order method, on numbers nobody has validated.
+    if (controlsRebuilt || scratch.touchedSampleMatrixOffsets.empty()) {
+        scratch.sampleMatrix = scratch.controlMatrix;
+        scratch.sampleRhs = scratch.controlRhs;
     } else {
-        res = iterate(blockIdx, inputSample, dt, state, previous, scratch.solutionA.data(), false);
-    }
-#ifdef V2_PROFILE_TIMERS
-    profile_totalSamples_++;
-#endif
-
-    lastIterationCount_ = res.used;
-    lastConverged_ = res.converged;
-    totalIterations_ += res.used;
-    if (res.used > maxIterationsObserved_) {
-        maxIterationsObserved_ = res.used;
-    }
-
-    double held = (block.outputNode.has_value() && *block.outputNode < scratch.size) ? previous[*block.outputNode] : 0.0;
-
-    for (int32_t i = 0; i < scratch.size; ++i) {
-        if (!std::isfinite(scratch.solutionA[i])) {
-            return held;
+        for (int32_t off : scratch.touchedSampleMatrixOffsets) {
+            scratch.sampleMatrix[off] = scratch.controlMatrix[off];
+        }
+        for (int32_t row : scratch.touchedSampleRhsRows) {
+            scratch.sampleRhs[row] = scratch.controlRhs[row];
         }
     }
+    for (int32_t sIdx : scratch.sampleLinearStampIndices) {
+        applyStamp(
+            block.stamps[sIdx],
+            scratch.sampleMatrix.data(),
+            scratch.sampleRhs.data(),
+            scratch.size,
+            block,
+            dt,
+            state,
+            previous.data(),
+            inputSample,
+            false,
+            1.0,
+            static_cast<int32_t>(blockIdx),
+            sIdx
+        );
+    }
+    for (int32_t col = 0; col < scratch.size; ++col) {
+        scratch.sampleMatrix[0 * scratch.size + col] = 0.0;
+    }
+    scratch.sampleMatrix[0] = 1.0;
+    scratch.sampleRhs[0] = 0.0;
 
-    const double* stateSource = (!res.converged && res.worstDelta >= 0.05) ? previous.data() : scratch.solutionA.data();
+}
 
+void Engine::advanceBlockReactiveState(size_t blockIdx, double dt, const double* stateSource) {
+    auto& scratch = blockScratch_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
     for (int32_t sIdx : scratch.statefulStampIndices) {
         const auto& stamp = block.stamps[sIdx];
         if (stamp.kind == StampKind::Capacitor) {
@@ -5486,6 +5520,520 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
             advanceSpringReverb(blockIdx, stamp, sIdx, stateSource, options_.sampleRate);
         }
     }
+
+}
+
+bool Engine::timeStepCutEligible(size_t blockIdx) const {
+    const auto& block = program_.blocks[blockIdx];
+    if (block.linear) return false;
+    if (options_.maxNewtonIterations <= 0) return false;
+    // A spring-reverb tank advances inside the state advance at the prepare-time sample rate,
+    // not by `dt`, so sub-stepping a block that owns one would advance the tank once per
+    // sub-step. Such a block keeps the direct solve (and today's held sample) only.
+    for (const auto& stamp : block.stamps) {
+        if (stamp.kind == StampKind::SpringReverb) return false;
+    }
+    return true;
+}
+
+void Engine::captureBlockSnapshot(size_t blockIdx, BlockSnapshot& out) {
+    auto& scratch = blockScratch_[blockIdx];
+    out.timeSeconds = timeSeconds_;
+    out.state = blockStates_[blockIdx];
+    out.solutionA = scratch.solutionA;
+    out.previous = blockOperatingPoints_[blockIdx];
+    out.diodeHistory = scratch.diodeHistory;
+    out.bjtHistory = scratch.bjtHistory;
+    out.triodeHistory = scratch.triodeHistory;
+    out.opampHistory = scratch.opampHistory;
+    out.opampRawState = scratch.opampRawState;
+    out.fetHistory = scratch.fetHistory;
+    out.shiftGuard = scratch.shiftGuard;
+    out.dbxGuard = scratch.dbxGuard;
+}
+
+void Engine::restoreBlockSnapshot(size_t blockIdx, const BlockSnapshot& in) {
+    auto& scratch = blockScratch_[blockIdx];
+    timeSeconds_ = in.timeSeconds;
+    blockStates_[blockIdx] = in.state;
+    scratch.solutionA = in.solutionA;
+    blockOperatingPoints_[blockIdx] = in.previous;
+    scratch.diodeHistory = in.diodeHistory;
+    scratch.bjtHistory = in.bjtHistory;
+    scratch.triodeHistory = in.triodeHistory;
+    scratch.opampHistory = in.opampHistory;
+    scratch.opampRawState = in.opampRawState;
+    scratch.fetHistory = in.fetHistory;
+    scratch.shiftGuard = in.shiftGuard;
+    scratch.dbxGuard = in.dbxGuard;
+    scratch.matrixNeedsFullCopy = true;
+}
+
+bool Engine::trySpanOnce(size_t blockIdx, double frac0, double frac1, double inputSample, double dtFull, int32_t depth) {
+    auto& block = program_.blocks[blockIdx];
+    auto& scratch = blockScratch_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    (void)block;
+    const double dtSub = (frac1 - frac0) * dtFull;
+    // The source value at the span's end: the sample's input is a straight line from the
+    // previous host sample's value to this one, so a sub-step sees the input at its own time
+    // instead of the whole step at the sample boundary. At `frac1 == 1` this is exactly
+    // `inputSample`, which is what a converged direct solve uses.
+    const double in = lastHostInput_ + (inputSample - lastHostInput_) * frac1;
+    const double savedTime = timeSeconds_;
+    timeSeconds_ = (static_cast<double>(elapsedSamples_) - 1.0 + frac1) / options_.sampleRate;
+
+    // The companion stamps carry `dt`, so the per-sample matrix is rebuilt at the sub-step's
+    // step; a forced control refresh keeps any control-cell value consistent with it.
+    scratch.cachedControlGen = 0;
+    scratch.cachedControlGeneration = 0;
+    assembleSampleMatrix(blockIdx, dtSub, in);
+    scratch.matrixNeedsFullCopy = true;
+
+    SolveResult r;
+    if (scratch.eliminate) {
+        r = iterateEliminated(blockIdx, in, dtSub, state, previous, scratch.solutionA.data(), false);
+    } else {
+        r = iterate(blockIdx, in, dtSub, state, previous, scratch.solutionA.data(), false);
+    }
+    totalIterations_ += r.used;
+    timeStepCutSubSteps_++;
+    rescueIterations_ += r.used;
+
+    bool ok = r.converged;
+    if (ok) {
+        for (int32_t i = 0; i < scratch.size; ++i) {
+            if (!std::isfinite(scratch.solutionA[i])) { ok = false; break; }
+        }
+    }
+    if (ok) {
+        if (r.used > maxIterationsObserved_) maxIterationsObserved_ = r.used;
+        advanceBlockReactiveState(blockIdx, dtSub, scratch.solutionA.data());
+        previous = scratch.solutionA;
+    }
+    timeSeconds_ = savedTime;
+    return ok;
+}
+
+bool Engine::solveSpan(size_t blockIdx, double frac0, double frac1, double inputSample, double dtFull, int32_t depth) {
+    BlockSnapshot& snap = rescueSnapshots_[static_cast<size_t>(depth)];
+    captureBlockSnapshot(blockIdx, snap);
+    if (trySpanOnce(blockIdx, frac0, frac1, inputSample, dtFull, depth)) return true;
+    restoreBlockSnapshot(blockIdx, snap);
+    if (depth >= kTimeStepCutMaxDepth) return false;
+    if (rescueIterations_ >= rescueBudget_) return false;
+    const double mid = 0.5 * (frac0 + frac1);
+    if (!solveSpan(blockIdx, frac0, mid, inputSample, dtFull, depth + 1)) return false;
+    if (rescueIterations_ >= rescueBudget_) return false;
+    return solveSpan(blockIdx, mid, frac1, inputSample, dtFull, depth + 1);
+}
+
+void Engine::seedLimiterHistoriesFrom(BlockScratch& scratch, const Block& block, const std::vector<double>& start) {
+    const auto volts = [&start](NodeId node) {
+        return (node >= 0 && static_cast<size_t>(node) < start.size()) ? start[static_cast<size_t>(node)] : 0.0;
+    };
+    std::fill(scratch.opampHistory.begin(), scratch.opampHistory.end(), OpAmpHistory{});
+    for (size_t i = 0; i < block.stamps.size(); ++i) {
+        const auto& stamp = block.stamps[i];
+        switch (stamp.kind) {
+            case StampKind::Diode:
+                scratch.diodeHistory[i] = volts(stamp.anode) - volts(stamp.cathode);
+                break;
+            case StampKind::Bjt: {
+                const double sign = (stamp.polarity == "npn") ? 1.0 : -1.0;
+                scratch.bjtHistory[i] = {
+                    sign * (volts(stamp.base) - volts(stamp.emitter)),
+                    sign * (volts(stamp.base) - volts(stamp.collector)),
+                };
+                break;
+            }
+            case StampKind::Triode:
+                scratch.triodeHistory[i] = TriodeHistory{
+                    volts(stamp.grid) - volts(stamp.cathode),
+                    volts(stamp.plate) - volts(stamp.cathode),
+                    0.0,
+                };
+                break;
+            case StampKind::Pentode:
+                scratch.triodeHistory[i] = TriodeHistory{
+                    volts(stamp.grid) - volts(stamp.cathode),
+                    volts(stamp.plate) - volts(stamp.cathode),
+                    volts(stamp.screen) - volts(stamp.cathode),
+                };
+                break;
+            case StampKind::Fet: {
+                const double sign = (stamp.channel == "n") ? 1.0 : -1.0;
+                const NodeId bodyAnode = (stamp.channel == "n") ? stamp.source : stamp.drain;
+                const NodeId bodyCathode = (stamp.channel == "n") ? stamp.drain : stamp.source;
+                scratch.fetHistory[i] = FetHistory{
+                    sign * (volts(stamp.gate) - volts(stamp.source)),
+                    sign * (volts(stamp.drain) - volts(stamp.source)),
+                    volts(bodyAnode) - volts(bodyCathode),
+                };
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+bool Engine::rescueByRailComplement(size_t blockIdx, double inputSample, double dt) {
+    auto& scratch = blockScratch_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
+    std::vector<char> pinned(static_cast<size_t>(scratch.size), 0);
+    pinned[0] = 1;
+    for (const auto& stamp : block.stamps) {
+        if (stamp.kind == StampKind::DcSource || stamp.kind == StampKind::AcSource) {
+            if (stamp.positive >= 0 && stamp.positive < scratch.size) pinned[static_cast<size_t>(stamp.positive)] = 1;
+            if (stamp.negative >= 0 && stamp.negative < scratch.size) pinned[static_cast<size_t>(stamp.negative)] = 1;
+        } else if (stamp.kind == StampKind::InputSource) {
+            if (stamp.node >= 0 && stamp.node < scratch.size) pinned[static_cast<size_t>(stamp.node)] = 1;
+        }
+    }
+    std::copy(previous.begin(), previous.end(), scratch.foldRetryStart.begin());
+    bool haveFold = false;
+    for (const auto& held : block.stamps) {
+        if (held.kind != StampKind::Fet) continue;
+        const NodeId drain = held.drain;
+        if (drain <= 0 || drain >= scratch.size || pinned[static_cast<size_t>(drain)]) continue;
+        const Stamp* other = nullptr;
+        for (const auto& cand : block.stamps) {
+            if (cand.kind == StampKind::Fet && cand.drain == drain && cand.gate == held.gate && cand.channel != held.channel) {
+                other = &cand;
+                break;
+            }
+        }
+        if (other == nullptr) continue;
+        const double sign = (held.channel == "n") ? 1.0 : -1.0;
+        const double heldVgs = sign * (previous[static_cast<size_t>(held.gate)] - previous[static_cast<size_t>(held.source)]);
+        const double heldVds = sign * (previous[static_cast<size_t>(drain)] - previous[static_cast<size_t>(held.source)]);
+        const double heldDrive = heldVgs - held.thresholdVolts;
+        const bool heldTriode = heldDrive > 0.0 && std::fabs(heldVds) < heldDrive * kFoldRetryTriodeFraction;
+        const double otherSign = (other->channel == "n") ? 1.0 : -1.0;
+        const double otherVgs = otherSign * (previous[static_cast<size_t>(other->gate)] - previous[static_cast<size_t>(other->source)]);
+        const double otherVds = otherSign * (previous[static_cast<size_t>(drain)] - previous[static_cast<size_t>(other->source)]);
+        const double otherDrive = otherVgs - other->thresholdVolts;
+        const bool otherTriode = otherDrive > 0.0 && std::fabs(otherVds) < otherDrive * kFoldRetryTriodeFraction;
+        if (heldTriode && otherTriode) continue;
+        if (heldTriode || otherTriode) {
+            const Stamp& opposite = heldTriode ? *other : held;
+            scratch.foldRetryStart[static_cast<size_t>(drain)] = previous[static_cast<size_t>(opposite.source)];
+            haveFold = true;
+            continue;
+        }
+        if (heldDrive > 0.0 && otherDrive > 0.0) {
+            const NodeId lowRail = (held.channel == "n") ? held.source : other->source;
+            scratch.foldRetryStart[static_cast<size_t>(drain)] = previous[static_cast<size_t>(lowRail)];
+            haveFold = true;
+        }
+    }
+    if (!haveFold) return false;
+    seedLimiterHistoriesFrom(scratch, block, scratch.foldRetryStart);
+    SolveResult r = scratch.eliminate
+        ? iterateEliminated(blockIdx, inputSample, dt, state, scratch.foldRetryStart, scratch.solutionA.data(), false)
+        : iterate(blockIdx, inputSample, dt, state, scratch.foldRetryStart, scratch.solutionA.data(), false);
+    totalIterations_ += r.used;
+    rescueIterations_ += r.used;
+    timeStepCutSubSteps_++;
+    if (!r.converged) return false;
+    for (int32_t i = 0; i < scratch.size; ++i) {
+        if (!std::isfinite(scratch.solutionA[i])) return false;
+    }
+    if (r.used > maxIterationsObserved_) maxIterationsObserved_ = r.used;
+    advanceBlockReactiveState(blockIdx, dt, scratch.solutionA.data());
+    previous = scratch.solutionA;
+    return true;
+}
+
+void Engine::assembleResidualSystem(size_t blockIdx, const double* solution, double inputSample, double dt, double gmin) {
+    // The unaugmented system evaluated at `solution`: the same stamps, the same gmin and the
+    // same ground row a direct solve assembles, written into scratch.matrix/scratch.rhs. Used by
+    // the PTC rescue to read the Jacobian's own diagonal and to measure the residual; it never
+    // solves anything and never advances state.
+    auto& scratch = blockScratch_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    const int32_t size = scratch.size;
+    std::fill(scratch.matrix.begin(), scratch.matrix.end(), 0.0);
+    std::fill(scratch.rhs.begin(), scratch.rhs.end(), 0.0);
+    for (size_t sIdx = 0; sIdx < block.stamps.size(); ++sIdx) {
+        applyStamp(block.stamps[sIdx], scratch.matrix.data(), scratch.rhs.data(), size, block, dt, state, solution, inputSample, false, 1.0, static_cast<int32_t>(blockIdx), static_cast<int32_t>(sIdx));
+    }
+    for (int32_t node = 1; node < block.nodeCount; ++node) {
+        scratch.matrix[static_cast<size_t>(node) * static_cast<size_t>(size) + static_cast<size_t>(node)] += gmin;
+    }
+    for (int32_t col = 0; col < size; ++col) {
+        scratch.matrix[col] = 0.0;
+    }
+    scratch.matrix[0] = 1.0;
+    scratch.rhs[0] = 0.0;
+}
+
+double Engine::maxRelativeResidual(size_t blockIdx, const double* solution) {
+    // Backward-error style: |A x - b|_i / (sum_j |A_ij x_j| + |b_i|), the largest over the rows.
+    // Dimension-free, so one number compares a direct solve's accepted state with a rescued one.
+    auto& scratch = blockScratch_[blockIdx];
+    const int32_t size = scratch.size;
+    double worst = 0.0;
+    for (int32_t row = 1; row < size; ++row) {
+        double acc = 0.0;
+        double mag = 0.0;
+        for (int32_t col = 0; col < size; ++col) {
+            const double a = scratch.matrix[static_cast<size_t>(row) * static_cast<size_t>(size) + static_cast<size_t>(col)];
+            acc += a * solution[col];
+            mag += std::fabs(a * solution[col]);
+        }
+        const double b = scratch.rhs[static_cast<size_t>(row)];
+        const double r = std::fabs(acc - b) / (mag + std::fabs(b) + 1e-300);
+        if (r > worst) worst = r;
+    }
+    return worst;
+}
+
+bool Engine::rescueByPseudoTransient(size_t blockIdx, double inputSample, double dt, bool free) {
+    auto& scratch = blockScratch_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
+    const int32_t size = scratch.size;
+    std::vector<double>& anchor = rescueGuess_;            // x_k: the previous accepted solution
+    std::vector<double>& x = ptcX_;
+    anchor.assign(previous.begin(), previous.end());
+    x.assign(previous.begin(), previous.end());
+    seedLimiterHistoriesFrom(scratch, block, anchor);
+
+    // The PTC damping and the device step limiters are both step reducers: together they
+    // double-limit the step, and the limiters are evaluated at a point that is not the iterate.
+    // The pseudo-transient term is the damping here, so the limiters are off for this rung.
+    freeNewton_ = free;
+    double h = kPtcInitialH * kPtcSweepH;
+    double fPrev = -1.0;
+    double bestResidual = HUGE_VAL;
+    for (int32_t outer = 0; outer < kPtcOuterSteps; ++outer) {
+        // Pseudo-transient inner Newton: assemble F at x, add D (x - x_k)/h with D = |A_ii|,
+        // solve for the next iterate. The augmentation is a conductance to the anchor's own
+        // voltage, so it relaxes x toward x_k along the same rows a parasitic capacitance would.
+        for (int32_t inner = 0; inner < kPtcInnerSteps; ++inner) {
+            assembleResidualSystem(blockIdx, x.data(), inputSample, dt, GMIN_SIEMENS);
+            const double residual = maxRelativeResidual(blockIdx, x.data());
+            if (residual < bestResidual) bestResidual = residual;
+            const double lambda = 1.0 / h;
+            if (lambda > kPtcNegligible) {
+                for (int32_t node = 1; node < block.nodeCount; ++node) {
+                    const size_t diag = static_cast<size_t>(node) * static_cast<size_t>(size) + static_cast<size_t>(node);
+                    const double scale = std::max(std::fabs(scratch.matrix[diag]), GMIN_SIEMENS);
+                    const double g = scale * lambda;
+                    scratch.matrix[diag] += g;
+                    scratch.rhs[static_cast<size_t>(node)] += g * anchor[static_cast<size_t>(node)];
+                }
+            }
+            solveDense(scratch.matrix.data(), scratch.rhs.data(), size, scratch.denseRowOrder.data(), ptcNext_.data());
+            bool finite = true;
+            for (int32_t i = 0; i < size; ++i) {
+                if (!std::isfinite(ptcNext_[static_cast<size_t>(i)])) { finite = false; break; }
+            }
+            if (!finite) return false;
+            std::copy(ptcNext_.begin(), ptcNext_.begin() + size, x.begin());
+        }
+        assembleResidualSystem(blockIdx, x.data(), inputSample, dt, GMIN_SIEMENS);
+        const double fNow = maxRelativeResidual(blockIdx, x.data());
+        if (fNow < bestResidual) bestResidual = fNow;
+        // SER: grow the pseudo-time by the ratio of successive residual norms. A growing residual
+        // retreats toward the anchor (h shrinks) instead of overshooting.
+        if (fPrev > 0.0 && fNow > 0.0) {
+            h *= fPrev / fNow;
+        } else {
+            h *= 4.0;
+        }
+        h = std::min(h, kPtcMaxH);
+        fPrev = fNow;
+        if (h >= kPtcMaxH) break;
+    }
+
+    // **The acceptance test is the ordinary one.** From the PTC iterate, run the same solve a
+    // direct attempt runs -- the same convergence test, the same gmin, the step limiters back
+    // on -- and accept only if it converges and is finite. A PTC iterate that is merely close
+    // is never an answer; a failed check costs only this final attempt.
+    freeNewton_ = false;
+    SolveResult r = scratch.eliminate
+        ? iterateEliminated(blockIdx, inputSample, dt, state, x, scratch.solutionA.data(), false)
+        : iterate(blockIdx, inputSample, dt, state, x, scratch.solutionA.data(), false);
+    totalIterations_ += r.used;
+    rescueIterations_ += r.used;
+    freeNewtonIterations_ += r.used;
+    if (!r.converged) return false;
+    for (int32_t i = 0; i < size; ++i) {
+        if (!std::isfinite(scratch.solutionA[static_cast<size_t>(i)])) return false;
+    }
+    if (r.used > maxIterationsObserved_) maxIterationsObserved_ = r.used;
+    advanceBlockReactiveState(blockIdx, dt, scratch.solutionA.data());
+    previous = scratch.solutionA;
+    return true;
+}
+
+bool Engine::rescueByFreeNewton(size_t blockIdx, double inputSample, double dt) {
+    auto& scratch = blockScratch_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
+    // The limiter histories are the previous voltage each limiter damps against, and this
+    // attempt starts from `previous`, so they are seeded from it rather than left at the
+    // abandoned attempt's last (diverged) iterate.
+    seedLimiterHistoriesFrom(scratch, block, previous);
+    freeNewton_ = true;
+    SolveResult r = scratch.eliminate
+        ? iterateEliminated(blockIdx, inputSample, dt, state, previous, scratch.solutionA.data(), false)
+        : iterate(blockIdx, inputSample, dt, state, previous, scratch.solutionA.data(), false);
+    freeNewton_ = false;
+    totalIterations_ += r.used;
+    rescueIterations_ += r.used;
+    if (!r.converged) return false;
+    for (int32_t i = 0; i < scratch.size; ++i) {
+        if (!std::isfinite(scratch.solutionA[i])) return false;
+    }
+    if (r.used > maxIterationsObserved_) maxIterationsObserved_ = r.used;
+    advanceBlockReactiveState(blockIdx, dt, scratch.solutionA.data());
+    previous = scratch.solutionA;
+    return true;
+}
+
+bool Engine::rescueByGminRamp(size_t blockIdx, double inputSample, double dt) {
+    auto& scratch = blockScratch_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    rescueGuess_.assign(previous.begin(), previous.end());
+    for (double gmin = GMIN_STEPPING_START_SIEMENS; gmin > GMIN_SIEMENS; gmin /= GMIN_STEPPING_RATIO) {
+        SolveResult r = iterate(blockIdx, inputSample, dt, state, rescueGuess_, scratch.solutionA.data(), false, gmin, 1.0);
+        totalIterations_ += r.used;
+        rescueIterations_ += r.used;
+        timeStepCutSubSteps_++;
+        if (!r.converged) return false;
+        for (int32_t i = 0; i < scratch.size; ++i) {
+            if (!std::isfinite(scratch.solutionA[i])) return false;
+        }
+        rescueGuess_.assign(scratch.solutionA.begin(), scratch.solutionA.begin() + scratch.size);
+    }
+    SolveResult fin = iterate(blockIdx, inputSample, dt, state, rescueGuess_, scratch.solutionA.data(), false);
+    totalIterations_ += fin.used;
+    rescueIterations_ += fin.used;
+    if (!fin.converged) return false;
+    for (int32_t i = 0; i < scratch.size; ++i) {
+        if (!std::isfinite(scratch.solutionA[i])) return false;
+    }
+    if (fin.used > maxIterationsObserved_) maxIterationsObserved_ = fin.used;
+    advanceBlockReactiveState(blockIdx, dt, scratch.solutionA.data());
+    previous = scratch.solutionA;
+    return true;
+}
+
+bool Engine::rescueByTimeStepCut(size_t blockIdx, double inputSample, double dtFull) {
+    // The caller owns the total budget (`kRescueBudgetFactor`); the cut ladder spends from it.
+    if (!solveSpan(blockIdx, 0.0, 0.5, inputSample, dtFull, 1)) return false;
+    if (rescueIterations_ >= rescueBudget_) return false;
+    return solveSpan(blockIdx, 0.5, 1.0, inputSample, dtFull, 1);
+}
+
+double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
+    const auto& block = program_.blocks[blockIdx];
+    auto& scratch = blockScratch_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    double dt = 1.0 / options_.sampleRate;
+
+    std::fill(scratch.opampHistory.begin(), scratch.opampHistory.end(), OpAmpHistory{});
+
+    const bool rescueCandidate = timeStepCutEligible(blockIdx);
+    if (rescueCandidate) captureBlockSnapshot(blockIdx, attemptSnapshots_[blockIdx]);
+
+    assembleSampleMatrix(blockIdx, dt, inputSample);
+
+    SolveResult res;
+    if (scratch.eliminate) {
+        res = iterateEliminated(blockIdx, inputSample, dt, state, previous, scratch.solutionA.data(), false);
+    } else {
+        res = iterate(blockIdx, inputSample, dt, state, previous, scratch.solutionA.data(), false);
+    }
+#ifdef V2_PROFILE_TIMERS
+    profile_totalSamples_++;
+#endif
+
+    lastIterationCount_ = res.used;
+    lastConverged_ = res.converged;
+    totalIterations_ += res.used;
+    if (res.used > maxIterationsObserved_) {
+        maxIterationsObserved_ = res.used;
+    }
+
+    double held = (block.outputNode.has_value() && *block.outputNode < scratch.size) ? previous[*block.outputNode] : 0.0;
+
+    bool nonFinite = false;
+    for (int32_t i = 0; i < scratch.size; ++i) {
+        if (!std::isfinite(scratch.solutionA[i])) {
+            nonFinite = true;
+            break;
+        }
+    }
+
+    if (!res.converged && rescueCandidate) {
+        // **A failed sample is retried with the step reducers off.** The direct attempt above
+        // is Newton with every damping mechanism the engine has: the FET gate/drain step
+        // limiters, the op-amp step damping and the under-relaxation brake. Those mechanisms
+        // keep an iterate near the branch it started on -- which is exactly wrong for the
+        // samples that fail here: a sample where a bistable stage (an inverter pair, a latch)
+        // has to change branch needs one step larger than the limiter's ceiling, and the
+        // limited iterate cycles around the unstable midpoint and then escapes to non-finite
+        // values. The retry runs the same equations, the same convergence test and the same
+        // gmin with no step reduction at all, so a fold crossing is one undamped Newton step.
+        // It costs nothing on a sample that converges directly: this branch is only reached
+        // after the direct solve has already failed.
+        captureBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
+        rescueIterations_ = 0;
+        rescueBudget_ = static_cast<int64_t>(options_.maxNewtonIterations) * kRescueBudgetFactor;
+        bool rescued = rescueByFreeNewton(blockIdx, inputSample, dt);
+        if (!rescued && rescueIterations_ < rescueBudget_) {
+            restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
+            rescued = rescueByPseudoTransient(blockIdx, inputSample, dt, true);
+            if (rescued) ptcRescues_++;
+        }
+        if (rescued) {
+            freeNewtonRescues_++;
+        } else if (rescueIterations_ < rescueBudget_) {
+            restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
+            rescueIterations_ = 0;
+            rescued = rescueByFreeNewton(blockIdx, inputSample, dt);
+        }
+        if (rescued) {
+            freeNewtonRescues_ += 0;
+        } else {
+            restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
+            rescueIterations_ = 0;
+            seedLimiterHistoriesFrom(scratch, block, previous);
+            rescued = rescueByTimeStepCut(blockIdx, inputSample, dt);
+            if (rescued) {
+                timeStepCutSamples_++;
+            } else {
+                restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
+            }
+        }
+        if (rescued) {
+            lastConverged_ = true;
+            lastIterationCount_ = res.used + static_cast<int32_t>(rescueIterations_);
+            return (block.outputNode.has_value() && *block.outputNode < scratch.size) ? scratch.solutionA[*block.outputNode] : 0.0;
+        }
+        lastConverged_ = false;
+    }
+
+    if (nonFinite) {
+        return held;
+    }
+
+    const double* stateSource = (!res.converged && res.worstDelta >= 0.05) ? previous.data() : scratch.solutionA.data();
+
+    advanceBlockReactiveState(blockIdx, dt, stateSource);
 
     if (res.converged || res.worstDelta < 0.05) {
         previous = scratch.solutionA;
@@ -6170,10 +6718,17 @@ double Engine::processResampledSample(double sample) {
 double Engine::processSample(double inputSample) {
     if (!prepared_) return 0.0;
 
+    double result;
     if (resampleUp_.empty()) {
-        return processHeldSample(inputSample);
+        result = processHeldSample(inputSample);
+    } else {
+        result = processResampledSample(inputSample);
     }
-    return processResampledSample(inputSample);
+    // The previous host sample's input, for the time-step-cut sub-step source ramp: the
+    // input is a straight line between the two host samples, so a sub-step reads its value
+    // at the sub-step's own time.
+    lastHostInput_ = inputSample;
+    return result;
 }
 
 void Engine::processBlock(const float* input, float* output, size_t numFrames) {

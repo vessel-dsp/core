@@ -237,6 +237,13 @@ struct BlockScratch {
     // compandor envelope and clock-driver theta each advance once per sample no matter how many
     // Newton iterations the sample takes. Previously a string-keyed map (`block.id + suffix`)
     // looked up on every call; the slot is written at prepare and hit by index here.
+    std::vector<double> foldRetryStart;
+    std::vector<double> foldRetrySaved;
+    std::vector<double> diodeHistorySaved;
+    std::vector<std::pair<double, double>> bjtHistorySaved;
+    std::vector<TriodeHistory> triodeHistorySaved;
+    std::vector<OpAmpHistory> opampHistorySaved;
+    std::vector<FetHistory> fetHistorySaved;
     std::vector<int64_t> shiftGuard;
     // The dbx-vca's four smoothed states each carry their own once-per-sample guard.
     std::vector<std::array<int64_t, 4>> dbxGuard;
@@ -481,6 +488,17 @@ public:
      * cannot reconstruct once a host sample holds several sub-samples or blocks.
      */
     int64_t totalIterations() const { return totalIterations_; }
+    /** Samples the undamped retry rescued, and the Newton iterations those retries spent. */
+    int64_t undampedRetrySamples() const { return freeNewtonRescues_; }
+    int64_t undampedRetryIterations() const { return freeNewtonIterations_; }
+    /**
+     * Time-step-cut rescue telemetry, over every block solve since `prepare()`/`reset()`:
+     * the samples whose direct solve failed and a cut rescued (the sample was accepted at a
+     * finer step), and the sub-steps those rescues spent. Both read 0 on a run where the
+     * direct solve never fails, which is the converged path's definition of unchanged.
+     */
+    int64_t timeStepCutRescues() const { return timeStepCutSamples_; }
+    int64_t timeStepCutSubSteps() const { return timeStepCutSubSteps_; }
     /** The extrapolation order the block's next standard-pass solve seeds from; -1 for a bad index. */
     int32_t predictorOrder(size_t blockIdx) const {
         return blockIdx < blockScratch_.size() ? blockScratch_[blockIdx].predictorOrder : -1;
@@ -567,6 +585,67 @@ private:
     std::vector<std::vector<double>> blockStates_; // capacitor/inductor/etc states
     std::vector<std::vector<double>> blockOperatingPoints_; // last solved operating point
     std::vector<size_t> orderedBlockIndices_;
+
+    /**
+     * One block's solve state at a sample or sub-span boundary. Owns everything a Newton
+     * attempt writes before its verdict is known: the reactive state, the two solution
+     * ping-pong vectors, the previous operating point, and the nonlinear limiter histories
+     * (plus the once-per-sample guards and the sample clock, which the digital stamps commit
+     * against). The time-step-cut rescue restores one of these, so an abandoned attempt
+     * leaves no trace.
+     */
+    struct BlockSnapshot {
+        std::vector<double> state;
+        std::vector<double> solutionA;
+        std::vector<double> previous;
+        std::vector<double> diodeHistory;
+        std::vector<std::pair<double, double>> bjtHistory;
+        std::vector<TriodeHistory> triodeHistory;
+        std::vector<OpAmpHistory> opampHistory;
+        std::vector<double> opampRawState;
+        std::vector<FetHistory> fetHistory;
+        std::vector<int64_t> shiftGuard;
+        std::vector<std::array<int64_t, 4>> dbxGuard;
+        double timeSeconds = 0.0;
+    };
+    /** Sample-start state, taken once per sample on a rescue-eligible block. */
+    std::vector<BlockSnapshot> attemptSnapshots_;
+    /** The direct attempt's own answer, kept while a rescue is tried. */
+    std::vector<BlockSnapshot> directSnapshots_;
+    /** One per subdivision depth, so a split can undo its own attempt before recursing. */
+    std::vector<BlockSnapshot> rescueSnapshots_;
+    /** The previous host sample's input, for the sub-step source ramp. */
+    double lastHostInput_ = 0.0;
+    /** Telemetry: samples whose direct solve failed and a cut rescued, and sub-steps spent. */
+    int64_t timeStepCutSamples_ = 0;
+    int64_t freeNewtonRescues_ = 0;
+    int64_t freeNewtonIterations_ = 0;
+    int64_t ptcRescues_ = 0;
+    int64_t timeStepCutSubSteps_ = 0;
+    int64_t rescueIterations_ = 0;
+    int64_t rescueBudget_ = 0;
+    std::vector<double> rescueGuess_;
+    std::vector<double> ptcX_;
+    std::vector<double> ptcNext_;
+public:
+    /** Prototype: an undamped Newton attempt (no device step limiters, no relaxation). */
+    bool freeNewton_ = false;
+private:
+    bool rescueByGminRamp(size_t blockIdx, double inputSample, double dt);
+    bool rescueByFreeNewton(size_t blockIdx, double inputSample, double dt);
+    bool rescueByPseudoTransient(size_t blockIdx, double inputSample, double dt, bool free);
+    void assembleResidualSystem(size_t blockIdx, const double* solution, double inputSample, double dt, double gmin);
+    double maxRelativeResidual(size_t blockIdx, const double* solution);
+    bool rescueByRailComplement(size_t blockIdx, double inputSample, double dt);
+    void seedLimiterHistoriesFrom(BlockScratch& scratch, const Block& block, const std::vector<double>& start);
+    bool timeStepCutEligible(size_t blockIdx) const;
+    void captureBlockSnapshot(size_t blockIdx, BlockSnapshot& out);
+    void restoreBlockSnapshot(size_t blockIdx, const BlockSnapshot& in);
+    void assembleSampleMatrix(size_t blockIdx, double dt, double inputSample);
+    void advanceBlockReactiveState(size_t blockIdx, double dt, const double* stateSource);
+    bool trySpanOnce(size_t blockIdx, double frac0, double frac1, double inputSample, double dtFull, int32_t depth);
+    bool solveSpan(size_t blockIdx, double frac0, double frac1, double inputSample, double dtFull, int32_t depth);
+    bool rescueByTimeStepCut(size_t blockIdx, double inputSample, double dtFull);
 
     // Macro blocks: published output per block index (parallel to program_.blocks).
     // Replaces the string-keyed macroOutputVolts_ map hit on every macro-audio-source
