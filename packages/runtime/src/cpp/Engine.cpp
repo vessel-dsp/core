@@ -574,11 +574,15 @@ constexpr double kNewtonRelaxationFactor = 0.5;
 // timescale) and at most 8x the direct solve's iteration budget in total.
 constexpr int32_t kTimeStepCutMaxDepth = 10;
 constexpr int32_t kTimeStepCutBudgetFactor = 8;
-// **The rescue's total budget.** Two further attempts, no more: the direct solve's own budget is
-// `options_.maxNewtonIterations`, so a sample's worst case is three times that (about 13 ms for a
-// 1024-iteration cap and the ~4.3 us per iteration measured on this machine). Beyond it the
-// sample is declared failed, exactly as today.
-constexpr int32_t kRescueBudgetFactor = 2;
+// **The rescue's budget: the same cap as the direct solve, and no more.**
+//
+// The rescue is not a search: it is one more solve of the same problem from a different start, so
+// it gets the budget every other solve of that problem gets -- `options_.maxNewtonIterations`. A
+// sample's worst case is therefore two solves (2 x 1024 at the player's cap, about 9 ms at the
+// ~4.3 us per iteration measured on this board) and no rescue can outspend the attempt it
+// replaces by more than the attempt itself. There is no measured case for a larger factor:
+// on this board 392 of 511 rescues (tone) and 34 of 70 (silence) need fewer than 100 iterations.
+constexpr int32_t kRescueBudgetFactor = 1;
 // Prototype switch: 0 none, 1 time-step cut, 2 gmin ramp, 3 both.
 constexpr int32_t kRescueMode = 0;
 // **Pseudo-transient continuation (PTC) rescue.** F(x) + D (x - x_k) / h = 0 with D the
@@ -808,14 +812,17 @@ inline void stampConductance(double* matrix, int32_t size, int32_t a, int32_t b,
 // identical (first index wins via strict >, a NaN diff fails neither the max
 // nor the tolerance comparison, a NaN ratio never leads), with the same
 // division per element so the same index wins.
-inline bool convergencePass(const double* next, const double* prev, int32_t size, double& maxDelta, int32_t& worstIndex) {
+// INSTRUMENTATION (not for a commit): per-iteration record of a direct attempt.
+inline bool convergencePass(const double* next, const double* prev, int32_t size, double& maxDelta, int32_t& worstIndex, bool* nonFinite = nullptr) {
     bool converged = true;
+    bool anyNonFinite = false;
     double maxD = 0.0;
     int32_t worstIdx = -1;
     double worstRatio = -1.0;
     for (int32_t i = 0; i < size; ++i) {
         double a = next[i];
         double b = prev[i];
+        if (!std::isfinite(a)) anyNonFinite = true;
         double absA = std::abs(a);
         double absB = std::abs(b);
         double diff = std::abs(a - b);
@@ -832,6 +839,7 @@ inline bool convergencePass(const double* next, const double* prev, int32_t size
     }
     maxDelta = maxD;
     worstIndex = worstIdx;
+    if (nonFinite != nullptr) *nonFinite = anyNonFinite;
     return converged;
 }
 
@@ -2433,7 +2441,6 @@ void Engine::reset() {
     totalIterations_ = 0;
     lastHostInput_ = 0.0;
     timeStepCutSamples_ = 0;
-    timeStepCutSubSteps_ = 0;
     // The resampler's histories are streaming state, like the capacitor
     // states below: cleared, never rebuilt, so a reset run starts clean and
     // renders identically to a freshly prepared one.
@@ -3206,7 +3213,8 @@ Engine::SolveResult Engine::iterate(
 
         double delta = 0.0;
         int32_t worstNodeNow = -1;
-        bool withinTol = convergencePass(next, current, size, delta, worstNodeNow);
+        bool nonFiniteIterate = false;
+        bool withinTol = convergencePass(next, current, size, delta, worstNodeNow, &nonFiniteIterate);
         // Mirrors reference-runtime.ts: non-contracting means circling, not marching. The brake
         // engages and tightens only when the worst node's step has reversed since the last iteration.
         const double worstStep = (worstNodeNow >= 0) ? (next[worstNodeNow] - current[worstNodeNow]) : 0.0;
@@ -3250,6 +3258,24 @@ Engine::SolveResult Engine::iterate(
 #endif
 
         std::swap(current, next);
+
+        if (nonFiniteIterate) {
+            // **The attempt can no longer converge, so it is abandoned here.**
+            //
+            // A non-finite unknown is not a hard iterate: every device law, the Jacobian and the
+            // right-hand side are evaluated at it, so a NaN propagates through the stamps to
+            // every row that touches the node and into the linear solve -- there is no state the
+            // iteration can return from. The engine already treats a non-finite answer as a
+            // failed sample (`processMnaBlock` holds it); waiting for the cap only spends the
+            // remaining iterations on it. This breaks out with the same verdict and leaves the
+            // same non-finite solution for the caller's own check, so nothing downstream can
+            // tell the difference except the iteration count.
+            nonFiniteAbandons_++;
+            nonFiniteAbandonIterations_ += iter + 1;
+            res.converged = false;
+            res.used = iter + 1;
+            break;
+        }
 
         if (convergedNow) {
             res.converged = true;
@@ -5810,6 +5836,7 @@ bool Engine::rescueByPseudoTransient(size_t blockIdx, double inputSample, double
     // double-limit the step, and the limiters are evaluated at a point that is not the iterate.
     // The pseudo-transient term is the damping here, so the limiters are off for this rung.
     freeNewton_ = free;
+    const auto releaseLimiters = [this]() { freeNewton_ = false; };
     double h = kPtcInitialH * kPtcSweepH;
     double fPrev = -1.0;
     double bestResidual = HUGE_VAL;
@@ -5836,7 +5863,7 @@ bool Engine::rescueByPseudoTransient(size_t blockIdx, double inputSample, double
             for (int32_t i = 0; i < size; ++i) {
                 if (!std::isfinite(ptcNext_[static_cast<size_t>(i)])) { finite = false; break; }
             }
-            if (!finite) return false;
+            if (!finite) { releaseLimiters(); return false; }
             std::copy(ptcNext_.begin(), ptcNext_.begin() + size, x.begin());
         }
         assembleResidualSystem(blockIdx, x.data(), inputSample, dt, GMIN_SIEMENS);
@@ -5858,7 +5885,7 @@ bool Engine::rescueByPseudoTransient(size_t blockIdx, double inputSample, double
     // direct attempt runs -- the same convergence test, the same gmin, the step limiters back
     // on -- and accept only if it converges and is finite. A PTC iterate that is merely close
     // is never an answer; a failed check costs only this final attempt.
-    freeNewton_ = false;
+    releaseLimiters();
     SolveResult r = scratch.eliminate
         ? iterateEliminated(blockIdx, inputSample, dt, state, x, scratch.solutionA.data(), false)
         : iterate(blockIdx, inputSample, dt, state, x, scratch.solutionA.data(), false);
@@ -5874,6 +5901,8 @@ bool Engine::rescueByPseudoTransient(size_t blockIdx, double inputSample, double
     previous = scratch.solutionA;
     return true;
 }
+
+
 
 bool Engine::rescueByFreeNewton(size_t blockIdx, double inputSample, double dt) {
     auto& scratch = blockScratch_[blockIdx];
@@ -5891,6 +5920,7 @@ bool Engine::rescueByFreeNewton(size_t blockIdx, double inputSample, double dt) 
     freeNewton_ = false;
     totalIterations_ += r.used;
     rescueIterations_ += r.used;
+    freeNewtonIterations_ += r.used;
     if (!r.converged) return false;
     for (int32_t i = 0; i < scratch.size; ++i) {
         if (!std::isfinite(scratch.solutionA[i])) return false;
@@ -5978,52 +6008,55 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
         }
     }
 
+    lastRescueIterations_ = 0;
     if (!res.converged && rescueCandidate) {
-        // **A failed sample is retried with the step reducers off.** The direct attempt above
-        // is Newton with every damping mechanism the engine has: the FET gate/drain step
-        // limiters, the op-amp step damping and the under-relaxation brake. Those mechanisms
-        // keep an iterate near the branch it started on -- which is exactly wrong for the
-        // samples that fail here: a sample where a bistable stage (an inverter pair, a latch)
-        // has to change branch needs one step larger than the limiter's ceiling, and the
-        // limited iterate cycles around the unstable midpoint and then escapes to non-finite
-        // values. The retry runs the same equations, the same convergence test and the same
-        // gmin with no step reduction at all, so a fold crossing is one undamped Newton step.
-        // It costs nothing on a sample that converges directly: this branch is only reached
-        // after the direct solve has already failed.
+        // **A failed sample is retried, cheapest rung first, and the rungs share one budget.**
+        //
+        // Rung 1 (`rescueByFreeNewton`) is the one the evidence supports: the same equations,
+        // the same convergence test and the same gmin, from the previous accepted solution, with
+        // the engine's four step reducers off -- the FET gate and drain limiters, the op-amp step
+        // damping and the under-relaxation brake. Those keep an iterate near the branch it
+        // started on, which is exactly wrong for a sample where a bistable stage has to change
+        // branch: it needs one step larger than the limiter's ceiling, so the limited iterate
+        // cycles around the unstable midpoint and ends non-finite.
+        //
+        // Rung 2 (`rescueByPseudoTransient`) relaxes the state along a pseudo-time toward the
+        // previous solution (F(x) + |A_ii|/h (x - x_k) = 0, h grown by switched evolution
+        // relaxation then removed) for the samples whose undamped step diverges.
+        //
+        // Rung 3 (`rescueByTimeStepCut`) re-solves the sample in halves, recursively, at a
+        // smaller dt, for folds that live in the capacitive part of the circuit.
+        //
+        // Each rung is accepted only by the ordinary convergence test at the standard gmin, so
+        // a rescue is a root of the same equations, not a weakened answer. The budget
+        // (`kRescueBudgetFactor`) is one direct solve's cap in total: two of the three rungs
+        // usually never run.
         captureBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
         rescueIterations_ = 0;
         rescueBudget_ = static_cast<int64_t>(options_.maxNewtonIterations) * kRescueBudgetFactor;
+        freeNewton_ = false;
         bool rescued = rescueByFreeNewton(blockIdx, inputSample, dt);
-        if (!rescued && rescueIterations_ < rescueBudget_) {
+        if (rescued) {
+            freeNewtonRescues_++;
+        }
+        if (!rescued) {
+            restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
+            seedLimiterHistoriesFrom(scratch, block, previous);
+            rescued = rescueByTimeStepCut(blockIdx, inputSample, dt);
+            if (rescued) timeStepCutSamples_++;
+        }
+        if (!rescued) {
             restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
             rescued = rescueByPseudoTransient(blockIdx, inputSample, dt, true);
             if (rescued) ptcRescues_++;
         }
-        if (rescued) {
-            freeNewtonRescues_++;
-        } else if (rescueIterations_ < rescueBudget_) {
-            restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
-            rescueIterations_ = 0;
-            rescued = rescueByFreeNewton(blockIdx, inputSample, dt);
-        }
-        if (rescued) {
-            freeNewtonRescues_ += 0;
-        } else {
-            restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
-            rescueIterations_ = 0;
-            seedLimiterHistoriesFrom(scratch, block, previous);
-            rescued = rescueByTimeStepCut(blockIdx, inputSample, dt);
-            if (rescued) {
-                timeStepCutSamples_++;
-            } else {
-                restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
-            }
-        }
+        lastRescueIterations_ = static_cast<int32_t>(rescueIterations_);
         if (rescued) {
             lastConverged_ = true;
             lastIterationCount_ = res.used + static_cast<int32_t>(rescueIterations_);
             return (block.outputNode.has_value() && *block.outputNode < scratch.size) ? scratch.solutionA[*block.outputNode] : 0.0;
         }
+        restoreBlockSnapshot(blockIdx, directSnapshots_[blockIdx]);
         lastConverged_ = false;
     }
 

@@ -383,6 +383,12 @@ V2_EXPORT double v2_engine_get_total_iterations(void* handle) {
     return static_cast<double>(ctx->engine.totalIterations());
 }
 
+V2_EXPORT int32_t v2_engine_get_last_rescue_iterations(void* handle) {
+    if (!handle) return 0;
+    auto* ctx = static_cast<V2WasmContext*>(handle);
+    return ctx->engine.lastRescueIterations();
+}
+
 /** Samples an undamped retry rescued, and the Newton iterations those retries spent. */
 V2_EXPORT double v2_engine_get_undamped_retry_samples(void* handle) {
     if (!handle) return 0.0;

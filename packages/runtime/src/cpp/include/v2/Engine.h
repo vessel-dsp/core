@@ -449,6 +449,8 @@ public:
     const std::vector<double>& operatingPoint(size_t blockIdx) const { return blockOperatingPoints_[blockIdx]; }
     const std::vector<double>& blockState(size_t blockIdx) const { return blockStates_[blockIdx]; }
     int32_t lastIterationCount() const { return lastIterationCount_; }
+    /** Newton iterations the last sample's rescue spent (0 when it needed none). */
+    int32_t lastRescueIterations() const { return lastRescueIterations_; }
     bool lastConverged() const { return lastConverged_; }
     int32_t maxIterationsObserved() const { return maxIterationsObserved_; }
 
@@ -490,6 +492,12 @@ public:
     int64_t totalIterations() const { return totalIterations_; }
     /** Samples the undamped retry rescued, and the Newton iterations those retries spent. */
     int64_t undampedRetrySamples() const { return freeNewtonRescues_; }
+    /**
+     * Direct attempts abandoned at their first non-finite iterate, and the iterations those
+     * attempts used before the abandon. Read 0 where no attempt leaves the finite numbers.
+     */
+    int64_t nonFiniteAbandonedAttempts() const { return nonFiniteAbandons_; }
+    int64_t nonFiniteAbandonedIterations() const { return nonFiniteAbandonIterations_; }
     int64_t undampedRetryIterations() const { return freeNewtonIterations_; }
     /**
      * Time-step-cut rescue telemetry, over every block solve since `prepare()`/`reset()`:
@@ -498,7 +506,7 @@ public:
      * direct solve never fails, which is the converged path's definition of unchanged.
      */
     int64_t timeStepCutRescues() const { return timeStepCutSamples_; }
-    int64_t timeStepCutSubSteps() const { return timeStepCutSubSteps_; }
+    int64_t ptcRescues() const { return ptcRescues_; }
     /** The extrapolation order the block's next standard-pass solve seeds from; -1 for a bad index. */
     int32_t predictorOrder(size_t blockIdx) const {
         return blockIdx < blockScratch_.size() ? blockScratch_[blockIdx].predictorOrder : -1;
@@ -617,10 +625,13 @@ private:
     /** The previous host sample's input, for the sub-step source ramp. */
     double lastHostInput_ = 0.0;
     /** Telemetry: samples whose direct solve failed and a cut rescued, and sub-steps spent. */
-    int64_t timeStepCutSamples_ = 0;
     int64_t freeNewtonRescues_ = 0;
+    int32_t lastRescueIterations_ = 0;
+    int64_t nonFiniteAbandons_ = 0;
+    int64_t nonFiniteAbandonIterations_ = 0;
     int64_t freeNewtonIterations_ = 0;
     int64_t ptcRescues_ = 0;
+    int64_t timeStepCutSamples_ = 0;
     int64_t timeStepCutSubSteps_ = 0;
     int64_t rescueIterations_ = 0;
     int64_t rescueBudget_ = 0;

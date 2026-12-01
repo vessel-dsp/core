@@ -376,6 +376,11 @@ export class V2WasmEngine {
 	 * sample was accepted by the ordinary convergence test at the standard gmin), and the
 	 * Newton iterations those retries spent. Both read 0 when the direct solve never fails.
 	 */
+	/** Newton iterations the last sample's rescue spent (0 when it needed none). */
+	public getLastRescueIterations(): number {
+		return this.mod._v2_engine_get_last_rescue_iterations(this.handle);
+	}
+
 	public getUndampedRetryTelemetry(): { readonly rescuedSamples: number; readonly iterations: number } {
 		return {
 			rescuedSamples: this.mod._v2_engine_get_undamped_retry_samples(this.handle),
