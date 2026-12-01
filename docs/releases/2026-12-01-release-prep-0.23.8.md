@@ -1,6 +1,10 @@
 # Release prep: compiler 0.23.8 / runtime 0.20.10 / chain 0.1.42 / player 0.2.40 (2026-12-01, MC33172, XR-2206 and LM308N rows)
 
-**Status: PREPARED 2026-12-01, not yet published.**
+**Status: PUBLISHED 2026-12-01.** Four tags live on npm, published by CI with provenance from
+main `76012ca`, one at a time, each after the previous was visible on the registry:
+`compiler-v0.23.8`, then `runtime-v0.20.10`, `chain-v0.1.42` and `player-v0.2.40`.
+Checked from an empty directory: the four install with a clean `npm ls --all` (core 0.19.1 deduped).
+Nothing is deployed.
 
 ## What ships
 
