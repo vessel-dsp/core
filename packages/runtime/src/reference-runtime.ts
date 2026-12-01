@@ -275,6 +275,31 @@ const REVERB_ALLPASS_SECONDS = [225 / 44100, 556 / 44100] as const;
 /** Schroeder's allpass coefficient. Shapes diffusion, not decay. */
 const REVERB_ALLPASS_GAIN = 0.7;
 /**
+ * Corner of a reverb tank's input coupling, in hertz.
+ *
+ * **A modelling choice.** The BTDR-2 datasheet gives decay, gain, impedances and a pinout,
+ * not an input coupling capacitor or a frequency response, so no source can state this
+ * number. What the model needs is that a steady DC level cannot reach the echo memory: the
+ * four combs multiply their input by `1 / (1 - gain)` (about 68x at the datasheet's 2.5 s
+ * decay), and on a 9 V pedal a pin resting at an op-amp's 4.86 V mid-supply multiplied into
+ * +305 V at the brick's output, which no 5 V part can produce. A brick is a 5 V part whose
+ * output is bounded by its supply; a model without rails has to bound it at the input.
+ *
+ * **100 Hz is gentler than the part's own reference circuit**, which is the only evidence
+ * there is. Page 4 of the datasheet -- the mono application circuit this repository's
+ * `belton-brick-reverb` packet is traced from -- puts R1 10k / C1 22nF ahead of its driver
+ * and prints the formulas beside it: `High-pass frequency (Hz) = 1/(2 pi C1 R1)`, i.e.
+ * 723 Hz. So a brick in its documented circuit already loses its low end before the signal
+ * reaches pin 3. 100 Hz keeps this model's own 220 Hz level within 0.8 dB of the uncoupled
+ * model while letting a 4.5 V step settle under 0.04 V in 2 s.
+ *
+ * The vocabulary's `filter-dcblock` op is deliberately not the mechanism here. Its 1 s
+ * corner is the BBD's input-coupling model and a test pins it, and 1 s is far too slow for a
+ * tank whose combs multiply what they store by 68: with one on the block's input a 4.5 V
+ * step still left 0.6 V after 2 s, and the combs turned that into 73 V.
+ */
+const REVERB_DC_BLOCK_HZ = 100;
+/**
  * Pitch-shift resampling window (board-p3 row 5): 4096 samples of history,
  * wraps of 2048. Covers fundamentals down to ~23 Hz at ratio 0.5 with more
  * than two periods in the window; the wrap cadence is the documented
@@ -1936,11 +1961,22 @@ export class ReferenceRuntime {
 	 * composition's own comb/allpass ops (board-p3 row 4). Same buffers,
 	 * indices, and gains the reverb kernel owns -- the interpreter factors
 	 * the kernel's state per op rather than re-deriving it.
+	 *
+	 * A comb also owns its tank's input coupling (`dcX1`/`dcY1`/`dcPole`), the
+	 * one-pole high-pass at `REVERB_DC_BLOCK_HZ` that keeps a DC level on the
+	 * block's input pin out of the echo memory.
 	 */
 	private readonly composedFilterState = new Map<
 		string,
 		{
-			combs: { buffer: Float64Array; index: number; gain: number }[];
+			combs: {
+				buffer: Float64Array;
+				index: number;
+				gain: number;
+				dcX1: number;
+				dcY1: number;
+				dcPole: number;
+			}[];
 			allpasses: { buffer: Float64Array; index: number }[];
 		}
 	>();
@@ -2877,8 +2913,14 @@ export class ReferenceRuntime {
 						});
 					}
 					this.composedLineState.set(composedStateKey(block.id, positionIndex), lines);
-					const combs: { buffer: Float64Array; index: number; gain: number }[] =
-						[];
+					const combs: {
+						buffer: Float64Array;
+						index: number;
+						gain: number;
+						dcX1: number;
+						dcY1: number;
+						dcPole: number;
+					}[] = [];
 					const allpasses: { buffer: Float64Array; index: number }[] = [];
 					for (const op of program.ops) {
 						if (op.op === "comb") {
@@ -2898,6 +2940,11 @@ export class ReferenceRuntime {
 								buffer: new Float64Array(n),
 								index: 0,
 								gain: reverbCombGain(seconds, op.decaySeconds),
+								dcX1: 0,
+								dcY1: 0,
+								dcPole: Math.exp(
+									(-2 * Math.PI * REVERB_DC_BLOCK_HZ) / sampleRate,
+								),
 							});
 						} else if (op.op === "allpass") {
 							if (op.index < 0 || op.index >= REVERB_ALLPASS_SECONDS.length) {
@@ -4612,10 +4659,12 @@ export class ReferenceRuntime {
 	 *
 	 * `null` also for programs owning no delay lines (reverb owns combs, not
 	 * lines): those keep their established no-DC behavior, which this
-	 * derivation must reproduce rather than revisit. No per-chip flag, no
-	 * name reading; the ops are the whole input. The loop is contractive
-	 * exactly when the program's own feedback is (gain < 1); capped well
-	 * past any such settling, with null on non-convergence.
+	 * derivation must reproduce rather than revisit. The audio path agrees --
+	 * a comb's input is AC-coupled (see `REVERB_DC_BLOCK_HZ`) -- so a reverb
+	 * composition has no DC transfer in either the solve or the render. No
+	 * per-chip flag, no name reading; the ops are the whole input. The loop is
+	 * contractive exactly when the program's own feedback is (gain < 1); capped
+	 * well past any such settling, with null on non-convergence.
 	 */
 	private composedDcTransfer(
 		block: Extract<Block, { kind: "composed" }>,
@@ -4957,7 +5006,17 @@ export class ReferenceRuntime {
 				// Schroeder feedback comb, exactly the kernel's order: read
 				// the delayed sample, write back input plus gain times
 				// delayed, advance, publish the delayed sample.
-				const inVal = read(op.input);
+				//
+				// The input enters through the tank's coupling, a one-pole
+				// high-pass at `REVERB_DC_BLOCK_HZ`: a 5 V brick cannot carry a
+				// steady DC level into its delay memory, and this one would
+				// multiply it by `1 / (1 - gain)` -- 68x at the datasheet's
+				// 2.5 s decay, which turned a pin resting at an op-amp's
+				// 4.86 V mid-supply into +305 V at the brick's output.
+				const raw = read(op.input);
+				const inVal = raw - st.dcX1 + st.dcPole * st.dcY1;
+				st.dcX1 = raw;
+				st.dcY1 = inVal;
 				const delayed = st.buffer[st.index] ?? 0;
 				st.buffer[st.index] = inVal + st.gain * delayed;
 				st.index = (st.index + 1) % st.buffer.length;

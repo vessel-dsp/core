@@ -381,6 +381,15 @@ constexpr double REVERB_ALLPASS_SECONDS[2] = {
     556.0 / 44100.0
 };
 constexpr double REVERB_ALLPASS_GAIN = 0.7;
+// Corner of a reverb tank's input coupling, in hertz. A modelling choice: the
+// datasheet gives decay, gain, impedances and a pinout, not an input coupling
+// capacitor. A 5 V brick cannot carry a steady DC level into its delay memory,
+// where this model's combs would multiply it by 1 / (1 - gain) (about 68x at
+// the datasheet's 2.5 s decay). 100 Hz is gentler than the part's own reference
+// circuit, whose 10k/22nF input high-pass sits at 723 Hz. See
+// REVERB_DC_BLOCK_HZ in the TS console -- both consoles carry this number
+// together.
+constexpr double REVERB_DC_BLOCK_HZ = 100.0;
 // Pitch resampling window (row 5): 4096 samples of history, wraps of 2048.
 // Covers fundamentals down to ~23 Hz at ratio 0.5 with margin; the wrap
 // cadence is the documented discontinuity, not a tunable.
@@ -1540,6 +1549,7 @@ void Engine::prepare(const EngineOptions& options) {
                     comb.buffer.assign(len, 0.0);
                     comb.index = 0;
                     comb.gain = reverbCombGain(seconds, op.decaySeconds);
+                    comb.dcPole = std::exp((-2.0 * M_PI * REVERB_DC_BLOCK_HZ) / options_.sampleRate);
                     filters.combs.push_back(std::move(comb));
                     } else if (op.op == PrimitiveOp::Op::Allpass) {
                         constexpr int32_t numAllpass = static_cast<int32_t>(sizeof(REVERB_ALLPASS_SECONDS) / sizeof(REVERB_ALLPASS_SECONDS[0]));
@@ -2413,6 +2423,8 @@ void Engine::reset() {
         for (auto& comb : filters.combs) {
             std::fill(comb.buffer.begin(), comb.buffer.end(), 0.0);
             comb.index = 0;
+            comb.dcX1 = 0.0;
+            comb.dcY1 = 0.0;
         }
         for (auto& ap : filters.allpasses) {
             std::fill(ap.buffer.begin(), ap.buffer.end(), 0.0);
@@ -5740,7 +5752,13 @@ void Engine::processComposedBlock(size_t blockIdx) {
             if (filterPtr == nullptr) return;
             if (op.index < 0 || op.index >= static_cast<int32_t>(filterPtr->combs.size())) return;
             auto& st = filterPtr->combs[op.index];
-            double inVal = readSource(op.input);
+            // The tank's input coupling, as in the TS console: a 5 V brick
+            // cannot carry a steady DC level into its echo memory, where it
+            // would be multiplied by 1 / (1 - gain).
+            double raw = readSource(op.input);
+            double inVal = raw - st.dcX1 + st.dcPole * st.dcY1;
+            st.dcX1 = raw;
+            st.dcY1 = inVal;
             double delayed = st.buffer[st.index];
                 st.buffer[st.index] = inVal + st.gain * delayed;
                 st.index = (st.index + 1) % static_cast<int32_t>(st.buffer.size());

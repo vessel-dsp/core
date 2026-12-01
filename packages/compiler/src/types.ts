@@ -2979,6 +2979,12 @@ export type PrimitiveOp =
 			 * plus gain times delayed. `index` addresses the interpreter's
 			 * fixed echo-density table (like the kernel it replaces); only
 			 * `decaySeconds` varies per fitting, carried here.
+			 *
+			 * The interpreter also owns the tank's input coupling: the input
+			 * enters through a one-pole high-pass (100 Hz), because a 5 V
+			 * part cannot carry a steady DC level into its delay memory and
+			 * this loop would multiply one by `1 / (1 - gain)`. No op states
+			 * it and none needs to -- no comb can pass DC.
 			 */
 			readonly op: "comb";
 			readonly index: number;

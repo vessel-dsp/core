@@ -5003,6 +5003,13 @@ export function decomposeBucketBrigadeDelayLine(
  * port the kernel ignores would imply behaviour the composition does not
  * have. `decaySeconds` travels per comb op; the echo-density tables and
  * the allpass coefficient stay interpreter-owned, exactly as today.
+ *
+ * No `filter-dcblock` here on purpose. The tank is AC-coupled, but the
+ * interpreter owns that half of the comb's law (see `PrimitiveOp`'s `comb`):
+ * a comb cannot pass DC, so a DC level on the brick's input pin is not
+ * multiplied by the combs' `1 / (1 - gain)` gain. The vocabulary's
+ * `filter-dcblock` is the BBD's 1 s input-coupling estimator, and 1 s is far
+ * too slow for a tank that multiplies what reaches it by about 68.
  */
 export function decomposeDigitalReverbModule(
 	block: Extract<Block, { kind: "macro" }>,
