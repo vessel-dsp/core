@@ -1,6 +1,12 @@
 # Release prep: compiler 0.23.9 / runtime 0.20.11 / chain 0.1.43 / player 0.2.41 (2026-12-02, reverb tank rejects input DC)
 
-**Status: PREPARED 2026-12-02, not yet published.**
+**Status: PUBLISHED 2026-12-02.** Four tags live on npm, published by CI with provenance from
+main `ffe18cb`, one at a time, each after the previous was visible on the registry:
+`compiler-v0.23.9`, then `runtime-v0.20.11`, `chain-v0.1.43` and `player-v0.2.41`.
+Checked from an empty directory: the four install with a clean `npm ls --all` (core 0.19.1 deduped).
+The CI-built `v2_dsp.wasm` differs in bytes from the locally built one the gate ran on; the same gate
+run between that local build and the published packages reads IDENTICAL 219 of 219.
+Nothing is deployed.
 
 ## What ships
 
