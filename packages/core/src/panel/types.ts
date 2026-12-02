@@ -63,12 +63,15 @@ export type SwitchKind =
 	| "3pdt"
 	| "toggle"
 	| "rotary"
+	| "dip"
 	| "unknown";
 
 export type SwitchControl = Readonly<{
 	id: string;
 	name: string;
 	switchKind: SwitchKind;
+	/** A DIP switch's ways, each an independent on/off pole (`poles` is the same number). Omitted on every other kind. */
+	ways?: number;
 	poles: number;
 	positions: number;
 	defaultPosition: number;

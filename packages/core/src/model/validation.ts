@@ -7,6 +7,7 @@ import {
 	propertyStringValue,
 } from "./properties";
 import { validateComponentDevices } from "./devices";
+import { validateDipSwitch } from "./dip-switch";
 import { collectPolarityIssues } from "./polarity";
 import { validateComponentWindings } from "./windings";
 import { collectTaperIssues } from "./taper";
@@ -780,6 +781,12 @@ export function validateDocument(
 		// A declared device list must refer to terminals that exist and claim roles its kind can
 		// carry. Whether a device's roles are *sufficient* for its law stays with the consumer.
 		for (const issue of validateComponentDevices(component)) {
+			issues.push(issue);
+		}
+
+		// A DIP switch is a package of N independent ways, so it must declare them: left to
+		// itself its 2N terminals compile as one selector.
+		for (const issue of validateDipSwitch(component)) {
 			issues.push(issue);
 		}
 

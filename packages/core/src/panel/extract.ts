@@ -3,6 +3,7 @@ import {
 	propertyNumericValue,
 	propertyStringValue,
 } from "../model/properties";
+import { DIP_SWITCH_MAX_WAYS, dipSwitchWays, isDipSwitch } from "../model/dip-switch";
 import { normalizeToken } from "../model/tokens";
 import type {
 	CircuitDocument,
@@ -656,7 +657,16 @@ function toSlider(component: Component): SliderControl {
 
 function toSwitch(component: Component): SwitchControl {
 	const switchKind = resolveSwitchKind(component);
-	const { poles, positions } = switchGeometry(switchKind);
+	// A DIP switch is N independent on/off ways: N poles of two positions. A stated `Ways`
+	// that is not a whole number from 1 to 12 does not throw here (validation reports it); the
+	// package's own pin count stands in, two pins to a way.
+	const ways =
+		switchKind === "dip"
+			? (dipSwitchWays(component) ??
+				Math.min(DIP_SWITCH_MAX_WAYS, Math.max(1, Math.floor(component.terminals.length / 2))))
+			: undefined;
+	const { poles, positions } =
+		ways === undefined ? switchGeometry(switchKind) : { poles: ways, positions: 2 };
 	const defaultPosition = clampInt(
 		parseNumeric(component.properties.Position) ?? 0,
 		0,
@@ -669,6 +679,7 @@ function toSwitch(component: Component): SwitchControl {
 		id: component.id,
 		name: component.name,
 		switchKind,
+		...(ways !== undefined ? { ways } : {}),
 		poles,
 		positions,
 		defaultPosition,
@@ -955,6 +966,9 @@ function resolveTaper(value: string | null | undefined): KnobTaper {
 }
 
 function resolveSwitchKind(component: Component): SwitchKind {
+	// The stated `SwitchKind: dip` first: its source type is the plain `Circuit.Switch`, which
+	// would read as a 2N-terminal `unknown`.
+	if (isDipSwitch(component)) return "dip";
 	const short = shortType(component.sourceTypeName);
 	if (short === null) {
 		return inferFromTerminals(component.terminals.length);
@@ -995,6 +1009,9 @@ function switchGeometry(kind: SwitchKind): {
 			return { poles: 3, positions: 2 };
 		case "rotary":
 			return { poles: 1, positions: 6 };
+		case "dip":
+			// One way; `toSwitch` replaces the pole count with the stated `Ways`.
+			return { poles: 1, positions: 2 };
 		case "unknown":
 			return { poles: 1, positions: 2 };
 	}

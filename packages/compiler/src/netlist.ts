@@ -22,6 +22,9 @@ import {
 	TAPER_TABLE_PROPERTY_KEY,
 	componentDevices,
 	deviceTerminalRoles,
+	dipSwitchClosedWays,
+	dipSwitchWays,
+	isDipSwitch,
 	parseInterchangeYamlWithTopology,
 	taperTableFieldsOf,
 } from "@vessel-dsp/core";
@@ -792,6 +795,8 @@ export function readNetlist(
 	// -- is disqualified, because the source has spoken for it.
 	const unpositionedSwitchControls = new Set<string>();
 	const positionedControls = new Set<string>();
+	// Where each way of a DIP switch rests (1 closed, 0 open), by the control that drives it.
+	const dipWayRest = new Map<string, number>();
 
 	for (const component of document.components) {
 		const componentKind = String(component.kind);
@@ -955,12 +960,25 @@ export function readNetlist(
 			kind === "switch" &&
 			nodes.length > 0 &&
 			new Set(nodes).size === 1;
-		const control = controlBindingFor(
-			component,
-			declaredControlIds,
-			kind,
-			fixedContactSwitch,
-		);
+		// **A DIP switch is N switches, so its control is each way's, not one for the package.** The
+		// package binding below (a ganged part states one control) would put the single control on
+		// way 1 only; the declared-devices loop gives every way its own.
+		const dipClosedWays =
+			component.devices !== undefined &&
+			component.devices.length > 0 &&
+			isDipSwitch(component) &&
+			!isHardwareSwitch(component)
+				? dipSwitchClosedWays(component, dipSwitchWays(component) ?? 0).closed
+				: null;
+		const control =
+			dipClosedWays !== null
+				? null
+				: controlBindingFor(
+						component,
+						declaredControlIds,
+						kind,
+						fixedContactSwitch,
+					);
 		if (control !== null) {
 			controlIds.add(control);
 			if (
@@ -1060,6 +1078,31 @@ export function readNetlist(
 						String(component.id),
 					);
 				}
+				// A way of a DIP switch is driven by the control named for its address, `SW1.way2`:
+				// the document's own when it declares one, else one the compiler makes, as it does for
+				// any switch that no declared control names. A way whose two pins are on one node is a
+				// fixed bridge and has none. It always counts as positioned: a configuration switch's
+				// rest is stated (`ClosedWays`) or open, never guessed from where it sits in the circuit.
+				let dipWayControl: string | null = null;
+				if (
+					dipClosedWays !== null &&
+					new Set(owned.map((entry) => entry.node)).size > 1
+				) {
+					const address = `${component.id}.${declared.id}`;
+					dipWayControl =
+						declaredControlIds.get(address) ??
+						declaredControlIds.get(address.toLowerCase()) ??
+						address;
+					controlIds.add(dipWayControl);
+					positionedControls.add(dipWayControl);
+					if (!ownerByControl.has(dipWayControl)) {
+						ownerByControl.set(dipWayControl, component);
+					}
+					dipWayRest.set(
+						dipWayControl,
+						dipClosedWays.has(Number(declared.id.slice(3))) ? 1 : 0,
+					);
+				}
 				devices.push({
 					// Core's address for a device inside a package, and deliberately not the
 					// `#N` a registry section uses: these two splits must stay tellable apart.
@@ -1079,8 +1122,10 @@ export function readNetlist(
 					),
 					// The control belongs to the package, so only the first device carries it.
 					// A ganged part states the same control on both and the owner map already
-					// keeps the first.
-					control: declared.id === declaredDevices[0]?.id ? control : null,
+					// keeps the first. A DIP switch is the exception: each way is its own.
+					control:
+						dipWayControl ??
+						(declared.id === declaredDevices[0]?.id ? control : null),
 					identity: identityOf(
 						owned.map((entry) => entry.terminal),
 						owned.map((entry) => roleByName.get(entry.name) ?? null),
@@ -1286,6 +1331,20 @@ export function readNetlist(
 				detail: `Control ${id}: deviceInterface declares defaultPosition ${panelPosition} but component ${owner.id} states position ${declaredPosition(owner)}; the panel declaration is used.`,
 			});
 		}
+		// A DIP way's rest is the part's `ClosedWays`; a panel `defaultPosition` that says otherwise wins, and is named.
+		const wayRest = dipWayRest.get(id);
+		if (
+			panelPosition !== undefined &&
+			wayRest !== undefined &&
+			owner !== undefined &&
+			panelPosition !== wayRest
+		) {
+			warnings.push({
+				code: "control-position-disagrees",
+				device: String(owner.id),
+				detail: `Control ${id}: deviceInterface declares defaultPosition ${panelPosition} but ${owner.id} rests that way ${wayRest ? "closed" : "open"} (ClosedWays); the panel declaration is used.`,
+			});
+		}
 		// The panel's own `taper` wins where it declares one; otherwise the owning component's,
 		// and a component whose declaration this stage cannot execute is named rather than
 		// quietly rendered linear.
@@ -1370,6 +1429,7 @@ export function readNetlist(
 		const baseDefault = isMomentary
 			? 0
 			: (panelPosition ??
+				dipWayRest.get(id) ??
 				(closedForPortPath.has(id) || closedForSupplyPath.has(id)
 					? 1
 					: owner === undefined
