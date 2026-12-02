@@ -3236,11 +3236,11 @@ const entries: readonly PartEntry[] = [
 	// T60 is designed to the datasheet figure and whose level is the datasheet figure, with comb
 	// and allpass lengths that are a modelling choice setting timbre and echo density. It renders
 	// a reverb with this brick's published decay and level; it is not a capture of this brick's
-	// own tail, and no measurement here can claim otherwise. The input coupling corner (100 Hz)
-	// is a modelling choice too: the datasheet states neither a coupling capacitor nor a
-	// frequency response, and what the model needs is that a steady DC level cannot pass through
-	// a brick that runs from 5 V -- a 4.86 V pin would otherwise be multiplied by the combs'
-	// ~68x DC gain. See `docs/troubleshootings/a-reverb-module-is-opened-silently-so-the-reverb-vanishes.md`.
+	// own tail, and no measurement here can claim otherwise. The input coupling corner (5 Hz) is
+	// a modelling choice too: the datasheet states neither a coupling capacitor nor a frequency
+	// response, and what the model needs is that a steady DC level cannot pass through a brick
+	// that runs from 5 V -- a 4.86 V pin would otherwise be multiplied by the combs' ~68x DC
+	// gain. See `docs/troubleshootings/a-reverb-module-is-opened-silently-so-the-reverb-vanishes.md`.
 	//
 	// Registered for the BTDR-2 family only. BTDR-1 and BTDR-3 are different modules and this
 	// datasheet does not cover them.

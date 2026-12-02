@@ -5760,9 +5760,9 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		// op-amp output resting at 4.86 V on pin 3 silenced the whole pedal.
 		//
 		// The fix is the tank's own input coupling: the combs pass their input through a
-		// 100 Hz one-pole high-pass (see `REVERB_DC_BLOCK_HZ` in the runtime). 100 Hz is a
-		// modelling choice, and gentler than the datasheet's own reference circuit, whose
-		// 10k/22nF input high-pass sits at 723 Hz.
+		// one-pole high-pass at 5 Hz (see `REVERB_DC_BLOCK_HZ` in the runtime), primed from
+		// the first sample so that a level the input *rests* at is not a step at all -- a
+		// coupling capacitor is already charged when the pedal is powered.
 		const program = compileFixture(dcCoupledBrick);
 		const seconds = 2;
 		const rendered = renderBrickInput(program, 4.5, 220, 0.15, seconds);
@@ -5770,7 +5770,7 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		// The whole second between 1 s and 2 s: a full 220 cycles, so a surviving DC level
 		// shows up as it is and the tone averages away. The shorter window is quoted too
 		// because that is the reading that made the defect obvious. Measured after the fix:
-		// 0.038 V over the second, 0.0083 V over the last 100 ms, against a 0.05 V bound.
+		// -6.8e-5 V over the second, 2.8e-6 V over the last 100 ms, against a 0.05 V bound.
 		const dcSecond = windowMean(rendered, length - RATE, length);
 		const dcLast100ms = windowMean(rendered, length - RATE / 10, length);
 		expect(Math.abs(dcSecond)).toBeLessThan(0.05);
@@ -5779,24 +5779,36 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		expect(windowAcRms(rendered, length - RATE / 10, length)).toBeGreaterThan(0.01);
 	}, 30_000);
 
-	it("keeps its AC level within 1 dB of the uncoupled model", () => {
+	it("leaves its AC level within 0.2 dB of the uncoupled model", () => {
 		// **The before-fix levels, measured on this same circuit and window** (commit
-		// aa4e780, 2 s render, last 200 ms, no DC): 0.2008426 V rms at 220 Hz and
-		// 0.1034317 V rms at 1 kHz. A coupling corner has to cost something; the datasheet's
-		// own circuit gives up its low end at 723 Hz, so 1 dB at 220 Hz is the bound that
-		// keeps the model recognisably the same reverb. Measured after the fix: 0.1840397 V
-		// (-0.76 dB) and 0.1035936 V (+0.01 dB).
+		// aa4e780, 2 s render, last 200 ms, no DC): 0.5565715 V rms at 82 Hz, 0.2008426 V at
+		// 220 Hz and 0.1034317 V at 1 kHz. A coupling corner has to cost something, and at
+		// 5 Hz it costs 0.016 dB at a guitar's low E and nothing worth printing above it.
+		// Measured after the fix: 0.5558796 V (-0.011 dB), 0.2008563 V (+0.001 dB) and
+		// 0.1034643 V (+0.003 dB).
 		const program = compileFixture(dcCoupledBrick);
 		const before: Readonly<Record<number, number>> = {
+			82: 0.5565715,
 			220: 0.2008426,
 			1000: 0.1034317,
 		};
-		for (const hz of [220, 1000]) {
+		for (const hz of [82, 220, 1000]) {
 			const rendered = renderBrickInput(program, 0, hz, 0.15, 2);
 			const after = windowAcRms(rendered, rendered.length - 9600, rendered.length);
 			const changeDb = 20 * Math.log10(after / (before[hz] as number));
-			expect(Math.abs(changeDb)).toBeLessThan(1);
+			expect(Math.abs(changeDb)).toBeLessThan(0.2);
 		}
+	}, 30_000);
+
+	it("does not thump when its input sits at a DC level", () => {
+		// The other half of the DC story, and the half a corner cannot fix on its own: a pin
+		// resting at 4.5 V with silence in must produce silence out. Without the coupling's
+		// priming that level arrived as a step at t=0 and rang in the tank for seconds --
+		// eqd-ghost-echo at DEPTH 0.5 read 0.0199 V ac rms over 1..2 s of silence on the
+		// unprimed model. Measured here: exactly 0.
+		const program = compileFixture(dcCoupledBrick);
+		const rendered = renderBrickInput(program, 4.5, 220, 0, 2);
+		expect(windowAcRms(rendered, RATE, 2 * RATE)).toBeLessThan(0.001);
 	}, 30_000);
 });
 

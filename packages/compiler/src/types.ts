@@ -2981,10 +2981,11 @@ export type PrimitiveOp =
 			 * `decaySeconds` varies per fitting, carried here.
 			 *
 			 * The interpreter also owns the tank's input coupling: the input
-			 * enters through a one-pole high-pass (100 Hz), because a 5 V
-			 * part cannot carry a steady DC level into its delay memory and
-			 * this loop would multiply one by `1 / (1 - gain)`. No op states
-			 * it and none needs to -- no comb can pass DC.
+			 * enters through a one-pole high-pass (5 Hz) that is primed to the
+			 * first sample, because a 5 V part cannot carry a steady DC level
+			 * into its delay memory and this loop would multiply one by
+			 * `1 / (1 - gain)`. No op states it and none needs to -- no comb
+			 * can pass DC.
 			 */
 			readonly op: "comb";
 			readonly index: number;

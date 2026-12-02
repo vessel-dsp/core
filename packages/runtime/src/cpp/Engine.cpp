@@ -385,11 +385,12 @@ constexpr double REVERB_ALLPASS_GAIN = 0.7;
 // datasheet gives decay, gain, impedances and a pinout, not an input coupling
 // capacitor. A 5 V brick cannot carry a steady DC level into its delay memory,
 // where this model's combs would multiply it by 1 / (1 - gain) (about 68x at
-// the datasheet's 2.5 s decay). 100 Hz is gentler than the part's own reference
-// circuit, whose 10k/22nF input high-pass sits at 723 Hz. See
-// REVERB_DC_BLOCK_HZ in the TS console -- both consoles carry this number
-// together.
-constexpr double REVERB_DC_BLOCK_HZ = 100.0;
+// the datasheet's 2.5 s decay). 5 Hz is the spring tank's own drive-coupling
+// corner; it costs 0.016 dB at 82 Hz. The corner is not what removes the
+// start-up step -- each comb primes its coupling from the first sample (see
+// ComposedComb::primed). See REVERB_DC_BLOCK_HZ in the TS console -- both
+// consoles carry this number together.
+constexpr double REVERB_DC_BLOCK_HZ = 5.0;
 // Pitch resampling window (row 5): 4096 samples of history, wraps of 2048.
 // Covers fundamentals down to ~23 Hz at ratio 0.5 with margin; the wrap
 // cadence is the documented discontinuity, not a tunable.
@@ -2425,6 +2426,7 @@ void Engine::reset() {
             comb.index = 0;
             comb.dcX1 = 0.0;
             comb.dcY1 = 0.0;
+            comb.primed = false;
         }
         for (auto& ap : filters.allpasses) {
             std::fill(ap.buffer.begin(), ap.buffer.end(), 0.0);
@@ -5756,6 +5758,13 @@ void Engine::processComposedBlock(size_t blockIdx) {
             // cannot carry a steady DC level into its echo memory, where it
             // would be multiplied by 1 / (1 - gain).
             double raw = readSource(op.input);
+            // The first sample charges the coupling, exactly as a capacitor is charged at
+            // power-up, so a steady level is not a step. See the TS console's comment.
+            if (!st.primed) {
+                st.dcX1 = raw;
+                st.dcY1 = 0.0;
+                st.primed = true;
+            }
             double inVal = raw - st.dcX1 + st.dcPole * st.dcY1;
             st.dcX1 = raw;
             st.dcY1 = inVal;

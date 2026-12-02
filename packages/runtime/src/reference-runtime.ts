@@ -282,23 +282,26 @@ const REVERB_ALLPASS_GAIN = 0.7;
  * number. What the model needs is that a steady DC level cannot reach the echo memory: the
  * four combs multiply their input by `1 / (1 - gain)` (about 68x at the datasheet's 2.5 s
  * decay), and on a 9 V pedal a pin resting at an op-amp's 4.86 V mid-supply multiplied into
- * +305 V at the brick's output, which no 5 V part can produce. A brick is a 5 V part whose
- * output is bounded by its supply; a model without rails has to bound it at the input.
+ * +305 V at the brick's output, which no 5 V part can produce.
  *
- * **100 Hz is gentler than the part's own reference circuit**, which is the only evidence
- * there is. Page 4 of the datasheet -- the mono application circuit this repository's
- * `belton-brick-reverb` packet is traced from -- puts R1 10k / C1 22nF ahead of its driver
- * and prints the formulas beside it: `High-pass frequency (Hz) = 1/(2 pi C1 R1)`, i.e.
- * 723 Hz. So a brick in its documented circuit already loses its low end before the signal
- * reaches pin 3. 100 Hz keeps this model's own 220 Hz level within 0.8 dB of the uncoupled
- * model while letting a 4.5 V step settle under 0.04 V in 2 s.
+ * 5 Hz is the engine's own number for the same physical fact, not a new one: the spring
+ * tank's drive is blocked at this corner in `advanceSpringReverb`, because a drive
+ * transducer is AC-coupled and cannot transmit steady displacement. It costs 0.016 dB at
+ * 82 Hz and 0.0025 dB at 220 Hz, so nothing this model is asked to carry moves.
+ *
+ * **The corner is not what removes the start-up step.** A coupling capacitor is already
+ * charged when the pedal is powered, so a steady level on the input is not a step at all:
+ * each comb primes its coupling state from the first sample it sees (`primed`), and a pin
+ * resting at an op-amp's 4.86 V mid-supply then produces zero from the first sample instead
+ * of a thump ringing in the tank for seconds. The corner only has to reject DC that
+ * *arrives* after that.
  *
  * The vocabulary's `filter-dcblock` op is deliberately not the mechanism here. Its 1 s
  * corner is the BBD's input-coupling model and a test pins it, and 1 s is far too slow for a
  * tank whose combs multiply what they store by 68: with one on the block's input a 4.5 V
  * step still left 0.6 V after 2 s, and the combs turned that into 73 V.
  */
-const REVERB_DC_BLOCK_HZ = 100;
+const REVERB_DC_BLOCK_HZ = 5;
 /**
  * Pitch-shift resampling window (board-p3 row 5): 4096 samples of history,
  * wraps of 2048. Covers fundamentals down to ~23 Hz at ratio 0.5 with more
@@ -1964,7 +1967,8 @@ export class ReferenceRuntime {
 	 *
 	 * A comb also owns its tank's input coupling (`dcX1`/`dcY1`/`dcPole`), the
 	 * one-pole high-pass at `REVERB_DC_BLOCK_HZ` that keeps a DC level on the
-	 * block's input pin out of the echo memory.
+	 * block's input pin out of the echo memory, and `primed` starts it charged
+	 * to the first input sample so a steady level is not a step.
 	 */
 	private readonly composedFilterState = new Map<
 		string,
@@ -1976,6 +1980,7 @@ export class ReferenceRuntime {
 				dcX1: number;
 				dcY1: number;
 				dcPole: number;
+				primed: boolean;
 			}[];
 			allpasses: { buffer: Float64Array; index: number }[];
 		}
@@ -2920,6 +2925,7 @@ export class ReferenceRuntime {
 						dcX1: number;
 						dcY1: number;
 						dcPole: number;
+						primed: boolean;
 					}[] = [];
 					const allpasses: { buffer: Float64Array; index: number }[] = [];
 					for (const op of program.ops) {
@@ -2945,6 +2951,7 @@ export class ReferenceRuntime {
 								dcPole: Math.exp(
 									(-2 * Math.PI * REVERB_DC_BLOCK_HZ) / sampleRate,
 								),
+								primed: false,
 							});
 						} else if (op.op === "allpass") {
 							if (op.index < 0 || op.index >= REVERB_ALLPASS_SECONDS.length) {
@@ -5013,7 +5020,27 @@ export class ReferenceRuntime {
 				// multiply it by `1 / (1 - gain)` -- 68x at the datasheet's
 				// 2.5 s decay, which turned a pin resting at an op-amp's
 				// 4.86 V mid-supply into +305 V at the brick's output.
+				//
+				// **Primed, not started from zero.** A coupling capacitor is
+				// charged when the pedal is powered, so the level the input
+				// rests at is not a step: the first sample this comb sees sets
+				// the coupling's input history to itself, and the first output
+				// is exactly zero. Without this the same 4.86 V arrived as a
+				// step whose charge rang in the tank for the whole decay time
+				// (0.0199 V ac rms over 1..2 s of silence on eqd-ghost-echo),
+				// and the corner had to be raised to 100 Hz to out-run it.
+				//
+				// The first sample is the right source for this rather than the
+				// operating-point solve: it already carries the solved voltage of
+				// the block's input node, so one priming covers a quiescent bias
+				// and a DC level in the signal alike. The solve alone would miss
+				// the second, because it stamps the input source at 0 V.
 				const raw = read(op.input);
+				if (!st.primed) {
+					st.dcX1 = raw;
+					st.dcY1 = 0;
+					st.primed = true;
+				}
 				const inVal = raw - st.dcX1 + st.dcPole * st.dcY1;
 				st.dcX1 = raw;
 				st.dcY1 = inVal;

@@ -116,10 +116,12 @@ struct ComposedComb {
     // The tank's input coupling: a one-pole high-pass at REVERB_DC_BLOCK_HZ
     // before the echo memory, so a steady DC level cannot be stored and
     // multiplied by this comb's 1 / (1 - gain) DC gain. Same shaping as the
-    // spring tank's drive coupling.
+    // spring tank's drive coupling. `primed` starts the coupling charged to
+    // the first input sample, so a resting level is not a step.
     double dcX1 = 0.0;
     double dcY1 = 0.0;
     double dcPole = 0.0;
+    bool primed = false;
 };
 struct ComposedAllpass {
     std::vector<double> buffer;
