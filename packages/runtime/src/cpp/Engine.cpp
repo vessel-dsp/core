@@ -381,6 +381,16 @@ constexpr double REVERB_ALLPASS_SECONDS[2] = {
     556.0 / 44100.0
 };
 constexpr double REVERB_ALLPASS_GAIN = 0.7;
+// Corner of a reverb tank's input coupling, in hertz. A modelling choice: the
+// datasheet gives decay, gain, impedances and a pinout, not an input coupling
+// capacitor. A 5 V brick cannot carry a steady DC level into its delay memory,
+// where this model's combs would multiply it by 1 / (1 - gain) (about 68x at
+// the datasheet's 2.5 s decay). 5 Hz is the spring tank's own drive-coupling
+// corner; it costs 0.016 dB at 82 Hz. The corner is not what removes the
+// start-up step -- each comb primes its coupling from the first sample (see
+// ComposedComb::primed). See REVERB_DC_BLOCK_HZ in the TS console -- both
+// consoles carry this number together.
+constexpr double REVERB_DC_BLOCK_HZ = 5.0;
 // Pitch resampling window (row 5): 4096 samples of history, wraps of 2048.
 // Covers fundamentals down to ~23 Hz at ratio 0.5 with margin; the wrap
 // cadence is the documented discontinuity, not a tunable.
@@ -1598,6 +1608,7 @@ void Engine::prepare(const EngineOptions& options) {
                     comb.buffer.assign(len, 0.0);
                     comb.index = 0;
                     comb.gain = reverbCombGain(seconds, op.decaySeconds);
+                    comb.dcPole = std::exp((-2.0 * M_PI * REVERB_DC_BLOCK_HZ) / options_.sampleRate);
                     filters.combs.push_back(std::move(comb));
                     } else if (op.op == PrimitiveOp::Op::Allpass) {
                         constexpr int32_t numAllpass = static_cast<int32_t>(sizeof(REVERB_ALLPASS_SECONDS) / sizeof(REVERB_ALLPASS_SECONDS[0]));
@@ -2471,6 +2482,9 @@ void Engine::reset() {
         for (auto& comb : filters.combs) {
             std::fill(comb.buffer.begin(), comb.buffer.end(), 0.0);
             comb.index = 0;
+            comb.dcX1 = 0.0;
+            comb.dcY1 = 0.0;
+            comb.primed = false;
         }
         for (auto& ap : filters.allpasses) {
             std::fill(ap.buffer.begin(), ap.buffer.end(), 0.0);
@@ -4125,14 +4139,23 @@ void Engine::applyStamp(
                 double driveRaw = gateSource - stamp.thresholdVolts;
                 // Subthreshold conduction, mirroring reference-runtime.ts: softplus
                 // effective drive when subthresholdVolts > 0 (JFETs), legacy hard
-                // cutoff otherwise (MOSFETs carry 0 — bit-identical old behavior).
+                // cutoff otherwise (MOSFETs carry no channel current below threshold).
                 double subVolts = stamp.subthresholdVolts;
                 double drive = driveRaw;
                 if (subVolts > 0.0) {
                     double x = driveRaw / subVolts;
                     drive = x > 40.0 ? driveRaw : (x < -40.0 ? subVolts * std::exp(x) : subVolts * std::log1p(std::exp(x)));
                 } else if (driveRaw <= 0.0) {
-                    return std::make_tuple(0.0, 0.0, 1e-12);
+                    // Genuinely cut off: the audio-path law is `I = 0`, so its derivative is
+                    // zero too. The 1e-12 S floor survives only in the operating-point pass
+                    // (`dc`), where it is a continuation memory: the companion `I0 - g*v0`
+                    // turns it into `g*v = g*v0`, which holds a floating node's previous
+                    // drain-source voltage while the continuation walks. In the transient it
+                    // would make Newton relax that node by a constant factor per iteration
+                    // (the PUP phaser's 6/7 walk), and `GMIN_SIEMENS` already conditions every
+                    // node there. Mirrors reference-runtime.ts's cut-off branch, including the
+                    // branch-selection evidence in its comment.
+                    return std::make_tuple(0.0, 0.0, dc ? 1e-12 : 0.0);
                 }
                 if (drainSource < drive) {
                     double current = beta * drainSource * (2.0 * drive - drainSource) * (1.0 + lambda * drainSource);
@@ -4143,7 +4166,11 @@ void Engine::applyStamp(
                 }
                 double current = beta * drive * drive * (1.0 + lambda * drainSource);
                 double gm = 2.0 * beta * drive * (1.0 + lambda * drainSource);
-                double gds = beta * drive * drive * lambda + 1e-12;
+                // Saturation, same split: the operating-point pass adds the 1e-12 S floor
+                // (a saturated channel's current has no vds dependence with lambda 0, so a
+                // drain node whose only element is that channel has no equation without it);
+                // the transient keeps the exact derivative. Mirrors reference-runtime.ts.
+                double gds = beta * drive * drive * lambda + (dc ? 1e-12 : 0.0);
                 return std::make_tuple(current, gm, gds);
             };
 
@@ -5971,7 +5998,20 @@ void Engine::processComposedBlock(size_t blockIdx) {
             if (filterPtr == nullptr) return;
             if (op.index < 0 || op.index >= static_cast<int32_t>(filterPtr->combs.size())) return;
             auto& st = filterPtr->combs[op.index];
-            double inVal = readSource(op.input);
+            // The tank's input coupling, as in the TS console: a 5 V brick
+            // cannot carry a steady DC level into its echo memory, where it
+            // would be multiplied by 1 / (1 - gain).
+            double raw = readSource(op.input);
+            // The first sample charges the coupling, exactly as a capacitor is charged at
+            // power-up, so a steady level is not a step. See the TS console's comment.
+            if (!st.primed) {
+                st.dcX1 = raw;
+                st.dcY1 = 0.0;
+                st.primed = true;
+            }
+            double inVal = raw - st.dcX1 + st.dcPole * st.dcY1;
+            st.dcX1 = raw;
+            st.dcY1 = inVal;
             double delayed = st.buffer[st.index];
                 st.buffer[st.index] = inVal + st.gain * delayed;
                 st.index = (st.index + 1) % static_cast<int32_t>(st.buffer.size());

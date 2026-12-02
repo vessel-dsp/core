@@ -952,17 +952,21 @@ export function lowerRegion(
 						gateOnsetVolts: 0,
 						gateScaleVolts: 1,
 					});
-					// 2. NMOS: gate=input, drain=output, source=gnd
+					// 2. NMOS: gate=input, drain=output, source=gnd.
+					// The N overrides are absent on every entry but the CD4069 N-channel record;
+					// with no override the stamp keeps the shared values, byte-identically.
 					stamps.push({
 						kind: "fet",
 						gate: input,
 						drain: output,
 						source: gnd,
 						channel: "n",
-						thresholdVolts: law.thresholdVolts ?? 2.0,
-						transconductance: law.transconductance,
+						thresholdVolts:
+							law.nThresholdVolts ?? law.thresholdVolts ?? 2.0,
+						transconductance:
+							law.nTransconductance ?? law.transconductance,
 						channelLengthModulation: 0,
-						subthresholdVolts: 0,
+						subthresholdVolts: law.nSubthresholdVolts ?? 0,
 						gateSaturationCurrent: 0,
 						gateOnsetVolts: 0,
 						gateScaleVolts: 1,

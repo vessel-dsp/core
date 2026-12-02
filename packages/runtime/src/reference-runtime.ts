@@ -275,6 +275,34 @@ const REVERB_ALLPASS_SECONDS = [225 / 44100, 556 / 44100] as const;
 /** Schroeder's allpass coefficient. Shapes diffusion, not decay. */
 const REVERB_ALLPASS_GAIN = 0.7;
 /**
+ * Corner of a reverb tank's input coupling, in hertz.
+ *
+ * **A modelling choice.** The BTDR-2 datasheet gives decay, gain, impedances and a pinout,
+ * not an input coupling capacitor or a frequency response, so no source can state this
+ * number. What the model needs is that a steady DC level cannot reach the echo memory: the
+ * four combs multiply their input by `1 / (1 - gain)` (about 68x at the datasheet's 2.5 s
+ * decay), and on a 9 V pedal a pin resting at an op-amp's 4.86 V mid-supply multiplied into
+ * +305 V at the brick's output, which no 5 V part can produce.
+ *
+ * 5 Hz is the engine's own number for the same physical fact, not a new one: the spring
+ * tank's drive is blocked at this corner in `advanceSpringReverb`, because a drive
+ * transducer is AC-coupled and cannot transmit steady displacement. It costs 0.016 dB at
+ * 82 Hz and 0.0025 dB at 220 Hz, so nothing this model is asked to carry moves.
+ *
+ * **The corner is not what removes the start-up step.** A coupling capacitor is already
+ * charged when the pedal is powered, so a steady level on the input is not a step at all:
+ * each comb primes its coupling state from the first sample it sees (`primed`), and a pin
+ * resting at an op-amp's 4.86 V mid-supply then produces zero from the first sample instead
+ * of a thump ringing in the tank for seconds. The corner only has to reject DC that
+ * *arrives* after that.
+ *
+ * The vocabulary's `filter-dcblock` op is deliberately not the mechanism here. Its 1 s
+ * corner is the BBD's input-coupling model and a test pins it, and 1 s is far too slow for a
+ * tank whose combs multiply what they store by 68: with one on the block's input a 4.5 V
+ * step still left 0.6 V after 2 s, and the combs turned that into 73 V.
+ */
+const REVERB_DC_BLOCK_HZ = 5;
+/**
  * Pitch-shift resampling window (board-p3 row 5): 4096 samples of history,
  * wraps of 2048. Covers fundamentals down to ~23 Hz at ratio 0.5 with more
  * than two periods in the window; the wrap cadence is the documented
@@ -1940,11 +1968,24 @@ export class ReferenceRuntime {
 	 * composition's own comb/allpass ops (board-p3 row 4). Same buffers,
 	 * indices, and gains the reverb kernel owns -- the interpreter factors
 	 * the kernel's state per op rather than re-deriving it.
+	 *
+	 * A comb also owns its tank's input coupling (`dcX1`/`dcY1`/`dcPole`), the
+	 * one-pole high-pass at `REVERB_DC_BLOCK_HZ` that keeps a DC level on the
+	 * block's input pin out of the echo memory, and `primed` starts it charged
+	 * to the first input sample so a steady level is not a step.
 	 */
 	private readonly composedFilterState = new Map<
 		string,
 		{
-			combs: { buffer: Float64Array; index: number; gain: number }[];
+			combs: {
+				buffer: Float64Array;
+				index: number;
+				gain: number;
+				dcX1: number;
+				dcY1: number;
+				dcPole: number;
+				primed: boolean;
+			}[];
 			allpasses: { buffer: Float64Array; index: number }[];
 		}
 	>();
@@ -2881,8 +2922,15 @@ export class ReferenceRuntime {
 						});
 					}
 					this.composedLineState.set(composedStateKey(block.id, positionIndex), lines);
-					const combs: { buffer: Float64Array; index: number; gain: number }[] =
-						[];
+					const combs: {
+						buffer: Float64Array;
+						index: number;
+						gain: number;
+						dcX1: number;
+						dcY1: number;
+						dcPole: number;
+						primed: boolean;
+					}[] = [];
 					const allpasses: { buffer: Float64Array; index: number }[] = [];
 					for (const op of program.ops) {
 						if (op.op === "comb") {
@@ -2902,6 +2950,12 @@ export class ReferenceRuntime {
 								buffer: new Float64Array(n),
 								index: 0,
 								gain: reverbCombGain(seconds, op.decaySeconds),
+								dcX1: 0,
+								dcY1: 0,
+								dcPole: Math.exp(
+									(-2 * Math.PI * REVERB_DC_BLOCK_HZ) / sampleRate,
+								),
+								primed: false,
 							});
 						} else if (op.op === "allpass") {
 							if (op.index < 0 || op.index >= REVERB_ALLPASS_SECONDS.length) {
@@ -4616,10 +4670,12 @@ export class ReferenceRuntime {
 	 *
 	 * `null` also for programs owning no delay lines (reverb owns combs, not
 	 * lines): those keep their established no-DC behavior, which this
-	 * derivation must reproduce rather than revisit. No per-chip flag, no
-	 * name reading; the ops are the whole input. The loop is contractive
-	 * exactly when the program's own feedback is (gain < 1); capped well
-	 * past any such settling, with null on non-convergence.
+	 * derivation must reproduce rather than revisit. The audio path agrees --
+	 * a comb's input is AC-coupled (see `REVERB_DC_BLOCK_HZ`) -- so a reverb
+	 * composition has no DC transfer in either the solve or the render. No
+	 * per-chip flag, no name reading; the ops are the whole input. The loop is
+	 * contractive exactly when the program's own feedback is (gain < 1); capped
+	 * well past any such settling, with null on non-convergence.
 	 */
 	private composedDcTransfer(
 		block: Extract<Block, { kind: "composed" }>,
@@ -4961,7 +5017,37 @@ export class ReferenceRuntime {
 				// Schroeder feedback comb, exactly the kernel's order: read
 				// the delayed sample, write back input plus gain times
 				// delayed, advance, publish the delayed sample.
-				const inVal = read(op.input);
+				//
+				// The input enters through the tank's coupling, a one-pole
+				// high-pass at `REVERB_DC_BLOCK_HZ`: a 5 V brick cannot carry a
+				// steady DC level into its delay memory, and this one would
+				// multiply it by `1 / (1 - gain)` -- 68x at the datasheet's
+				// 2.5 s decay, which turned a pin resting at an op-amp's
+				// 4.86 V mid-supply into +305 V at the brick's output.
+				//
+				// **Primed, not started from zero.** A coupling capacitor is
+				// charged when the pedal is powered, so the level the input
+				// rests at is not a step: the first sample this comb sees sets
+				// the coupling's input history to itself, and the first output
+				// is exactly zero. Without this the same 4.86 V arrived as a
+				// step whose charge rang in the tank for the whole decay time
+				// (0.0199 V ac rms over 1..2 s of silence on eqd-ghost-echo),
+				// and the corner had to be raised to 100 Hz to out-run it.
+				//
+				// The first sample is the right source for this rather than the
+				// operating-point solve: it already carries the solved voltage of
+				// the block's input node, so one priming covers a quiescent bias
+				// and a DC level in the signal alike. The solve alone would miss
+				// the second, because it stamps the input source at 0 V.
+				const raw = read(op.input);
+				if (!st.primed) {
+					st.dcX1 = raw;
+					st.dcY1 = 0;
+					st.primed = true;
+				}
+				const inVal = raw - st.dcX1 + st.dcPole * st.dcY1;
+				st.dcX1 = raw;
+				st.dcY1 = inVal;
 				const delayed = st.buffer[st.index] ?? 0;
 				st.buffer[st.index] = inVal + st.gain * delayed;
 				st.index = (st.index + 1) % st.buffer.length;
@@ -8227,8 +8313,39 @@ export class ReferenceRuntime {
 									? subVolts * Math.exp(x)
 									: subVolts * Math.log1p(Math.exp(x));
 					} else if (driveRaw <= 0) {
-						// Genuinely cut off. A tiny conductance keeps the row non-singular.
-						return { current: 0, gm: 0, gds: 1e-12 };
+						// Genuinely cut off: the audio-path law is `I = 0`, so its derivative
+						// is zero too. **The 1e-12 S drain-source term below survives only in
+						// the operating-point pass** (`dc`), where it is a continuation
+						// memory, not a device parameter.
+						//
+						// Why the transient must not carry it. A companion stamp is built
+						// from `I(v) ~= I0 + g*(v - v0)`, so `{current: 0, gds: g}` does not
+						// stamp a small resistor: it stamps `g * v = g * v0`, a voltage source
+						// holding the device's **previous** drain-source voltage. Where an off
+						// channel is the only element touching a node, that pseudo-memory has
+						// no fixed point of its own, so Newton relaxes the node by a constant
+						// factor instead of solving it. Measured on the PUP-6 phaser
+						// (2026-11-28): its six CD4069 p-channel halves are cut off with their
+						// Vdd pin unconnected, so the floating rail is touched by six of these
+						// stamps plus `gmin` and nothing else. The node relaxed by exactly
+						// `6/7` per iteration (`-1.2572e-4 -> -1.0776e-4 -> -9.236e-5`) and
+						// dominated the convergence test for 24 iterations per sample on a
+						// signal where the rest of the circuit had moved by ~1e-9 V. In the
+						// transient `GMIN_SIEMENS` already puts 1e-12 S from every node to
+						// ground, so no row becomes singular without the floor.
+						//
+						// Why the operating point keeps it. A nonlinear circuit can have more
+						// than one solution, and the continuation follows the branch its
+						// Jacobian describes. On a 4049 ring-modulator circuit (2026-11-28,
+						// moogerfooger-mf-102) removing this floor as well moved the C++
+						// console's operating point onto another branch: the first sample then
+						// diverged through an over-driven OTA bias exponential and never
+						// played. The published 0.20.4 console had the floor there, and the
+						// floor is exactly what keeps the off channels' nodes conditioned while
+						// the continuation walks. It is therefore an operating-point
+						// conditioning term -- the same role `gmin` stepping plays -- and not
+						// part of the audio-path device law.
+						return { current: 0, gm: 0, gds: dc ? 1e-12 : 0 };
 					}
 					if (drainSource < drive) {
 						// Triode.
@@ -8244,11 +8361,19 @@ export class ReferenceRuntime {
 								beta * drainSource * (2 * drive - drainSource) * lambda,
 						};
 					}
-					// Saturation.
+					// Saturation, with the same split: the operating-point pass adds the
+					// 1e-12 S conditioning floor and the transient keeps the exact
+					// derivative. With `lambda = 0` a saturated channel's current does not
+					// depend on `vds`, so a drain node whose only element is that channel
+					// (an unloaded CMOS inverter output) has no equation for its voltage in
+					// the operating point without the floor; in the transient the
+					// capacitor companions and `gmin` condition it. The floor is a solver
+					// term standing in for the channel-length-modulation output conductance
+					// these stamps do not declare, not a datasheet parameter.
 					return {
 						current: beta * drive * drive * (1 + lambda * drainSource),
 						gm: 2 * beta * drive * (1 + lambda * drainSource),
-						gds: beta * drive * drive * lambda + 1e-12,
+						gds: beta * drive * drive * lambda + (dc ? 1e-12 : 0),
 					};
 				};
 

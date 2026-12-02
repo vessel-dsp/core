@@ -5684,6 +5684,132 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 			20 * Math.log10(windowRms(rendered, 2.5) / windowRms(rendered, 0));
 		expect(decayDb(halved)).toBeCloseTo(decayDb(datasheet), 6);
 	}, 30_000); // two six-second renders; the 5 s default is under the work on this host too
+
+	/**
+	 * The packet's brick shell with its input divider opened up.
+	 *
+	 * `beltonBrickReverb` feeds pin 3 from its input jack through 10k/10k, so a DC level on
+	 * the jack reaches the brick's input pin divided. Here R_IN is a wire in all but name
+	 * (1 ohm) and R_TAP is 1 Gohm, so the jack's DC level *is* the brick's input level -- the
+	 * arrangement the ghost-echo layout has, where an op-amp output resting at 4.86 V sits on
+	 * pin 3 with nothing in between. The rest of the shell (5 V rail, both outputs
+	 * terminated, output jack on OUT1) is the fixture's.
+	 */
+	const dcCoupledBrick = derive(
+		derive(
+			beltonBrickReverb,
+			'      Resistance: "10k"\n      Description: "Module input feed."',
+			'      Resistance: "1"\n      Description: "Module input feed."',
+		),
+		'      Resistance: "10k"\n      Description: "Module input reference."',
+		'      Resistance: "1G"\n      Description: "Module input reference."',
+	);
+
+	/** One render of the brick's input jack: DC plus a sine, returned from the output jack. */
+	const renderBrickInput = (
+		program: Program,
+		dcVolts: number,
+		hz: number,
+		amplitudeVolts: number,
+		seconds: number,
+	): Float64Array => {
+		const runtime = new ReferenceRuntime(program);
+		runtime.prepare(RATE);
+		const length = Math.round(seconds * RATE);
+		const input = new Float64Array(length);
+		for (let index = 0; index < length; index += 1) {
+			input[index] =
+				dcVolts + amplitudeVolts * Math.sin((2 * Math.PI * hz * index) / RATE);
+		}
+		return runtime.process(input);
+	};
+
+	/** Mean over `[from, to)`, the DC reading of a window. */
+	const windowMean = (rendered: Float64Array, from: number, to: number): number => {
+		let sum = 0;
+		for (let index = from; index < to; index += 1) {
+			sum += rendered[index] ?? 0;
+		}
+		return sum / (to - from);
+	};
+
+	/** RMS over `[from, to)`, the AC reading of a window. */
+	const windowAcRms = (rendered: Float64Array, from: number, to: number): number => {
+		let sum = 0;
+		for (let index = from; index < to; index += 1) {
+			sum += (rendered[index] ?? 0) ** 2;
+		}
+		return Math.sqrt(sum / (to - from));
+	};
+
+	const compileFixture = (source: string): Program => {
+		const result = compile(source, { registry: pedalPartCatalog });
+		if (result.status !== "ok") {
+			throw new Error(`fixture no longer compiles: ${JSON.stringify(result.reasons)}`);
+		}
+		return result.program;
+	};
+
+	it("rejects DC at its input pin instead of multiplying it by the combs", () => {
+		// **The defect this pins, measured on the unfixed model** (compiler 0.23.8 /
+		// runtime 0.20.10, this same circuit and drive): the four combs feed back through
+		// `1 / (1 - gain)`, about 68x at the datasheet's 2.5 s decay, and nothing blocked DC,
+		// so a 4.5 V level on the input pin held **+307.86 V** at the output after 2 s
+		// (301.1 V averaged over the whole second, so it was not a settling transient). A
+		// BTDR-2 runs from 5 V; no pin of it can hold 300 V, and on the ghost-echo layout an
+		// op-amp output resting at 4.86 V on pin 3 silenced the whole pedal.
+		//
+		// The fix is the tank's own input coupling: the combs pass their input through a
+		// one-pole high-pass at 5 Hz (see `REVERB_DC_BLOCK_HZ` in the runtime), primed from
+		// the first sample so that a level the input *rests* at is not a step at all -- a
+		// coupling capacitor is already charged when the pedal is powered.
+		const program = compileFixture(dcCoupledBrick);
+		const seconds = 2;
+		const rendered = renderBrickInput(program, 4.5, 220, 0.15, seconds);
+		const length = rendered.length;
+		// The whole second between 1 s and 2 s: a full 220 cycles, so a surviving DC level
+		// shows up as it is and the tone averages away. The shorter window is quoted too
+		// because that is the reading that made the defect obvious. Measured after the fix:
+		// -6.8e-5 V over the second, 2.8e-6 V over the last 100 ms, against a 0.05 V bound.
+		const dcSecond = windowMean(rendered, length - RATE, length);
+		const dcLast100ms = windowMean(rendered, length - RATE / 10, length);
+		expect(Math.abs(dcSecond)).toBeLessThan(0.05);
+		expect(Math.abs(dcLast100ms)).toBeLessThan(0.05);
+		// And it is still a reverb, not a mute: the same window carries the 220 Hz tone.
+		expect(windowAcRms(rendered, length - RATE / 10, length)).toBeGreaterThan(0.01);
+	}, 30_000);
+
+	it("leaves its AC level within 0.2 dB of the uncoupled model", () => {
+		// **The before-fix levels, measured on this same circuit and window** (commit
+		// aa4e780, 2 s render, last 200 ms, no DC): 0.5565715 V rms at 82 Hz, 0.2008426 V at
+		// 220 Hz and 0.1034317 V at 1 kHz. A coupling corner has to cost something, and at
+		// 5 Hz it costs 0.016 dB at a guitar's low E and nothing worth printing above it.
+		// Measured after the fix: 0.5558796 V (-0.011 dB), 0.2008563 V (+0.001 dB) and
+		// 0.1034643 V (+0.003 dB).
+		const program = compileFixture(dcCoupledBrick);
+		const before: Readonly<Record<number, number>> = {
+			82: 0.5565715,
+			220: 0.2008426,
+			1000: 0.1034317,
+		};
+		for (const hz of [82, 220, 1000]) {
+			const rendered = renderBrickInput(program, 0, hz, 0.15, 2);
+			const after = windowAcRms(rendered, rendered.length - 9600, rendered.length);
+			const changeDb = 20 * Math.log10(after / (before[hz] as number));
+			expect(Math.abs(changeDb)).toBeLessThan(0.2);
+		}
+	}, 30_000);
+
+	it("does not thump when its input sits at a DC level", () => {
+		// The other half of the DC story, and the half a corner cannot fix on its own: a pin
+		// resting at 4.5 V with silence in must produce silence out. Without the coupling's
+		// priming that level arrived as a step at t=0 and rang in the tank for seconds --
+		// eqd-ghost-echo at DEPTH 0.5 read 0.0199 V ac rms over 1..2 s of silence on the
+		// unprimed model. Measured here: exactly 0.
+		const program = compileFixture(dcCoupledBrick);
+		const rendered = renderBrickInput(program, 4.5, 220, 0, 2);
+		expect(windowAcRms(rendered, RATE, 2 * RATE)).toBeLessThan(0.001);
+	}, 30_000);
 });
 
 describe("the MN3101 BBD clock generator, the law the scoreboard found unpinned", () => {

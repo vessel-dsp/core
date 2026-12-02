@@ -84,39 +84,107 @@ export const mosfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 // The N-channel half of an RCA-lineage CMOS hex inverter (CD4069UB), for the six-inverter
 // `sections` entry in `part-catalog.ts`. A separate list from `mosfetRegistryRecords` on
 // purpose: that list becomes discrete `fet` law entries, and these ids already own a `sections`
-// entry whose gates read the threshold through `packageDeviceParameters`; a second entry on the
+// entry whose gates read the values through `packageDeviceParameters`; a second entry on the
 // same id would shadow it. Same class, same schema, same loader validation.
 //
-// Owner ruling 2026-11-27: accept RCA's printed family-level typical threshold. Scope is the
-// RCA-lineage ids below only; MC14069UB(P) (Motorola) and 74HCU04 (HC process) are not covered
-// by this prose and keep the 2 V class default.
+// Owner ruling 2026-11-28: "Admit Dylan's chart now". The three values below are the
+// N-channel only; the P-channel of these ids keeps the RCA CMS-272 typical 1.5 V, the class
+// transconductance 5e-3 and the hard cutoff, which `cmosHexInverterEntry` stamps as the
+// inverter law's shared fields. The RCA citation for that P-channel value is in `note`
+// because the record's own parameters are the N-channel values.
+//
+// Scope is the RCA-lineage ids below only; MC14069UB(P) (Motorola) and 74HCU04 (HC process)
+// are not covered and keep the 2 V class default.
+const DYLAN_CHART_URL = "https://www.freestompboxes.org/viewtopic.php?t=32247";
+const DYLAN_CHART_QUOTE =
+	'the 4069 N-channel goes "from infinite to few hundred ohms with Vgs from 0 to 4V or more"';
+const DYLAN_CHART_WHY_NO_BETTER =
+	"No manufacturer datasheet read prints an NMOS VGS(th), a square-law beta or a subthreshold " +
+	"slope for the commercial CD4069UBE: TI SCHS054E, Fairchild CD4069UBC and onsemi MC14069UB " +
+	"print logic VIL/VIH and IOL rows only; RCA CMS-272 prints a family-level 'typically 1.5 " +
+	"volts' with no test current; the MIL CD4069UBMS VNTH limits are a 0.7-2.8 V MIN/MAX range " +
+	"for a different grade; the KiCad/Bordodynov models are third-party and no manufacturer " +
+	"SPICE model exists. No owner bench measurement exists yet. The owner admitted this " +
+	"published bench chart on 2026-11-28.";
+
+/** The shared citation for the three N-channel values, with a per-parameter derivation. */
+function dylanChartSource(derivation: string): string {
+	return (
+		"Bench measurement by the circuit's author, forum handle dylan159, freestompboxes.org " +
+		"topic 32247, opening post p292430 (22 Oct 2022), attachment id 42433: a chart of " +
+		"drain-source conductance against gate voltage for the N and P devices of two CD4069 " +
+		`chips. URL ${DYLAN_CHART_URL}. Read BY EYE from a browser screenshot by the coordinator ` +
+		"on 2026-11-28 (about +-0.05 V and +-0.1 mS per point; the chart has no axis titles; x " +
+		"taken as gate-source volts, y as siemens; the drain-source voltage of the measurement " +
+		`is not stated). The same post, verbatim: ${DYLAN_CHART_QUOTE}. ${derivation} Owner ` +
+		'ruling 2026-11-28: "Admit Dylan\'s chart now"; a bench measurement of a commercial ' +
+		"CD4069UBE may replace it later."
+	);
+}
+
+const DYLAN_CHART_AUTHOR =
+	"dylan159 (freestompboxes.org forum handle; legal name not published)";
+
 export const cmosHexInverterNmosRecords: readonly PartDataEntry[] = definePartData([
 	{
-		// transconductance omitted: RCA prints a process K'n (8 uA/V^2 typ) and a W/L only for
-		// CD4007A, so no beta exists for this die (see module note on gfs; K' x W/L would need
-		// the CD4069's own geometry).
 		partIds: ["CD4069UBE", "CD4069"],
 		class: "mosfet",
+		note:
+			"N-channel values only (owner ruling 2026-11-28: \"Admit Dylan's chart now\"). The " +
+			"P-channel of these ids keeps the RCA CMS-272 'typically 1.5 volts' value (owner " +
+			"ruling 2026-11-27), the class transconductance 5e-3 and the hard cutoff; " +
+			"`cmosHexInverterEntry` stamps those as the inverter law's shared fields, and this " +
+			"note is the RCA citation for them: RCA Solid State Division, COS/MOS Integrated " +
+			"Circuits Manual, CMS-272, 1979, printed p4 (PDF p6), Section I 'Threshold Voltage': " +
+			"'conduction starts at a point defined as the \"threshold voltage\" (typically 1.5 " +
+			"volts for both types of devices)'. Mirror: " +
+			"https://archive.org/download/cms-272-rca-cosmos-manual/CMS-272-RCA-Cosmos-Manual.pdf " +
+			"(sha256 cdbd47e62f2b7ace824a94da255bd5a400c580eee313d0ee4cb2ebbeb51d5eb4). The " +
+			"record's own three parameters are the N-channel values; the RCA value is not one of " +
+			"them.",
 		params: {
 			thresholdVolts: {
-				value: 1.5,
-				basis: "datasheet",
-				source:
-					"MIRROR of a manufacturer manual (Internet Archive scan, not the manufacturer's own host; " +
-					"values read from the scanned page, OCR text agrees): RCA Solid State Division, " +
-					"'COS/MOS Integrated Circuits Manual', CMS-272, 1979, printed p4 (PDF p6), Section I " +
-					"'Threshold Voltage': 'conduction starts at a point defined as the \"threshold voltage\" " +
-					"(typically 1.5 volts for both types of devices)'. Family-level prose: no part number, " +
-					"no test current. https://archive.org/download/cms-272-rca-cosmos-manual/" +
-					"CMS-272-RCA-Cosmos-Manual.pdf (sha256 cdbd47e62f2b7ace824a94da255bd5a400c580eee313d0ee4cb2ebbeb51d5eb4)",
-				derivation:
-					"Printed TYP transcribed (no midpoint: a TYP is already one value). Applied to the " +
-					"CD4069UB N-channel by owner ruling 2026-11-27 because no part-specific threshold is " +
-					"printed for the commercial die in any document read (sourcing-gap report, 2026-11-27). " +
-					"Not used for the value, recorded so the ruling is not mistaken for a datasheet row: the " +
-					"MIL-grade sibling CD4069UBMS (Intersil/Renesas FN3321 Rev 0.00, Dec 1992, p2 Table 1) " +
-					"prints VNTH MIN -2.8 V, MAX -0.7 V (VDD = 10 V, ISS = -10 uA, +25 C), midpoint magnitude " +
-					"1.75 V; no document read states that the MIL and commercial dies are the same.",
+				value: 1.43,
+				basis: "community",
+				source: dylanChartSource(
+					"N points used: 1.20 V -> ~0.03 mS, 1.52 V -> 0.25 mS, 2.22 V -> 2.28 mS. " +
+						"Slope (2.28 - 0.25) mS / (2.22 - 1.52) V = 2.90 mS/V; zero crossing " +
+						"1.52 - 0.25/2.90 = 1.43 V.",
+				),
+				sourceKind: "published-measurement",
+				url: DYLAN_CHART_URL,
+				quote: DYLAN_CHART_QUOTE,
+				author: DYLAN_CHART_AUTHOR,
+				retrievedDate: "2026-11-28",
+				whyNoBetterSource: DYLAN_CHART_WHY_NO_BETTER,
+			},
+			transconductance: {
+				value: 1.45e-3,
+				basis: "community",
+				source: dylanChartSource(
+					"beta = slope / 2 = 1.45e-3 A/V^2 under the engine's triode law " +
+						"(g_ds = 2*beta*(Vgs - Vth) at Vds -> 0).",
+				),
+				sourceKind: "published-measurement",
+				url: DYLAN_CHART_URL,
+				quote: DYLAN_CHART_QUOTE,
+				author: DYLAN_CHART_AUTHOR,
+				retrievedDate: "2026-11-28",
+				whyNoBetterSource: DYLAN_CHART_WHY_NO_BETTER,
+			},
+			subthresholdVolts: {
+				value: 0.10254,
+				basis: "community",
+				source: dylanChartSource(
+					"Derived (not printed): the soft-knee scale 0.10254 V solves " +
+						"S*ln(1 + exp((1.20 - 1.43)/S)) = 0.03e-3 / (2 * 1.45e-3).",
+				),
+				sourceKind: "published-measurement",
+				url: DYLAN_CHART_URL,
+				quote: DYLAN_CHART_QUOTE,
+				author: DYLAN_CHART_AUTHOR,
+				retrievedDate: "2026-11-28",
+				whyNoBetterSource: DYLAN_CHART_WHY_NO_BETTER,
 			},
 		},
 	},

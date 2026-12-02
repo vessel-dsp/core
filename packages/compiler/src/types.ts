@@ -1126,6 +1126,15 @@ export type DeviceLaw =
 			readonly transconductance: number;
 			readonly biasVolts?: number;
 			readonly thresholdVolts?: number;
+			/**
+			 * N-channel overrides for the complementary pair. Absent fields keep the shared
+			 * `thresholdVolts` / `transconductance` and the hard cutoff, which is what every
+			 * inverter catalog entry stated before the CD4069 N-channel record existed.
+			 * The P-channel stamp always reads the shared fields and `subthresholdVolts: 0`.
+			 */
+			readonly nThresholdVolts?: number;
+			readonly nTransconductance?: number;
+			readonly nSubthresholdVolts?: number;
 	  }
 	| {
 			/** CMOS NAND Logic Gate: output is high (VDD) if not both inputs are high. */
@@ -3140,6 +3149,13 @@ export type PrimitiveOp =
 			 * plus gain times delayed. `index` addresses the interpreter's
 			 * fixed echo-density table (like the kernel it replaces); only
 			 * `decaySeconds` varies per fitting, carried here.
+			 *
+			 * The interpreter also owns the tank's input coupling: the input
+			 * enters through a one-pole high-pass (5 Hz) that is primed to the
+			 * first sample, because a 5 V part cannot carry a steady DC level
+			 * into its delay memory and this loop would multiply one by
+			 * `1 / (1 - gain)`. No op states it and none needs to -- no comb
+			 * can pass DC.
 			 */
 			readonly op: "comb";
 			readonly index: number;

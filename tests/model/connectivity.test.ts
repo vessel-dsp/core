@@ -251,3 +251,93 @@ describe("resolveConnectivity", () => {
 		expect(r1a).toBe(o1a);
 	});
 });
+
+describe("resolveConnectivity net labels", () => {
+	const label = (
+		id: string,
+		wireName: string | null,
+		x: number,
+		kind: ComponentKind = "named-wire",
+	): Component => ({
+		...makeComponent(id, kind, [["t", x, 0]]),
+		origin: { x, y: 0 },
+		properties: wireName === null ? {} : { WireName: wireName },
+	});
+	const parts = [
+		makeComponent("R1", "resistor", [
+			["a", 0, 0],
+			["b", 0, 50],
+		]),
+		makeComponent("R2", "resistor", [
+			["a", 100, 0],
+			["b", 100, 50],
+		]),
+	];
+	const node = (
+		doc: CircuitDocument,
+		componentId: string,
+		terminalName: string,
+	) => getPinNode(resolveConnectivity(doc), { componentId, terminalName });
+
+	test("labels with the same WireName are one net", () => {
+		const doc = withParts([
+			...parts,
+			label("N1", "bus", 0),
+			label("N2", "bus", 100),
+		]);
+		expect(node(doc, "R1", "a")).toBe(node(doc, "R2", "a"));
+		expect(node(doc, "R1", "b")).not.toBe(node(doc, "R2", "b"));
+	});
+
+	test("labels with different, empty or missing WireNames stay apart", () => {
+		for (const [first, second] of [
+			["bus", "Bus"],
+			["", ""],
+			[null, null],
+		] as const) {
+			const doc = withParts([
+				...parts,
+				label("N1", first, 0),
+				label("N2", second, 100),
+			]);
+			expect(node(doc, "R1", "a")).not.toBe(node(doc, "R2", "a"));
+		}
+	});
+
+	test("only net labels join by WireName", () => {
+		const doc = withParts([
+			...parts,
+			label("P1", "bus", 0, "port"),
+			label("P2", "bus", 100, "port"),
+		]);
+		expect(node(doc, "R1", "a")).not.toBe(node(doc, "R2", "a"));
+	});
+});
+
+describe("resolveConnectivity lead taps", () => {
+	// A wire end at (0, 40) lies between U1's pin at (0, 0) and its origin at (0, 100).
+	const part = (devices: Component["devices"]): Component => ({
+		...makeComponent("U1", "ic", [["a", 0, 0]]),
+		origin: { x: 0, y: 100 },
+		...(devices === undefined ? {} : { devices }),
+	});
+	const probe = makeComponent("R1", "resistor", [["a", 50, 40]]);
+	const wire = makeWire("W1", { x: 0, y: 40 }, { x: 50, y: 40 });
+	const joined = (component: Component): boolean => {
+		const result = resolveConnectivity(withParts([component, probe], [wire]));
+		return (
+			getPinNode(result, { componentId: "U1", terminalName: "a" }) ===
+			getPinNode(result, { componentId: "R1", terminalName: "a" })
+		);
+	};
+
+	test("a wire end on a part's lead is on its pin", () => {
+		expect(joined(part(undefined))).toBe(true);
+	});
+
+	test("a package that declares its devices has no such lead", () => {
+		expect(
+			joined(part([{ id: "G1", kind: "inverter", terminals: ["a"] }])),
+		).toBe(false);
+	});
+});

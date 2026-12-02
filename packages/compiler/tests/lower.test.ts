@@ -60,6 +60,7 @@ import {
 	emitterFollower,
 	bjtTypedParameters,
 	derive,
+	floatingSupplyInverter,
 } from "../src/fixtures/circuits";
 import { pedalPartCatalog } from "../src/part-catalog";
 import {
@@ -456,6 +457,44 @@ describe("lower", () => {
 		// The pedal's own declared delay, carried as a time: the registry states the part
 		// and the source states how it is clocked.
 		expect(macro.parameters.delaySeconds).toBeCloseTo(0.003, 9);
+	});
+
+	it("lowers a CD4069 package with the cited N-channel values and the unchanged P-channel values", () => {
+		const [block] = blocksFor(floatingSupplyInverter, pedalPartCatalog);
+		if (block?.kind !== "mna") throw new Error("expected an mna block");
+		const fets = block.stamps.filter(
+			(stamp): stamp is Extract<Stamp, { kind: "fet" }> => stamp.kind === "fet",
+		);
+		expect(fets).toHaveLength(2);
+		const p = fets[0]!;
+		const n = fets[1]!;
+		expect(p.channel).toBe("p");
+		expect(p.thresholdVolts).toBe(1.5);
+		expect(p.transconductance).toBe(0.005);
+		expect(p.subthresholdVolts).toBe(0);
+		expect(n.channel).toBe("n");
+		expect(n.thresholdVolts).toBe(1.43);
+		expect(n.transconductance).toBe(1.45e-3);
+		expect(n.subthresholdVolts).toBe(0.10254);
+	});
+
+	it("leaves an MC14069UB package exactly as before, with no N overrides", () => {
+		const mc14069 = derive(
+			floatingSupplyInverter,
+			"PartNumber: CD4069",
+			"PartNumber: MC14069UB",
+		);
+		const [block] = blocksFor(mc14069, pedalPartCatalog);
+		if (block?.kind !== "mna") throw new Error("expected an mna block");
+		const fets = block.stamps.filter(
+			(stamp): stamp is Extract<Stamp, { kind: "fet" }> => stamp.kind === "fet",
+		);
+		expect(fets).toHaveLength(2);
+		for (const fet of fets) {
+			expect(fet.thresholdVolts).toBe(2);
+			expect(fet.transconductance).toBe(0.005);
+			expect(fet.subthresholdVolts).toBe(0);
+		}
 	});
 });
 

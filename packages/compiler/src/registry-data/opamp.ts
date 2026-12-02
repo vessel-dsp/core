@@ -1036,6 +1036,51 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		},
 	},
 	{
+		// Part-rows task (2026-12-01): the dual MC33172 from the same MC33171/D Rev. 14
+		// (Jul 2025) sheet as MC33174 above, but read from the vendored copy at
+		// parts/op-amps/MC33172/sources/onsemi-mc33172-datasheet.pdf. GBW is the AC table
+		// p4 TYP 1.8 MHz; the input rows are the DC table p3 VCM = 0 V rows at +-15 V,
+		// 25 C. The output-swing pair stays untyped under D4 (printed VOH/VOL rows exist
+		// on p3 and are cited in `opampOutputSwingAbsent`).
+		partIds: ["MC33172", "MC33172P", "MC33172PG", "MC33172D", "MC33172DG", "MC33172DR2G"],
+		...printedInputRows({
+			document: "parts/op-amps/MC33172/sources/onsemi-mc33172-datasheet.pdf (onsemi MC33171/D Rev. 14, July 2025)",
+			conditions:
+				"DC ELECTRICAL CHARACTERISTICS p3 (VCC = +15 V, VEE = -15 V, RL connected to ground, TA = +25 C), " +
+				"one table for MC33171/2/4 and NCV33172/4 with no per-grade columns, VCM = 0 V rows at 25 C",
+			bias: {
+				typAmps: 20e-9,
+				maxAmps: 100e-9,
+				row: "'Input Bias Current (VCM = 0 V) | IIB | TA = +25 C: MIN - | TYP 20 | MAX 100 | nA'",
+			},
+			offsetVoltage: {
+				maxVolts: 4.5e-3,
+				row:
+					"'Input Offset Voltage (VCM = 0 V) | VIO | VCC = +15 V, VEE = -15 V, TA = +25 C: MIN - | TYP 2.0 | MAX 4.5 | mV'",
+			},
+			offsetCurrent: {
+				maxAmps: 20e-9,
+				row: "'Input Offset Current (VCM = 0 V) | IIO | TA = +25 C: MIN - | TYP 5.0 | MAX 20 | nA'",
+			},
+			direction: "out-of-pin",
+			directionSource:
+				"Figure 1 Representative Schematic Diagram (Each Amplifier) p2: the - and + input pins land on the " +
+				"bases of a PNP pair (Q8 and Q11; each emitter arrow points into its base bar and the emitters tie to " +
+				"the current-source side), the table prints IIB as an unsigned magnitude, and no bias-cancellation " +
+				"network is drawn.",
+		}),
+		gainBandwidthHz: {
+			value: 1.8e6,
+			basis: "datasheet",
+			source:
+				"parts/op-amps/MC33172/sources/onsemi-mc33172-datasheet.pdf (onsemi MC33171/D Rev. 14, July 2025) " +
+				"AC ELECTRICAL CHARACTERISTICS p4 (VCC = +15 V, VEE = -15 V, RL connected to ground, TA = +25 C): " +
+				"'Gain Bandwidth Product (f = 100 kHz) | GBW | MIN 1.4 | TYP 1.8 | MAX - | MHz', one table for " +
+				"MC33171/2/4 and NCV33172/4 with no per-grade columns. The AVOL row that sets the sections gain is " +
+				"the DC table p3: 'Large Signal Voltage Gain (VO = +-10 V, RL = 10 k), TA = +25 C: MIN 50 TYP 500 V/mV'.",
+		},
+	},
+	{
 		// Wave 4. GBW only (D4 swing freeze stands). LM833N/NOPB is the PDIP orderable of
 		// the LM833 die (TI LM833-N SNOSBD8E Rev. E May 2012) but its sheet prints its own
 		// GBW TYP (15 MHz, not the LM833 sheet's 16), so it carries its own row and the
@@ -1486,13 +1531,14 @@ export const opampGainBandwidthAbsent: ReadonlyArray<{
 			"the citable AOL TYP 160 V/mV alone (same AOL-only shape as AD712).",
 	},
 	{
-		partIds: ["LM308"],
+		partIds: ["LM308", "LM308N"],
 		reason:
 			"Fetched manufacturer sheet (no vendored copy): TI LM108/LM208/LM308 SNOSBS5A (May 2004, " +
 			"rev Sept 2011, OBSOLETE) prints no gain-bandwidth or unity-gain row: only compensation " +
 			"values and open-loop response graphs (Fig. 5/6 numbers are the LM101A-boosted application " +
 			"circuit's, not the LM308's). The sections entry carries the citable AOL TYP 300 V/mV " +
-			"alone (same AOL-only shape as AD712).",
+			"alone (same AOL-only shape as AD712). LM308N is the National TL/H/7758 (Dec 1994) p7 " +
+			"order number for the same die (N08E package, p10); the same sheet prints no GBW row.",
 	},
 	{
 		partIds: ["UA741CP"],
@@ -1568,6 +1614,15 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 			"is carried from a citation and was never re-read here, which does not meet the printed-TYP-only rule.",
 	},
 	{
+		partIds: ["MC33172", "MC33172P", "MC33172PG", "MC33172D", "MC33172DG", "MC33172DR2G"],
+		reason:
+			"parts/op-amps/MC33172/sources/onsemi-mc33172-datasheet.pdf (onsemi MC33171/D Rev. 14, July 2025) DC table " +
+			"p3 (VCC = +15 V, VEE = -15 V, RL = 10 kOhm, TA = +25 C) prints 'Output Voltage Swing | VOH: MIN 13.6 | TYP " +
+			"14.2 | V' and 'VOL: TYP -14.2 | MAX -13.6 | V', plus the +5 V rows. The pair is deliberately NOT typed " +
+			"(owner decision D4, 2026-10-17): every figure is printed at +-15 V and almost every pedal runs at 9 V, and " +
+			"typing them would move corpus packets on a supply translation that has one held-out data point.",
+	},
+	{
 		partIds: [
 			"NJM4558DD", "NJM4558D", "JRC4558D", "JRC4558", "JRC4558DD", "NJM4558M", "NJM4558E", "NJM4558V", "NJM4558L", "NJM4558",
 			"RC4558", "RC4558P", "RC4558D",
@@ -1616,7 +1671,7 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 			"and are left untyped for the same supply-translation reason as the 2026-10-17 list.",
 	},
 	{
-		partIds: ["LM308", "LM324", "UA741CP", "TLC2262", "MC33174"],
+		partIds: ["LM308", "LM308N", "LM324", "UA741CP", "TLC2262", "MC33174"],
 		reason:
 			"Wave-4 fills: the sections entries carry the citable AOL TYP (LM308 300 V/mV, LM324 " +
 			"100 V/mV, UA741CP 200 V/mV, TLC2262 200 V/mV C-grade, MC33174 500 V/mV) and the GBW rows " +
@@ -1722,7 +1777,7 @@ export const opampInputBiasAbsent: ReadonlyArray<{
 	{
 		partIds: [
 			"LM324", "MC33174", "MC1458P", "CA3240EZ", "TLC2262", "TLC2262C", "OPA1678", "OPA604AP", "AD712",
-			"LF347", "LF347N", "LF351", "LF351N", "L272", "L272M", "L272D", "LM308", "LM301AN", "CA3130EZ",
+			"LF347", "LF347N", "LF351", "LF351N", "L272", "L272M", "L272D", "LM308", "LM308N", "LM301AN", "CA3130EZ",
 		],
 		reason:
 			"Each id's gain-bandwidth or open-loop-gain row rests on a fetched manufacturer sheet with no vendored " +
