@@ -934,6 +934,8 @@ describe("wave-4 fill inventory", () => {
 		// a 5.25 MHz GBW figure, and the C record gains TL071CD/TL072CD.
 		// Diodes/opamp task (2026-11-26): one derived germanium diode row (Mullard OA91, form 4),
 		// one zener row (Vishay BZX85C27) and one op-amp GBW row (TL064, 1 MHz TYP).
+		// OA1154 (2026-12-01): one community germanium diode row, the RhPf IV Bench n=100
+		// median curve least-squares fitted to Shockley-plus-Rs (IS 4.159e-5, N 4.134, RS 69.1).
 		// Discrete registry task A (2026-11-26): BC639 BF-only (onsemi 40-160 bin geomean 80; the
 		// 150 mA bin disclosed off-point), PN200 BF-only (Fairchild PNP 100-450 geomean 212.13;
 		// PN200A is a different gain bin), AC125 Ge PNP BF 100 TYP + IS 3.44e-5 (Mullard 2 mA VBE
@@ -949,12 +951,12 @@ describe("wave-4 fill inventory", () => {
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
 		expect(bjtRegistryRecords).toHaveLength(125);
-		expect(diodeRegistryRecords).toHaveLength(24);
+		expect(diodeRegistryRecords).toHaveLength(25);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(34 + 125 + 24 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
+		expect(partRegistryData).toHaveLength(34 + 125 + 25 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
