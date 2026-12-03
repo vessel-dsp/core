@@ -1,6 +1,6 @@
 {
   "name": "@vessel-dsp/chain",
-  "version": "0.1.45",
+  "version": "0.1.46",
   "description": "Headless audio signal chain graph engine for VesselDSP circuits, guitar profiling, amp shaping, and cabinet IRs.",
   "keywords": [
     "dsp",
@@ -62,7 +62,7 @@
   "dependencies": {
     "@vessel-dsp/compiler": "0.23.11",
     "@vessel-dsp/core": "0.19.1",
-    "@vessel-dsp/runtime": "0.20.13"
+    "@vessel-dsp/runtime": "0.20.14"
   },
   "publishConfig": {
     "access": "public"
