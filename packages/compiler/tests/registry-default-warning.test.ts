@@ -82,6 +82,27 @@ describe("bjt-law-default-parameters follows what the registry states", () => {
 		expect(warning.detail).not.toMatch(/without IS\/BF/u);
 	});
 
+	test("a germanium record's class-default IS is still named, not taken as cited", () => {
+		// The builder stamps the germanium class default for a germanium record with no
+		// cited IS, but the value is a default: `citedParams` must not gain it, so the
+		// compile keeps naming the device for IS.
+		const registry: PartRegistry = {
+			entries: [
+				bjtLawEntry({
+					partIds: [SYNTH_BJT],
+					class: "bjt",
+					material: "germanium",
+					params: { forwardBeta: cited(173) },
+				}),
+			],
+		};
+		const named = warningNamed(bjtWithPart, registry, "bjt-law-default-parameters");
+		expect(named).toHaveLength(1);
+		const [warning] = named;
+		if (warning?.code !== "bjt-law-default-parameters") throw new Error("unreachable");
+		expect(warning.detail).toMatch(/without IS(?!\/)/u);
+	});
+
 	test("a record that states IS alone still names BF, and only BF", () => {
 		const registry = bjtRegistry({ saturationCurrent: cited(2.5e-15) });
 		const named = warningNamed(bjtWithPart, registry, "bjt-law-default-parameters");

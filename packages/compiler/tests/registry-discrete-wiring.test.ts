@@ -6,6 +6,7 @@
 // Imports by relative path from the worktree source so the test provably runs
 // the edited code rather than a built dist.
 import { describe, expect, test } from "bun:test";
+import { compile } from "../src/compile";
 import { attachDeviceLaws } from "../src/device-laws";
 import {
 	bjtTypedParameters,
@@ -36,6 +37,7 @@ import {
 import { definePartData, findPartRegistryData } from "../src/registry-data";
 import type { DeviceLaw } from "../src/types";
 import type { PartDataEntry } from "../src/registry-data/loader";
+import { ReferenceRuntime } from "../../runtime/src/reference-runtime";
 
 function lawEntry(partId: string, law: DeviceLaw): PartEntry {
 	return {
@@ -584,6 +586,280 @@ describe("wave-1 record builders", () => {
 		);
 		const section = found?.model.kind === "sections" ? found.model.sections[0] : null;
 		expect(section?.law.kind).toBe("clock-driver");
+	});
+});
+
+/**
+ * A synthetic collector-base reverse-leakage probe: a 10 V source feeds the collector
+ * through a 100 ohm sense resistor, the base is held at 0 V, and the emitter is returned
+ * to ground through 1 Gohm (open for practical purposes). The only collector path is the
+ * reverse-biased collector-base junction, so the sense resistor carries ICBO plus the
+ * law's own ideal reverse current and the runtime's gmin.
+ *
+ * The input jack is required by the compiler's port resolution and sits on ground, where
+ * it injects nothing; the output jack only names the collector node.
+ */
+function icboProbeSource(partNumber: string): string {
+	return `schema: circuit-interchange/v3
+metadata:
+  name: "Synthetic ICBO probe"
+  description: "Reverse collector-base leakage with the emitter open."
+  partNumber: ""
+source:
+  format: vdsp
+  filename: icbo.vdsp
+components:
+  - id: JIN
+    kind: jack
+    name: PROBE_IN
+    sourceTypeName: Circuit.Input
+    origin:
+      x: -400
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 0
+        position:
+          x: -400
+          y: 0
+    properties:
+      Description: "Silent input, base held at 0 V."
+  - id: JOUT
+    kind: jack
+    name: PROBE_OUT
+    sourceTypeName: Circuit.Output
+    origin:
+      x: 400
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 3
+        position:
+          x: 400
+          y: 0
+    properties:
+      Description: "Collector node."
+  - id: GND1
+    kind: ground
+    name: GND
+    sourceTypeName: Circuit.Ground
+    origin:
+      x: 0
+      y: 200
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        node: 0
+        position:
+          x: 0
+          y: 200
+    properties: {}
+  - id: V1
+    kind: voltage-source
+    name: REVERSE
+    sourceTypeName: Circuit.VoltageSource
+    origin:
+      x: 0
+      y: -200
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: plus
+        role: positive
+        node: 2
+        position:
+          x: 0
+          y: -200
+      - name: minus
+        role: negative
+        node: 0
+        position:
+          x: 0
+          y: -180
+    properties:
+      Voltage: "10"
+  - id: RS
+    kind: resistor
+    name: RS
+    sourceTypeName: Circuit.Resistor
+    origin:
+      x: 100
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 2
+        position:
+          x: 80
+          y: 0
+      - name: b
+        node: 3
+        position:
+          x: 120
+          y: 0
+    properties:
+      Resistance: "100"
+  - id: Q1
+    kind: bjt
+    name: Q1
+    sourceTypeName: Circuit.BJT
+    origin:
+      x: 200
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: base
+        role: base
+        node: 0
+        position:
+          x: 180
+          y: 0
+      - name: collector
+        role: collector
+        node: 3
+        position:
+          x: 220
+          y: -20
+      - name: emitter
+        role: emitter
+        node: 4
+        position:
+          x: 220
+          y: 20
+    properties:
+      Type: NPN
+      PartNumber: ${partNumber}
+  - id: RE
+    kind: resistor
+    name: RE
+    sourceTypeName: Circuit.Resistor
+    origin:
+      x: 300
+      y: 100
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 4
+        position:
+          x: 280
+          y: 100
+      - name: b
+        node: 0
+        position:
+          x: 320
+          y: 100
+    properties:
+      Resistance: "1G"
+wires: []
+`;
+}
+
+describe("germanium class default", () => {
+	const SENSE_OHMS = 100;
+	const record = (
+		partId: string,
+		params: PartDataEntry["params"],
+		material?: PartDataEntry["material"],
+	): PartDataEntry => ({
+		partIds: [partId],
+		class: "bjt",
+		params,
+		...(material === undefined ? {} : { material }),
+	});
+	const withPart = (partNumber: string): string =>
+		derive(
+			emitterFollower,
+			'      Description: "Bucket brigade delay memory chip."',
+			`      PartNumber: ${partNumber}\n      Description: "Bucket brigade delay memory chip."`,
+		);
+
+	test("a germanium record without a cited IS stamps the germanium class default", () => {
+		const entry = bjtLawEntry(
+			record(
+				"SYNTH-GE-1",
+				{ forwardBeta: { value: 90, basis: "datasheet", source: "synthetic record" } },
+				"germanium",
+			),
+		);
+		// A default is not a citation: the record still says only what it states.
+		expect(entry.citedParams).toEqual(["forwardBeta"]);
+		const law = stampOf(withPart("SYNTH-GE-1"), "Q1", { entries: [entry] });
+		expect(law.kind).toBe("bjt");
+		if (law.kind !== "bjt") throw new Error("unreachable");
+		expect(law.saturationCurrent).toBe(1e-6);
+	});
+
+	test("a germanium record WITH a cited IS keeps it (AC128)", () => {
+		const law = stampOf(withPart("AC128"), "Q1", pedalPartCatalog);
+		expect(law.kind).toBe("bjt");
+		if (law.kind !== "bjt") throw new Error("unreachable");
+		expect(law.saturationCurrent).toBe(17e-6);
+		const entry = pedalPartCatalog.entries.find((candidate) =>
+			candidate.partIds.includes("AC128"),
+		);
+		expect(entry?.citedParams).toContain("saturationCurrent");
+	});
+
+	test("a record with no material and no cited IS keeps the silicon default", () => {
+		const entry = bjtLawEntry(
+			record("SYNTH-SI-1", {
+				forwardBeta: { value: 90, basis: "datasheet", source: "synthetic record" },
+			}),
+		);
+		const law = stampOf(withPart("SYNTH-SI-1"), "Q1", { entries: [entry] });
+		expect(law.kind).toBe("bjt");
+		if (law.kind !== "bjt") throw new Error("unreachable");
+		expect(law.saturationCurrent).toBe(1e-14);
+	});
+
+	test("AC176 stamps its printed collector-base leakage", () => {
+		const law = stampOf(withPart("AC176"), "Q1", pedalPartCatalog);
+		expect(law.kind).toBe("bjt");
+		if (law.kind !== "bjt") throw new Error("unreachable");
+		expect(law.leakageAmps).toBe(7e-6);
+		const entry = pedalPartCatalog.entries.find((candidate) =>
+			candidate.partIds.includes("AC176"),
+		);
+		expect(entry?.citedParams).toContain("leakageAmps");
+	});
+
+	test("AC176's reverse collector-base current sets at the leakage, measured on the reference runtime", () => {
+		const compiled = compile(icboProbeSource("AC176"), { registry: pedalPartCatalog });
+		if (compiled.status !== "ok") {
+			throw new Error(`ICBO probe did not compile: ${JSON.stringify(compiled.reasons)}`);
+		}
+		const block = compiled.program.blocks.find((candidate) => candidate.kind === "mna");
+		if (block?.kind !== "mna") throw new Error("ICBO probe has no mna block");
+		const sense = block.stamps.find(
+			(stamp) => stamp.kind === "conductance" && stamp.siemens === 1 / SENSE_OHMS,
+		);
+		if (sense?.kind !== "conductance") throw new Error("ICBO probe has no sense resistor");
+		const runtime = new ReferenceRuntime(compiled.program as never);
+		runtime.prepare(48000);
+		runtime.process(new Float64Array(8));
+		const snapshot = runtime.nodeVoltageSnapshot().find(
+			(candidate) => candidate.blockId === block.id,
+		);
+		const volts = snapshot?.voltages ?? [];
+		const collectorAmps = ((volts[sense.a] ?? 0) - (volts[sense.b] ?? 0)) / SENSE_OHMS;
+		console.log(
+			`AC176 ICBO at UCBO = 10 V: ${(collectorAmps * 1e6).toFixed(4)} uA ` +
+				`against the printed TYP 7 uA ` +
+				`(difference ${((collectorAmps - 7e-6) * 1e6).toFixed(4)} uA)`,
+		);
+		// Not tuned to the printed row: measured, the Ebers-Moll reverse current of the
+		// germanium-default IS rides on the stamped leakage, so the collector current sits
+		// above 7 uA. The assertion is a band, not the printed figure.
+		expect(collectorAmps).toBeGreaterThan(7e-6);
+		expect(collectorAmps).toBeLessThan(9e-6);
 	});
 });
 

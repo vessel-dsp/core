@@ -16,9 +16,10 @@
 //   row is preferred. Rank suffixes (2SC1815-Y/BL) are separate entries with their rank's
 //   midpoint, never aliases of the unbinned part -- a rank is a different gain, not another
 //   spelling. `MPS-A18` needs no alias: it folds to the same id as `MPSA18`.
-// - `reverseBeta`, `leakageAmps`: omitted for every part below. No BJT sheet in this wave
-//   prints reverse beta at all, and every leakage row is MAX-only (a limit, not a value).
-//   The stamp keeps reverseBeta 1 and leakageAmps 0.
+// - `reverseBeta`, `leakageAmps`: reverseBeta is omitted for every part below (no BJT sheet
+//   prints it) and the stamp keeps 1. `leakageAmps` is stated for AC176 alone, a printed TYP
+//   at UCBO = 10 V transcribed with its page and conditions; every other leakage row below is
+//   MAX-only (a limit, not a value), so it stays out and the stamp keeps 0.
 // - `thermalVoltage`: omitted for every part below. It is kT/q at room temperature, not a
 //   per-part datasheet figure; no datasheet basis exists, so the class default stands.
 
@@ -2450,10 +2451,11 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 	{
 		// Wave 7 (germanium fill, corpus-driven). No saturationCurrent: the Mullard
 		// Pocket Data Book prints no Vbe figure for OC75 (hfe, ICBO, Ptot only), so no
-		// IS derivation; the stamp falls back to the class default. Recorded bias
-		// caveat: with silicon-default IS this PNP biases near 0.7 V Vbe instead of
-		// germanium ~0.25 V. Correct operating points need an IS source (manufacturer
-		// model, bench measurement, or a form ruling). Polarity is structural (PNP).
+		// IS derivation. IS runs on the germanium class default (1e-6 A, NOT cited -- see
+		// GERMANIUM_SATURATION_CURRENT in device-laws.ts), so this PNP biases near a
+		// germanium knee instead of the silicon default's ~0.7 V; the value is a class
+		// default, not this part's, and an IS source (manufacturer model, bench
+		// measurement, or a form ruling) would replace it. Polarity is structural (PNP).
 		// Corpus: Sola Sound Tone Bender MKI (OC75).
 		partIds: ["OC75"],
 		class: "bjt",
@@ -2474,7 +2476,8 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 	},
 	{
 		// Wave 7 (germanium fill, corpus-driven). No saturationCurrent: same reason as
-		// OC75 above -- the Pocket Data Book prints no Vbe for OC81D. Same bias caveat.
+		// OC75 above -- the Pocket Data Book prints no Vbe for OC81D. IS runs on the
+		// germanium class default (1e-6 A, not cited).
 		// Corpus: Sola Sound Tone Bender MKII (two sheets) -- 12 instances.
 		partIds: ["OC81D"],
 		class: "bjt",
@@ -2494,8 +2497,11 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 	},
 	{
 		// Wave 7 (germanium fill, corpus-driven). No saturationCurrent: Siemens prints
-		// only single-sided UBE bounds (<0.3 / <0.65 / <1 V) -- limits, not ranges.
-		// Same bias caveat as OC75. Corpus: EQD Tone Reaper (AC176).
+		// only single-sided UBE bounds (<0.3 / <0.65 / <1 V) -- limits, not ranges, so no
+		// IS derivation. IS runs on the germanium class default (1e-6 A, not cited --
+		// see GERMANIUM_SATURATION_CURRENT). Leakage IS cited: the same table's
+		// Kollektor-Basis-Reststrom row at UCBO = 10 V prints ICBO 7 (< 35) uA at 25 C.
+		// Corpus: EQD Tone Reaper (AC176).
 		partIds: ["AC176"],
 		class: "bjt",
 		material: "germanium", // The cited record identifies a germanium junction (Mullard pocket book, Newmarket reference table, or manufacturer sheet).
@@ -2512,6 +2518,22 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 					"Printed B bin 50-250 at IC = 300 mA; geometric midpoint " +
 					"(form 2, gains): sqrt(50 * 250) = 111.8033989. The printed TYP 110 " +
 					"agrees to 2%; the midpoint is used per the bin rule.",
+			},
+			leakageAmps: {
+				value: 7e-6,
+				basis: "datasheet",
+				source:
+					"Siemens AC176/AC176K datasheet (Databook 1970/71; Rev. 1.3 02/19 " +
+					"reprint), 'Statische Kenndaten (TU = 25°C)', scan read visually " +
+					"2026-12-03: 'Kollektor-Basis-Reststrom (UCBO = 10 V)': ICBO 7 (< 35) " +
+					"uA in the TU = 25°C column (the TU = 90°C column prints no value for " +
+					"this row)",
+				derivation:
+					"Printed ICBO TYP 7 uA (MAX 35 uA) at UCBO = 10 V, TU = 25°C, " +
+					"transcribed (no midpoint: a TYP is already one value). The same table's " +
+					"UCBO = 32 V row prints ICBO 25 (< 500) uA, so the leakage rises with " +
+					"reverse voltage; the law's constant leakageAmps cannot express that " +
+					"dependence and holds the 10 V figure.",
 			},
 		},
 	},
@@ -2577,7 +2599,8 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 	{
 		// Newmarket germanium reference table (2026-11-02): BF-only rows from the one-page
 		// 'Germanium Alloy Transistors' PNP table. The table prints no Vbe, so no IS on any row
-		// (silicon-bias caveat as OC75). Two-sided hFE bins only: OC76/OC77 ('>45'), 2N1303
+		// (IS runs the germanium class default, 1e-6 A, not cited -- see
+		// GERMANIUM_SATURATION_CURRENT). Two-sided hFE bins only: OC76/OC77 ('>45'), 2N1303
 		// ('>20') and 2N1309 ('>80') are MIN-only and stay out. Asterisked rows are the table's
 		// 1 kHz small-signal hfe and are admitted as the DC beta by the 2N2222A/2N5088
 		// precedent. AC176 (NPN table), OC75 and AC128 keep their original-manufacturer rows
@@ -3299,7 +3322,8 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 		// rows -- NKT122-129, 133-142, 210-275J -- are limits and stay out, which is also why
 		// the NKT213/214/216/217/219/223/224/271/272/274 rows above keep their Newmarket
 		// reference-table bins and NKT275 its community row. The book is a compilation of
-		// maker data, disclosed in every citation; no Vbe column, so no IS (OC75 bias caveat).
+		// maker data, disclosed in every citation; no Vbe column, so no IS (IS runs the
+		// germanium class default, 1e-6 A, not cited).
 		// NKT202/207 (25 mA) and NKT208 (500 mA) are off the ~1 mA pedal operating point,
 		// disclosed. Polarity is structural (PNP: the PM/OA/LT column reads PG).
 		partIds: ["NKT131"],

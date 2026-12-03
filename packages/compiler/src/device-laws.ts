@@ -346,6 +346,22 @@ const AC_SOURCE_RMS_TO_PEAK = Math.SQRT2;
 export const SILICON_SATURATION_CURRENT = 1e-14;
 export const SILICON_FORWARD_BETA = 100;
 /**
+ * What a germanium bipolar transistor runs on when its registry record cites no
+ * `saturationCurrent`.
+ *
+ * A **class default, not a datasheet value**: set by the owner on 2026-12-03 and chosen an
+ * order of magnitude inside the span of this registry's own cited germanium rows -- 2N1308
+ * `6.31226e-7 A`, OC44 `3.0207e-6 A`, AC128 `1.7e-5 A` -- not fitted to any part. At 1 mA it
+ * puts the base-emitter knee near 0.18 V, where a germanium junction conducts, instead of
+ * the ~0.6 V the silicon default gives.
+ *
+ * It is deliberately **not** cited: a record running on it does not gain
+ * `saturationCurrent` in `citedParams`, so the compile keeps naming the device
+ * (`bjt-law-default-parameters`) and a record that states an IS stays distinguishable from
+ * one that only defaults.
+ */
+export const GERMANIUM_SATURATION_CURRENT = 1e-6;
+/**
  * The JFET law's own parameters when the source types neither `Vt0` nor `Beta`. Not a part: no
  * datasheet in the corpus prints these, and a 2N5952 or 2SK30A whose document leaves them untyped
  * runs on them regardless of its grade. Exported so `compile.ts` can name every device that does
