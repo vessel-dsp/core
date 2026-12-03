@@ -1,6 +1,12 @@
 # Release prep: compiler 0.23.11 / runtime 0.20.13 / chain 0.1.45 / player 0.2.43 (2026-12-03, germanium class default, AC176 leakage)
 
-**Status: PREPARED 2026-12-03, not yet tagged.**
+**Status: PUBLISHED 2026-12-03.** Four tags live on npm, published by CI with provenance from
+main `4065650`, one at a time, each after the previous was visible on the registry:
+`compiler-v0.23.11`, then `runtime-v0.20.13`, `chain-v0.1.45` and `player-v0.2.43`.
+Checked from an empty directory: the four install with a clean `npm ls --all`. The published
+compiler's `dist/part-catalog.js` is byte-identical to the candidate the gate ran on, and the published
+runtime's `v2_dsp.wasm` is byte-identical to 0.20.12's.
+Nothing is deployed.
 
 ## What ships
 
