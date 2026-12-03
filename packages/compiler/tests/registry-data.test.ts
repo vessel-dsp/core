@@ -1187,7 +1187,9 @@ describe("class schemas hold the backlog's parts", () => {
 		);
 		expect(classParamNames("bjt")).toHaveLength(5);
 		expect(classParamNames("regulator")).toHaveLength(2);
-		expect(classParamNames("charge-pump")).toHaveLength(2);
+		// sourceOhms and chargePumpLossVolts are the inverter's; doublerSourceOhms is the
+		// positive-voltage doubler's own printed figure (absent for families without one).
+		expect(classParamNames("charge-pump")).toHaveLength(3);
 		expect(classParamNames("ujt")).toEqual(["intrinsicStandoffRatio", "interbaseResistanceOhms"]);
 		expect(requiredClassParams("ujt")).toEqual(["intrinsicStandoffRatio", "interbaseResistanceOhms"]);
 		// An (IS, n) measured at the engine VT mis-stamps when VT falls back to the 0.05

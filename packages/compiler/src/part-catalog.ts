@@ -705,7 +705,8 @@ for (const key of Object.keys(regulatorTerminalStructures)) {
 }
 
 // --- Charge pumps: wiring skeletons over registry-data loss/slope ---------------------------------
-// The two numbers the derivation reads (`sourceOhms`, `chargePumpLossVolts`) live in
+// The numbers the derivation reads (`sourceOhms`, `chargePumpLossVolts`, and the optional
+// `doublerSourceOhms` for a family whose datasheet prints one) live in
 // `registry-data/charge-pump.ts` as cited values; this table holds only the terminal wiring
 // (role groups, package-order pinout) each pump's entry shares. The 8-pin parts are NOT
 // pin-identical: pin 1 is BOOST (TC1044S, ICL7660S, TC7662B, MAX1044), NC (ICL7660, ICL7660A),
@@ -805,6 +806,7 @@ const chargePumpStructureFor: Record<string, keyof typeof chargePumpTerminalStru
 function chargePumpEntry(record: PartDataEntry): PartEntry {
 	const sourceOhms = record.params["sourceOhms"];
 	const loss = record.params["chargePumpLossVolts"];
+	const doublerOhms = record.params["doublerSourceOhms"];
 	if (sourceOhms === undefined || loss === undefined) {
 		throw new Error(
 			`${record.partIds.join(",")}: a charge-pump record states no sourceOhms or chargePumpLossVolts`,
@@ -839,6 +841,9 @@ function chargePumpEntry(record: PartDataEntry): PartEntry {
 			pinout: skeleton.pinout,
 		},
 		chargePumpLossVolts: loss.value,
+		...(doublerOhms === undefined
+			? {}
+			: { chargePumpDoublerSourceOhms: doublerOhms.value }),
 	};
 }
 

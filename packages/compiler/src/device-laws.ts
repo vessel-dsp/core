@@ -955,6 +955,10 @@ export function attachDeviceLaws(
 	const regulatedBase = registrySuppliedVoltages(netlist, registry);
 	const nodeToVoltage = buildNodeToVoltageMap(netlist, regulatedBase);
 	const devicesTouchingNode = deviceCountByNode(netlist);
+	// The ambient temperature in kelvin this compile folds to. Absent means the 300 K
+	// reference: the junction fold and the thermistor resistance both land
+	// exactly on today's numbers (the fold is skipped outright near 300 K).
+	const ambientKelvin = options?.ambientKelvin ?? REFERENCE_TEMPERATURE_KELVIN;
 	// A pump's rail is derived from the declared input, so every derivation runs against
 	// the document's own voltages -- before any pump output joins the map -- and the
 	// derived supplies merge into the rail set after. A pump can never back itself.
@@ -965,6 +969,8 @@ export function attachDeviceLaws(
 			registry,
 			nodeToVoltage,
 			devicesTouchingNode,
+			netlist,
+			ambientKelvin,
 		);
 		if (derivation !== null) {
 			pumpDerivations.set(device.id, derivation);
@@ -975,9 +981,13 @@ export function attachDeviceLaws(
 		if (derivation.kind !== "model") {
 			continue;
 		}
-		regulated.push({ node: derivation.outputNode, volts: derivation.volts });
-		if (!nodeToVoltage.has(derivation.outputNode)) {
-			nodeToVoltage.set(derivation.outputNode, derivation.volts);
+		// Every derived rail joins the rail set exactly as the inverted output always has: a
+		// doubler's reservoir is a supply to the devices that hang off it, not a curiosity.
+		for (const section of derivation.sections) {
+			regulated.push({ node: section.outputNode, volts: section.volts });
+			if (!nodeToVoltage.has(section.outputNode)) {
+				nodeToVoltage.set(section.outputNode, section.volts);
+			}
 		}
 	}
 	// A zener-clamped node states a voltage the document never writes down. Derived after the pumps,
@@ -1017,10 +1027,6 @@ export function attachDeviceLaws(
 		internalNodes.set(key, node);
 		return node;
 	};
-	// The ambient temperature in kelvin this compile folds to. Absent means the
-	// 300 K reference: the junction fold and the thermistor resistance both land
-	// exactly on today's numbers (the fold is skipped outright near 300 K).
-	const ambientKelvin = options?.ambientKelvin ?? REFERENCE_TEMPERATURE_KELVIN;
 	const devices: Device[] = [];
 	const resolutions: DeviceResolution[] = [];
 	for (const device of netlist.devices) {
@@ -2409,6 +2415,12 @@ const PUMP_OUTPUT_ROLES = [
 	"output",
 ] as const;
 const PUMP_GROUND_ROLES = ["gnd", "ground"] as const;
+/**
+ * The role vocabulary a pump's CAP+ terminal is bound by, read against the entry's role
+ * groups like the three supply terminals. Only the doubler question asks for it, so it is
+ * bound where that question is asked rather than added to the supply binding every pump needs.
+ */
+const PUMP_CAP_PLUS_ROLES = ["capp", "capplus"] as const;
 
 /**
  * A charge-pump IC whose OUTPUT node is already backed by a declared rail is a
@@ -2471,6 +2483,16 @@ function chargePumpOutputIndex(device: Device): number | null {
 }
 
 /**
+ * One rail a pump derivation yields: an ordinary `voltage-source` section from `outputNode`
+ * to the pump's ground reference, with the series impedance that shapes it.
+ */
+type PumpSection = {
+	readonly outputNode: NodeId;
+	readonly volts: number;
+	readonly sourceOhms: number;
+};
+
+/**
  * What the pump derivation decided for one device, or `null` when the generic path
  * should proceed (not a pump part, or a pump part no entry identifies).
  *
@@ -2479,16 +2501,20 @@ function chargePumpOutputIndex(device: Device): number | null {
  * back itself, and a cascaded pump (one pump feeding another, the datasheets' Figure 5
  * tripler) reads its input as undeclared and stays open rather than chaining a guess.
  * That is a documented limitation, not a supported topology: no corpus packet cascades.
+ *
+ * **A pump yields up to two rails, and each is one fixed section.** The inverted output
+ * (pin 5) is derived as it always was. A pump wired as the datasheet's positive-voltage
+ * doubler also yields its reservoir at `2 x VIN - VF(DA) - VF(DB)` (Renesas FN3179 p10,
+ * Figure 18: `VOUT = (2V+) - (2VF)`). Both are decided here, at compile time, from the
+ * document's declared voltages, the registry's pin roles and connectivity; nothing
+ * oscillates and no new stamp kind exists, so the runtime sees one more ordinary source.
+ * A pump that yields at least one section is executed, not opened.
  */
 type PumpDerivation =
 	| {
 			readonly kind: "model";
-			readonly inputNode: NodeId;
-			readonly outputNode: NodeId;
 			readonly groundNode: NodeId;
-			readonly inputVolts: number;
-			readonly volts: number;
-			readonly sourceOhms: number;
+			readonly sections: readonly PumpSection[];
 	  }
 	| { readonly kind: "backed" }
 	| { readonly kind: "no-input" }
@@ -2496,11 +2522,239 @@ type PumpDerivation =
 	| { readonly kind: "unbound"; readonly detail: string }
 	| { readonly kind: "isolated" };
 
+/**
+ * The current the datasheet's doubler statement is printed at: FN3179 p10 says the output's
+ * source impedance is "approximately 60 ohm" for `V+ = 5 V and an output current of 10 mA`.
+ * The nominal forward drops are read at that same current, so the two figures describe one
+ * operating condition. A datasheet condition, not a per-part constant.
+ */
+const DOUBLER_STATEMENT_AMPS = 0.01;
+
+/**
+ * The forward voltage a diode's own resolved law gives at the doubler statement's 10 mA.
+ *
+ * `V = n*VT*ln(1 + I/IS) + I*RS`, which is the reference runtime's diode (its junction split
+ * solves exactly this equation), evaluated with the parameters `diodeLawFor` stamps -- folded
+ * to the ambient temperature when the compile states one, since that is what the stamp then
+ * carries. **Nominal, not an operating point**: the same standing `zenerRailDerivations`
+ * takes with a nominal breakdown. The solve still decides where the node actually settles.
+ */
+function nominalDiodeDropVolts(
+	law: Extract<DeviceLaw, { kind: "diode" }>,
+	registry: PartRegistry,
+	partNumber: string | null,
+	ambientKelvin: number,
+): number {
+	const stamped = ambientTemperatureScalesJunction(ambientKelvin)
+		? diodeLawAtAmbientTemperature(
+				law,
+				registryMaterialFor(registry, partNumber) ?? "silicon",
+				ambientKelvin,
+			)
+		: law;
+	const scale = stamped.emissionCoefficient * stamped.thermalVoltage;
+	return (
+		scale * Math.log1p(DOUBLER_STATEMENT_AMPS / stamped.saturationCurrent) +
+		DOUBLER_STATEMENT_AMPS * (stamped.seriesResistance ?? 0)
+	);
+}
+
+/**
+ * The forward drop one device would need to be a doubler's diode, or `null` when it is not
+ * one: an LED (a different junction, and a rule-A exclusion too), a part whose law states a
+ * breakdown (a zener is not a forward feed), or a law with no forward parameters at all (a
+ * catalogued tube rectifier resolves to `tube-diode`, which has none).
+ *
+ * The same predicate serves rule A and rule B, so a diode cannot qualify for one and not the
+ * other by accident.
+ */
+function forwardDiodeDropVolts(
+	device: Device,
+	registry: PartRegistry,
+	ambientKelvin: number,
+): number | null {
+	if (device.kind !== "diode") {
+		return null;
+	}
+	const law = diodeLawFor(device, registry);
+	if (law.kind !== "diode" || law.isLed === true || law.breakdownVolts > 0) {
+		return null;
+	}
+	return nominalDiodeDropVolts(
+		law,
+		registry,
+		device.identity.partNumber,
+		ambientKelvin,
+	);
+}
+
+/**
+ * The voltage at a pump's supply-input terminal: what the document declares there, or -- when
+ * it declares nothing -- **one series diode above it** (rule A).
+ *
+ * The board that exposed this: a 9 V pedal feeds the pump through a reverse-polarity diode, so
+ * the pump's V+ node sits one Schottky drop below the declared rail and the derivation saw no
+ * input at all. The rule is deliberately narrow: **exactly one** diode whose cathode is on the
+ * input node and whose anode is on a node the document holds at a positive voltage. Two such
+ * diodes are a question this does not answer (which one feeds it, and what the other does),
+ * and zero leaves the pump as it was.
+ */
+function pumpInputVolts(
+	netlist: Netlist,
+	registry: PartRegistry,
+	inputNode: NodeId,
+	nodeToVoltage: ReadonlyMap<NodeId, number>,
+	ambientKelvin: number,
+): number | undefined {
+	const declared = nodeToVoltage.get(inputNode);
+	if (declared !== undefined) {
+		return declared;
+	}
+	const fed: number[] = [];
+	for (const candidate of netlist.devices) {
+		const roles = candidate.identity.terminalRoles;
+		const anode = terminalWithRole(roles, ["anode"]);
+		const cathode = terminalWithRole(roles, ["cathode"]);
+		if (anode === null || cathode === null) {
+			continue;
+		}
+		if (candidate.nodes[cathode] !== inputNode) {
+			continue;
+		}
+		const anodeNode = candidate.nodes[anode];
+		if (anodeNode === undefined || anodeNode === inputNode) {
+			continue;
+		}
+		const upstream = nodeToVoltage.get(anodeNode);
+		if (upstream === undefined || !(upstream > 0)) {
+			continue;
+		}
+		const drop = forwardDiodeDropVolts(candidate, registry, ambientKelvin);
+		if (drop === null) {
+			continue;
+		}
+		fed.push(upstream - drop);
+	}
+	return fed.length === 1 ? (fed[0] as number) : undefined;
+}
+
+/**
+ * The positive-voltage doubler the connection draws around a pump, or `null`.
+ *
+ * Read from connectivity and the registry's pin roles only -- never a name, a label, a
+ * description or a part-number substring:
+ *
+ *   1. CAP+ sits on a node P that is not ground and is touched by exactly two devices, the
+ *      pump and one capacitor CF;
+ *   2. CF's other node N is touched by exactly three devices: CF, a diode DA with its cathode
+ *      on N and its anode on the pump's supply-input node, and a diode DB with its anode on N;
+ *   3. DB's cathode is on a node O that is not ground, not the input node, and is touched by at
+ *      least one device besides DB (a rail nobody loads cannot move the solve).
+ *
+ * Whether O is already declared, and whether the family's datasheet prints a doubler source
+ * impedance, are the caller's questions: the first is a `backed` pump, the second means the
+ * family has no rule B at all.
+ */
+function pumpDoublerShape(
+	netlist: Netlist,
+	device: Device,
+	inputNode: NodeId,
+	capPlusIndex: number | null,
+	devicesTouchingNode: ReadonlyMap<NodeId, number>,
+): { readonly outputNode: NodeId; readonly diodes: readonly [Device, Device] } | null {
+	if (capPlusIndex === null) {
+		return null;
+	}
+	const capNode = device.nodes[capPlusIndex];
+	if (capNode === undefined || capNode === 0 || capNode === inputNode) {
+		return null;
+	}
+	if ((devicesTouchingNode.get(capNode) ?? 0) !== 2) {
+		return null;
+	}
+	const onCapNode = netlist.devices.filter((candidate) =>
+		candidate.nodes.includes(capNode),
+	);
+	const flying = onCapNode.filter((candidate) => candidate !== device);
+	if (flying.length !== 1) {
+		return null;
+	}
+	const flyingCap = flying[0] as Device;
+	if (flyingCap.kind !== "capacitor" || flyingCap.nodes.length !== 2) {
+		return null;
+	}
+	const otherNode = flyingCap.nodes.find((node) => node !== capNode);
+	if (
+		otherNode === undefined ||
+		otherNode === 0 ||
+		otherNode === inputNode ||
+		otherNode === capNode
+	) {
+		return null;
+	}
+	if ((devicesTouchingNode.get(otherNode) ?? 0) !== 3) {
+		return null;
+	}
+	const around = netlist.devices.filter((candidate) =>
+		candidate.nodes.includes(otherNode),
+	);
+	const diodes = around.filter((candidate) => candidate !== flyingCap);
+	if (around.length !== 3 || diodes.length !== 2) {
+		return null;
+	}
+	let charging: Device | null = null;
+	let transfer: Device | null = null;
+	for (const candidate of diodes) {
+		if (candidate.kind !== "diode") {
+			return null;
+		}
+		const roles = candidate.identity.terminalRoles;
+		const anode = terminalWithRole(roles, ["anode"]);
+		const cathode = terminalWithRole(roles, ["cathode"]);
+		if (anode === null || cathode === null) {
+			return null;
+		}
+		const anodeNode = candidate.nodes[anode];
+		const cathodeNode = candidate.nodes[cathode];
+		if (cathodeNode === otherNode && anodeNode === inputNode) {
+			charging = candidate;
+		} else if (anodeNode === otherNode) {
+			transfer = candidate;
+		}
+	}
+	if (charging === null || transfer === null) {
+		return null;
+	}
+	const transferCathode = terminalWithRole(
+		transfer.identity.terminalRoles,
+		["cathode"],
+	);
+	if (transferCathode === null) {
+		return null;
+	}
+	const outputNode = transfer.nodes[transferCathode];
+	if (
+		outputNode === undefined ||
+		outputNode === 0 ||
+		outputNode === inputNode ||
+		outputNode === capNode ||
+		outputNode === otherNode
+	) {
+		return null;
+	}
+	if ((devicesTouchingNode.get(outputNode) ?? 0) < 2) {
+		return null;
+	}
+	return { outputNode, diodes: [charging, transfer] };
+}
+
 function pumpDerivation(
 	device: Device,
 	registry: PartRegistry,
 	nodeToVoltage: ReadonlyMap<NodeId, number>,
 	devicesTouchingNode: ReadonlyMap<NodeId, number>,
+	netlist: Netlist,
+	ambientKelvin: number,
 ): PumpDerivation | null {
 	if (!isChargePumpPart(device)) {
 		return null;
@@ -2645,6 +2899,25 @@ function pumpDerivation(
 				`a ${entry.model.pinout.length}-terminal pinout`,
 		};
 	}
+	// CAP+ binds by the same three rungs -- declared roles, then the entry's aliases, then
+	// package order -- and is only consulted for the doubler.
+	const capPlusPos = groupIndex(PUMP_CAP_PLUS_ROLES);
+	const declaredCapPlus = ((): number | null => {
+		const wanted = new Set(PUMP_CAP_PLUS_ROLES.map((alias) => foldToken(alias)));
+		const hits = declared.flatMap((role, index) =>
+			role !== null && wanted.has(foldToken(role)) ? [index] : [],
+		);
+		return hits.length === 1 ? (hits[0] as number) : null;
+	})();
+	const roleCapPlus =
+		capPlusPos === null
+			? null
+			: terminalWithRole(roles, [...(groups[capPlusPos] as readonly string[])]);
+	const positionalCapPlus =
+		capPlusPos !== null && roles.every((role) => role === null)
+			? capPlusPos
+			: null;
+	const capPlusIndex = declaredCapPlus ?? roleCapPlus ?? positionalCapPlus;
 	const inputNode = device.nodes[binding.input];
 	const outputNode = device.nodes[binding.output];
 	const groundNode = device.nodes[binding.ground];
@@ -2675,25 +2948,72 @@ function pumpDerivation(
 	if (nodeToVoltage.has(outputNode)) {
 		return { kind: "backed" };
 	}
-	const inputVolts = nodeToVoltage.get(inputNode);
+	// The doubler, if the connection draws one. Its reservoir is a rail the document may
+	// already declare, in which case the pump is backed exactly as the inverted output is.
+	const doublerOhms = entry.chargePumpDoublerSourceOhms;
+	const doubler =
+		doublerOhms === undefined
+			? null
+			: pumpDoublerShape(
+					netlist,
+					device,
+					inputNode,
+					capPlusIndex,
+					devicesTouchingNode,
+				);
+	if (doubler !== null && nodeToVoltage.has(doubler.outputNode)) {
+		return { kind: "backed" };
+	}
+	// Declared, or one series diode above the input node (rule A). Applies to both outputs:
+	// a pump behind a reverse-polarity diode inverts and doubles what reaches it, not the
+	// rail the diode protects.
+	const inputVolts = pumpInputVolts(
+		netlist,
+		registry,
+		inputNode,
+		nodeToVoltage,
+		ambientKelvin,
+	);
 	if (inputVolts === undefined || inputVolts === 0) {
 		return { kind: "no-input" };
 	}
+	const lossVolts = entry.chargePumpLossVolts ?? 0;
+	const sections: PumpSection[] = [];
 	// An output no other device touches cannot move the solve: stamping it would only
-	// widen the circuit-wide rail extremes other devices fall back to.
-	if ((devicesTouchingNode.get(outputNode) ?? 0) < 2) {
+	// widen the circuit-wide rail extremes other devices fall back to. A pump whose
+	// inverted output is unconnected can still yield the doubler, and vice versa.
+	if ((devicesTouchingNode.get(outputNode) ?? 0) >= 2) {
+		sections.push({
+			outputNode,
+			volts: -inputVolts - Math.sign(-inputVolts) * lossVolts,
+			sourceOhms: section.law.sourceOhms,
+		});
+	}
+	if (doubler !== null && doublerOhms !== undefined && inputVolts > 0) {
+		const first = forwardDiodeDropVolts(
+			doubler.diodes[0],
+			registry,
+			ambientKelvin,
+		);
+		const second = forwardDiodeDropVolts(
+			doubler.diodes[1],
+			registry,
+			ambientKelvin,
+		);
+		// A diode whose law states no forward parameters gives no drop, and the rule that
+		// needs the drop does not apply: the pump keeps today's result rather than guessing.
+		if (first !== null && second !== null) {
+			sections.push({
+				outputNode: doubler.outputNode,
+				volts: 2 * inputVolts - first - second,
+				sourceOhms: doublerOhms,
+			});
+		}
+	}
+	if (sections.length === 0) {
 		return { kind: "unloaded" };
 	}
-	const lossVolts = entry.chargePumpLossVolts ?? 0;
-	return {
-		kind: "model",
-		inputNode,
-		outputNode,
-		groundNode,
-		inputVolts,
-		volts: -inputVolts - Math.sign(-inputVolts) * lossVolts,
-		sourceOhms: section.law.sourceOhms,
-	};
+	return { kind: "model", groundNode, sections };
 }
 
 /**
@@ -2727,32 +3047,35 @@ function pumpSectionDevices(
 				] as const,
 			];
 		case "model": {
-			const sectionId = `${device.id}#0`;
-			const sectionDevice: Device = {
-				...device,
-				id: sectionId,
-				nodes: [derivation.outputNode, derivation.groundNode],
-				identity: {
-					...device.identity,
-					terminalRoles: canonicalRoles("voltage-source", 2),
-					declaredTerminalRoles: canonicalRoles("voltage-source", 2),
-					terminalPinNumbers: [null, null],
-				},
-			};
-			return [
-				[
+			// One ordinary section device per derived rail, numbered in the fixed order the
+			// derivation emitted them (inverted output first, doubler second). A pump that yields
+			// one rail keeps the single `#0` id it always had.
+			return derivation.sections.map((section, index) => {
+				const sectionId = `${device.id}#${index}`;
+				const sectionDevice: Device = {
+					...device,
+					id: sectionId,
+					nodes: [section.outputNode, derivation.groundNode],
+					identity: {
+						...device.identity,
+						terminalRoles: canonicalRoles("voltage-source", 2),
+						declaredTerminalRoles: canonicalRoles("voltage-source", 2),
+						terminalPinNumbers: [null, null],
+					},
+				};
+				return [
 					sectionDevice,
 					{
 						outcome: "law",
 						device: sectionId,
 						law: {
 							kind: "voltage-source",
-							volts: derivation.volts,
-							sourceOhms: derivation.sourceOhms,
+							volts: section.volts,
+							sourceOhms: section.sourceOhms,
 						},
 					},
-				] as const,
-			];
+				] as const;
+			});
 		}
 	}
 }
@@ -3015,6 +3338,91 @@ function packageDeviceParameters(
 		}
 	}
 	return parameters;
+}
+
+/**
+ * The law the diode branch stamps for one device, before the ambient-temperature fold.
+ *
+ * Extracted from `resolveDevice` so the pump derivation reads **exactly** the parameters the
+ * stamp carries: a forward drop computed from anything else -- a datasheet typ, a remembered
+ * 0.6 V -- would describe a diode the circuit does not contain.
+ */
+function diodeLawFor(device: Device, registry: PartRegistry): DeviceLaw {
+	// **A catalogued tube rectifier is not a semiconductor.** Eight of the corpus's eleven
+	// tube rectifiers are declared `kind: diode` while naming a tube part, and a vacuum
+	// rectifier drops tens of volts where silicon drops less than one -- which sets the
+	// amp's whole B+. Resolved by **exact whole part id** against the catalog, which is
+	// admissible evidence; this is not the string inference the comment below rules out.
+	// That one is about reading a *parameter* out of a part number's shape (`1N4733` versus
+	// `1N4148`); this is a closed list of ids compared whole.
+	const tubeRectifier = registryLawFor(
+		registry,
+		device.identity.partNumber,
+		"tube-diode",
+	);
+	if (tubeRectifier !== null) {
+		return tubeRectifier;
+	}
+	const catalogued = registryLawFor(
+		registry,
+		device.identity.partNumber,
+		"diode",
+	);
+	// A typed `Color` on a `kind: led` device keys the closed-vocabulary colour
+	// default, but only when no PartNumber law resolves: a registry law for the
+	// exact part always wins over colour, and the document's own typed parameters
+	// win over both (the merge below). Never inferred, never normalised.
+	const colourLaw =
+		catalogued === null ? registryLedColourLaw(registry, device) : null;
+	const base = catalogued ?? colourLaw;
+	if (base !== null) {
+		// Declared parameters win over the catalog, every one of them: the entries
+		// exist to fill absence, not to overrule a packet that states the value.
+		// A zener entry's forward parameters are avowed class defaults, so a source
+		// that types its own saturation current or series resistance keeps it, and
+		// a device the source declares as an LED stays one (`boss-ph-1r` declares
+		// 11 V where the registry's RD11EB3 row says 10.99, and keeps that too).
+		if (base.kind === "diode") {
+			const declared = device.parameters;
+			if (
+				declared.breakdownVolts !== undefined ||
+				declared.saturationCurrent !== undefined ||
+				declared.seriesResistance !== undefined ||
+				declared.emissionCoefficient !== undefined ||
+				device.isLed === true
+			) {
+				return {
+					...base,
+					breakdownVolts: declared.breakdownVolts ?? base.breakdownVolts,
+					saturationCurrent:
+						declared.saturationCurrent ?? base.saturationCurrent,
+					seriesResistance:
+						declared.seriesResistance ?? base.seriesResistance,
+					emissionCoefficient:
+						declared.emissionCoefficient ?? base.emissionCoefficient,
+					thermalVoltage: declared.thermalVoltage ?? base.thermalVoltage,
+					isLed: device.isLed === true ? true : base.isLed,
+				};
+			}
+		}
+		return base;
+	}
+	const isLed = device.isLed === true;
+	return {
+		kind: "diode",
+		// If it is an LED, use physical LED defaults (higher forward knee ~1.8V to 2.2V),
+		// otherwise use class defaults (1N4148-ish silicon signal diode).
+		saturationCurrent: device.parameters.saturationCurrent ?? (isLed ? 1e-12 : 2.52e-9),
+		// The source's own `EmissionCoefficient` when it states one, else the class default.
+		emissionCoefficient: device.parameters.emissionCoefficient ?? 1.752,
+		thermalVoltage: device.parameters.thermalVoltage ?? (isLed ? 0.05 : THERMAL_VOLTAGE),
+		// 0 for an ordinary diode. Read from the source, never inferred from a part
+		// number: `1N4733` is a 5.1 V zener and `1N4148` is not, and telling them apart
+		// from the string is the prose matching the engineering principles forbid.
+		breakdownVolts: device.parameters.breakdownVolts ?? 0,
+		seriesResistance: device.parameters.seriesResistance ?? (isLed ? 2.0 : 1.0),
+		isLed,
+	};
 }
 
 function resolveDevice(
@@ -3316,93 +3724,8 @@ function resolveDevice(
 				},
 			};
 		}
-		case "diode": {
-			// **A catalogued tube rectifier is not a semiconductor.** Eight of the corpus's eleven
-			// tube rectifiers are declared `kind: diode` while naming a tube part, and a vacuum
-			// rectifier drops tens of volts where silicon drops less than one -- which sets the
-			// amp's whole B+. Resolved by **exact whole part id** against the catalog, which is
-			// admissible evidence; this is not the string inference the comment below rules out.
-			// That one is about reading a *parameter* out of a part number's shape (`1N4733` versus
-			// `1N4148`); this is a closed list of ids compared whole.
-			const tubeRectifier = registryLawFor(
-				registry,
-				device.identity.partNumber,
-				"tube-diode",
-			);
-			if (tubeRectifier !== null) {
-				return { outcome: "law", device: device.id, law: tubeRectifier };
-			}
-			const catalogued = registryLawFor(
-				registry,
-				device.identity.partNumber,
-				"diode",
-			);
-			// A typed `Color` on a `kind: led` device keys the closed-vocabulary colour
-			// default, but only when no PartNumber law resolves: a registry law for the
-			// exact part always wins over colour, and the document's own typed parameters
-			// win over both (the merge below). Never inferred, never normalised.
-			const colourLaw =
-				catalogued === null ? registryLedColourLaw(registry, device) : null;
-			const base = catalogued ?? colourLaw;
-			if (base !== null) {
-				// Declared parameters win over the catalog, every one of them: the entries
-				// exist to fill absence, not to overrule a packet that states the value.
-				// A zener entry's forward parameters are avowed class defaults, so a source
-				// that types its own saturation current or series resistance keeps it, and
-				// a device the source declares as an LED stays one (`boss-ph-1r` declares
-				// 11 V where the registry's RD11EB3 row says 10.99, and keeps that too).
-				if (base.kind === "diode") {
-					const declared = device.parameters;
-					if (
-						declared.breakdownVolts !== undefined ||
-						declared.saturationCurrent !== undefined ||
-						declared.seriesResistance !== undefined ||
-						declared.emissionCoefficient !== undefined ||
-						device.isLed === true
-					) {
-						return {
-							outcome: "law",
-							device: device.id,
-							law: {
-								...base,
-								breakdownVolts:
-									declared.breakdownVolts ?? base.breakdownVolts,
-								saturationCurrent:
-									declared.saturationCurrent ?? base.saturationCurrent,
-								seriesResistance:
-									declared.seriesResistance ?? base.seriesResistance,
-								emissionCoefficient:
-									declared.emissionCoefficient ?? base.emissionCoefficient,
-								thermalVoltage:
-									declared.thermalVoltage ?? base.thermalVoltage,
-								isLed: device.isLed === true ? true : base.isLed,
-							},
-						};
-					}
-				}
-				return { outcome: "law", device: device.id, law: base };
-			}
-			const isLed = device.isLed === true;
-			return {
-				outcome: "law",
-				device: device.id,
-				law: {
-					kind: "diode",
-					// If it is an LED, use physical LED defaults (higher forward knee ~1.8V to 2.2V),
-					// otherwise use class defaults (1N4148-ish silicon signal diode).
-					saturationCurrent: device.parameters.saturationCurrent ?? (isLed ? 1e-12 : 2.52e-9),
-					// The source's own `EmissionCoefficient` when it states one, else the class default.
-					emissionCoefficient: device.parameters.emissionCoefficient ?? 1.752,
-					thermalVoltage: device.parameters.thermalVoltage ?? (isLed ? 0.05 : THERMAL_VOLTAGE),
-					// 0 for an ordinary diode. Read from the source, never inferred from a part
-					// number: `1N4733` is a 5.1 V zener and `1N4148` is not, and telling them apart
-					// from the string is the prose matching the engineering principles forbid.
-					breakdownVolts: device.parameters.breakdownVolts ?? 0,
-					seriesResistance: device.parameters.seriesResistance ?? (isLed ? 2.0 : 1.0),
-					isLed,
-				},
-			};
-		}
+		case "diode":
+			return { outcome: "law", device: device.id, law: diodeLawFor(device, registry) };
 		case "triode":
 			if (device.nodes.length !== 3) {
 				return unsupported(

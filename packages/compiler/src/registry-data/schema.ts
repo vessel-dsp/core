@@ -23,8 +23,10 @@
 // - `regulator`: a fixed-rail `voltage-source` section; the part contributes its rail and
 //   the series impedance stamps carry.
 // - `charge-pump`: a switched-capacitor inverter section plus the entry-level loss term the
-//   `pumpDerivation` reads. `volts` is deliberately NOT a parameter: the rail is derived per
-//   circuit from the input node, and the `volts: 0` in each entry is an unused placeholder.
+//   `pumpDerivation` reads, and -- where the family's datasheet prints one -- the
+//   positive-voltage doubler's own source impedance. `volts` is deliberately NOT a parameter:
+//   the rail is derived per circuit from the input node, and the `volts: 0` in each entry is
+//   an unused placeholder.
 // - `power-amp`: an LM386-style fixed-gain stage as one section: the five printed resistors
 //   (feedback, gain-set, degeneration, input shunt, bypass upper) plus the derived
 //   gain-bandwidth product and the house open-loop gain of the output follower. The swing
@@ -109,7 +111,7 @@ export const CLASS_PARAM_SCHEMAS = {
 		"inputOffsetVolts",
 	],
 	regulator: ["volts", "sourceOhms"],
-	"charge-pump": ["sourceOhms", "chargePumpLossVolts"],
+	"charge-pump": ["sourceOhms", "chargePumpLossVolts", "doublerSourceOhms"],
 	"power-amp": [
 		"feedbackOhms",
 		"gainSetOhms",
@@ -171,7 +173,8 @@ export function classParamNames(cls: PartClassName): readonly string[] {
  *   D4 freeze no entry states one, and requiring it would stop every custom op-amp.
  * - `regulator`: volts -- the rail is the part; sourceOhms keeps the supply convention.
  * - `charge-pump`: sourceOhms and chargePumpLossVolts -- both shape the derived rail, and an
- *   unknown pump has no safe default for either.
+ *   unknown pump has no safe default for either. `doublerSourceOhms` stays optional: only a
+ *   family whose datasheet prints a doubler figure can derive one.
  * - `ujt`: intrinsicStandoffRatio and interbaseResistanceOhms -- the tap fraction and the
  *   bar are the whole part model (emitter diode and modulation are law structure).
  */

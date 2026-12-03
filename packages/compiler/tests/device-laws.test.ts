@@ -1677,3 +1677,481 @@ describe("a CMOS gate the source split out of a hex-inverter package", () => {
 		expect(law.nSubthresholdVolts).toBe(0.05);
 	});
 });
+
+// --- a pump's positive doubler, as a circuit rather than a sentence ----------------------------
+//
+// The datasheet's positive-voltage doubler is a topology, not a property of the part: D1 charges
+// the flying capacitor from the supply, D2 transfers that charge onto the reservoir, and the
+// reservoir sits at `2 x V+ - (VF_D1 + VF_D2)` (Renesas FN3179 p10, Figure 18). These fixtures
+// draw that topology with the pump's own pins, on synthetic netlists in the style of the other
+// pump fixture: nothing here is a pedal, and every name is a number.
+//
+// The board shape that exposed the gap is a 9 V pedal whose pump input sits one diode below the
+// declared rail and whose inverted output is unconnected -- the doubler is the only rail the
+// pump makes, and before this the pump compiled open and the reservoir node got no source.
+
+/** The node plan every fixture below is drawn against. */
+const PUMP_NODES = {
+	ground: 0,
+	supply: 1,
+	/** The pump's supply-input node: the declared rail, or one diode below it. */
+	input: 2,
+	/** CAP+ and its flying capacitor's other plate. */
+	capPlus: 3,
+	flying: 4,
+	/** The reservoir: the doubler's derived rail. */
+	doubled: 5,
+	/** The inverted output, loaded or private depending on the case. */
+	inverted: 6,
+	/** Pins 4, 6 and 7, each on a node nothing else touches, as on the board. */
+	pin4: 7,
+	pin6: 8,
+	pin7: 9,
+	/** The series feed diode's cathode node when `seriesFeed` is set. */
+	series: 10,
+	/** CAP+ on a private node when no doubler is drawn. */
+	capPlusPrivate: 11,
+	/** The two jacks, on nodes of their own: the netlist wants a connected interface. */
+	jackIn: 12,
+	jackOut: 13,
+} as const;
+
+type PumpCircuitOptions = {
+	/** Feed the pump through one series diode from the declared rail, as the board does. */
+	readonly seriesFeed?: boolean;
+	/** Draw the doubler's flying capacitor and two diodes. Default true. */
+	readonly doubler?: boolean;
+	/** Put a load on pin 5, so the inverter section is wanted as well. */
+	readonly inverterLoad?: boolean;
+	/** A second device (a resistor) on the flying node, breaking the three-device count. */
+	readonly extraOnFlyingNode?: boolean;
+	/** DB drawn the wrong way round: cathode on the flying node, anode on the reservoir. */
+	readonly reversedDoublerDiode?: boolean;
+	/** Declare the reservoir node as a rail, so the document owns it. */
+	readonly declaredDoubledRail?: boolean;
+	/** A second diode feeding the pump's input node from the same declared rail. */
+	readonly secondFeedDiode?: boolean;
+	/** The part number DA carries. Defaults to 1N5817. */
+	readonly firstDoublerDiodePart?: string;
+};
+
+/**
+ * The fixture's terminal, in the `.vdsp` shape the parser reads.
+ *
+ * Bare `pin1`..`pin8` names fold to no role, which is what puts the pump on the package-order
+ * binding: the entry's pinout decides which index is CAP+, V+, VOUT and GND.
+ */
+type PumpTerminal = { readonly name: string; readonly role?: string; readonly node: number };
+
+function pumpPart(
+	id: string,
+	kind: string,
+	terminals: readonly PumpTerminal[],
+	properties: string,
+	sourceTypeName: string,
+): string {
+	const drawn = terminals.map(
+		(terminal, index) => `      - name: ${terminal.name}
+${terminal.role === undefined ? "" : `        role: ${terminal.role}\n`}        node: ${terminal.node}
+        position:
+          x: ${index * 10}
+          y: 0`,
+	);
+	return `  - id: ${id}
+    kind: ${kind}
+    name: ${id}
+    sourceTypeName: ${sourceTypeName}
+    origin:
+      x: 0
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+${drawn.join("\n")}
+    properties:
+${properties}
+`;
+}
+
+function pumpCircuit(options: PumpCircuitOptions = {}): string {
+	const seriesFeed = options.seriesFeed === true;
+	const doubler = options.doubler !== false;
+	const inputNode = seriesFeed ? PUMP_NODES.series : PUMP_NODES.supply;
+	const pins = [1, 2, 3, 4, 5, 6, 7, 8].map(
+		(pinNumber): PumpTerminal => ({
+			name: `pin${pinNumber}`,
+			node: PUMP_NODES.pin4,
+		}),
+	);
+	pins[0] = { name: "pin1", node: inputNode }; // BOOST
+	pins[1] = {
+		name: "pin2",
+		node: doubler ? PUMP_NODES.capPlus : PUMP_NODES.capPlusPrivate,
+	}; // CAP+
+	pins[2] = { name: "pin3", node: PUMP_NODES.ground }; // GND
+	pins[3] = { name: "pin4", node: PUMP_NODES.pin4 }; // CAP-
+	pins[4] = { name: "pin5", node: PUMP_NODES.inverted }; // VOUT
+	pins[5] = { name: "pin6", node: PUMP_NODES.pin6 };
+	pins[6] = { name: "pin7", node: PUMP_NODES.pin7 };
+	pins[7] = { name: "pin8", node: inputNode }; // V+
+	const parts: string[] = [
+		pumpPart(
+			"JIN",
+			"jack",
+			[
+				{ name: "tip", role: "tip", node: PUMP_NODES.jackIn },
+				{ name: "sleeve", role: "sleeve", node: PUMP_NODES.ground },
+			],
+			"      Name: INPUT",
+			"Circuit.Input",
+		),
+		pumpPart(
+			"JOUT",
+			"jack",
+			[
+				{ name: "tip", role: "tip", node: PUMP_NODES.jackOut },
+				{ name: "sleeve", role: "sleeve", node: PUMP_NODES.ground },
+			],
+			"      Name: OUTPUT",
+			"Circuit.Output",
+		),
+		pumpPart(
+			"U1",
+			"ic",
+			pins,
+			"      PartNumber: ICL7660S",
+			"Circuit.IC",
+		),
+		pumpPart(
+			"RAIL",
+			"rail",
+			[{ name: "t", role: "positive", node: PUMP_NODES.supply }],
+			`      Voltage:
+        raw: "9V"
+        value: 9
+        unit: V`,
+			"Circuit.Rail",
+		),
+	];
+	if (seriesFeed) {
+		parts.push(
+			pumpPart(
+				"D3",
+				"diode",
+				[
+					{ name: "anode", role: "anode", node: PUMP_NODES.supply },
+					{ name: "cathode", role: "cathode", node: PUMP_NODES.series },
+				],
+				"      PartNumber: 1N5817",
+				"Circuit.Diode",
+			),
+		);
+	}
+	if (options.secondFeedDiode === true) {
+		parts.push(
+			pumpPart(
+				"D4",
+				"diode",
+				[
+					{ name: "anode", role: "anode", node: PUMP_NODES.supply },
+					{ name: "cathode", role: "cathode", node: inputNode },
+				],
+				"      PartNumber: 1N5817",
+				"Circuit.Diode",
+			),
+		);
+	}
+	if (doubler) {
+		parts.push(
+			pumpPart(
+				"CF",
+				"capacitor",
+				[
+					{ name: "a", node: PUMP_NODES.capPlus },
+					{ name: "b", node: PUMP_NODES.flying },
+				],
+				`      Capacitance: "10u"`,
+				"Circuit.Capacitor",
+			),
+			pumpPart(
+				"DA",
+				"diode",
+				[
+					{ name: "anode", role: "anode", node: inputNode },
+					{ name: "cathode", role: "cathode", node: PUMP_NODES.flying },
+				],
+				`      PartNumber: ${options.firstDoublerDiodePart ?? "1N5817"}`,
+				"Circuit.Diode",
+			),
+			pumpPart(
+				"DB",
+				"diode",
+				options.reversedDoublerDiode === true
+					? [
+							{ name: "anode", role: "anode", node: PUMP_NODES.doubled },
+							{ name: "cathode", role: "cathode", node: PUMP_NODES.flying },
+						]
+					: [
+							{ name: "anode", role: "anode", node: PUMP_NODES.flying },
+							{ name: "cathode", role: "cathode", node: PUMP_NODES.doubled },
+						],
+				"      PartNumber: 1N5817",
+				"Circuit.Diode",
+			),
+		);
+	}
+	parts.push(
+		pumpPart(
+			"CO",
+			"capacitor",
+			[
+				{ name: "a", node: PUMP_NODES.doubled },
+				{ name: "b", node: PUMP_NODES.ground },
+			],
+			`      Capacitance: "100u"`,
+			"Circuit.Capacitor",
+		),
+		pumpPart(
+			"RLOAD",
+			"resistor",
+			[
+				{ name: "a", node: PUMP_NODES.doubled },
+				{ name: "b", node: PUMP_NODES.ground },
+			],
+			`      Resistance: "1k"`,
+			"Circuit.Resistor",
+		),
+	);
+	if (options.extraOnFlyingNode === true) {
+		parts.push(
+			pumpPart(
+				"REXTRA",
+				"resistor",
+				[
+					{ name: "a", node: PUMP_NODES.flying },
+					{ name: "b", node: PUMP_NODES.ground },
+				],
+				`      Resistance: "100k"`,
+				"Circuit.Resistor",
+			),
+		);
+	}
+	if (options.inverterLoad === true) {
+		parts.push(
+			pumpPart(
+				"RINV",
+				"resistor",
+				[
+					{ name: "a", node: PUMP_NODES.inverted },
+					{ name: "b", node: PUMP_NODES.ground },
+				],
+				`      Resistance: "1k"`,
+				"Circuit.Resistor",
+			),
+		);
+	}
+	if (options.declaredDoubledRail === true) {
+		parts.push(
+			pumpPart(
+				"RAILO",
+				"rail",
+				[{ name: "t", role: "positive", node: PUMP_NODES.doubled }],
+				`      Voltage:
+        raw: "17V"
+        value: 17
+        unit: V`,
+				"Circuit.Rail",
+			),
+		);
+	}
+	const nodeNames: Readonly<Record<number, string>> = {
+		0: "GND",
+		1: "VPLUS",
+		2: "VP",
+		3: "P",
+		4: "N",
+		5: "O",
+		6: "INV",
+		7: "P4",
+		8: "P6",
+		9: "P7",
+		10: "VSER",
+		11: "PCAPPRIVATE",
+		12: "JIN_TIP",
+		13: "JOUT_TIP",
+	};
+	const nodeLines = Object.entries(nodeNames).map(
+		([id, name]) => `  - id: ${id}
+    name: ${name}`,
+	);
+	return `schema: circuit-interchange/v3
+metadata:
+  name: "Pump Doubler Fixture"
+  description: "synthetic netlist"
+  partNumber: ""
+source:
+  format: vdsp
+  filename: pump-doubler.vdsp
+deviceInterface:
+  controls:
+    - id: JIN
+      label: INPUT
+      kind: jack
+      role: input
+    - id: JOUT
+      label: OUTPUT
+      kind: jack
+      role: output
+components:
+${parts.join("")}nodes:
+${nodeLines.join("\n")}
+`;
+}
+
+/**
+ * The pump's derived sections and its own resolution.
+ *
+ * A section device is named `${pump}#${index}`, so `U1#` is exactly the set this pump emitted;
+ * `U1` alone is the opened original, which is what a failed derivation leaves behind.
+ */
+function pumpResult(options: PumpCircuitOptions = {}) {
+	const original = readNetlist(pumpCircuit(options));
+	const lawed = attachDeviceLaws(original, pedalPartCatalog);
+	const sections = lawed.resolutions.flatMap((resolution) => {
+		if (
+			resolution.outcome !== "law" ||
+			resolution.law.kind !== "voltage-source" ||
+			!resolution.device.startsWith("U1#")
+		) {
+			return [];
+		}
+		const device = lawed.netlist.devices.find(
+			(candidate) => candidate.id === resolution.device,
+		);
+		return [
+			{
+				device: resolution.device,
+				law: resolution.law,
+				nodes: device?.nodes ?? [],
+			},
+		];
+	});
+	return {
+		lawed,
+		sections,
+		pump: lawed.resolutions.find((resolution) => resolution.device === "U1"),
+		warnings: findIcsNotExecuted(lawed, original, pedalPartCatalog),
+	};
+}
+
+// The 1N5817's own parameters, as the registry's manufacturer-model record cites them
+// (Diodes Inc card: IS=870u, N=1.81, RS=81.3m). The nominal drop is the forward voltage that
+// law gives at the 10 mA the datasheet's doubler statement is printed at: Vj = n*VT*ln(1+I/IS),
+// plus the ohmic term I*RS. Nothing here is a per-part constant inside the compiler.
+const STATEMENT_AMPS = 0.01;
+const SCHOTTKY_1817 = {
+	saturationCurrent: 870e-6,
+	emissionCoefficient: 1.81,
+	seriesResistance: 0.0813,
+	thermalVoltage: 0.025852,
+} as const;
+const NOMINAL_DROP =
+	SCHOTTKY_1817.emissionCoefficient *
+		SCHOTTKY_1817.thermalVoltage *
+		Math.log1p(STATEMENT_AMPS / SCHOTTKY_1817.saturationCurrent) +
+	STATEMENT_AMPS * SCHOTTKY_1817.seriesResistance;
+
+describe("a charge pump's positive doubler", () => {
+	it("T1: derives the doubled rail from a declared supply, less each diode's nominal drop", () => {
+		const { sections, pump, warnings } = pumpResult();
+		expect(pump).toBeUndefined();
+		expect(sections.map((section) => section.nodes)).toEqual([
+			[PUMP_NODES.doubled, PUMP_NODES.ground],
+		]);
+		const doubler = sections[0];
+		// 2 x 9 V less the two forward drops at 10 mA: 18 - 2 x 0.118975... = 17.7620...
+		expect(doubler?.law.volts).toBeCloseTo(2 * 9 - 2 * NOMINAL_DROP, 9);
+		expect(doubler?.law.sourceOhms).toBe(60);
+		expect(warnings.find((warning) => warning.device === "U1")).toBeUndefined();
+	});
+
+	it("T2: reads the supply through one series diode and doubles what reaches the pump", () => {
+		const { sections, pump, warnings } = pumpResult({ seriesFeed: true });
+		expect(pump).toBeUndefined();
+		expect(sections.map((section) => section.nodes)).toEqual([
+			[PUMP_NODES.doubled, PUMP_NODES.ground],
+		]);
+		const doubler = sections[0];
+		// 2 x (9 - 0.118975) - 2 x 0.118975 = 18 - 4 x 0.118975 = 17.5241...
+		expect(doubler?.law.volts).toBeCloseTo(
+			2 * (9 - NOMINAL_DROP) - 2 * NOMINAL_DROP,
+			9,
+		);
+		expect(doubler?.law.sourceOhms).toBe(60);
+		expect(warnings.find((warning) => warning.device === "U1")).toBeUndefined();
+	});
+
+	it("T3: inverts a supply read through one series diode", () => {
+		const { sections } = pumpResult({
+			seriesFeed: true,
+			doubler: false,
+			inverterLoad: true,
+		});
+		expect(sections.map((section) => section.nodes)).toEqual([
+			[PUMP_NODES.inverted, PUMP_NODES.ground],
+		]);
+		// Ideal inversion of the fed-through input, loss 0 for the 7660 family.
+		expect(sections[0]?.law.volts).toBeCloseTo(-(9 - NOMINAL_DROP), 9);
+		expect(sections[0]?.law.sourceOhms).toBe(60);
+	});
+
+	it("C1: two diodes feeding the input node are a question the rule will not answer", () => {
+		const { sections, pump } = pumpResult({
+			seriesFeed: true,
+			secondFeedDiode: true,
+		});
+		expect(sections).toEqual([]);
+		expect(pump?.outcome).toBe("law");
+		if (pump?.outcome === "law" && pump.law.kind === "open") {
+			expect(pump.openReason).toBe("charge-pump-no-input");
+		}
+	});
+
+	it("C2: a second device on the flying node means the drawn doubler is not one", () => {
+		const { sections, pump } = pumpResult({ extraOnFlyingNode: true });
+		expect(sections).toEqual([]);
+		if (pump?.outcome === "law" && pump.law.kind === "open") {
+			expect(pump.openReason).toBe("charge-pump-output-unloaded");
+		}
+	});
+
+	it("C3: a reversed transfer diode carries no charge and derives nothing", () => {
+		const { sections, pump } = pumpResult({ reversedDoublerDiode: true });
+		expect(sections).toEqual([]);
+		if (pump?.outcome === "law" && pump.law.kind === "open") {
+			expect(pump.openReason).toBe("charge-pump-output-unloaded");
+		}
+	});
+
+	it("C4: a declared reservoir rail is the document's, and the pump stays backed", () => {
+		const { sections, pump } = pumpResult({ declaredDoubledRail: true });
+		expect(sections).toEqual([]);
+		if (pump?.outcome === "law" && pump.law.kind === "open") {
+			expect(pump.openReason).toBe("charge-pump-declared-rail");
+		}
+	});
+
+	it("C5: a diode whose law states no forward parameters gives no drop, so no doubler", () => {
+		// 5Y3GT is a tube rectifier: the diode branch resolves it to a `tube-diode` law, which has
+		// a perveance and no saturation current, so the forward drop the rule needs does not exist.
+		const { sections, pump, lawed } = pumpResult({
+			firstDoublerDiodePart: "5Y3GT",
+		});
+		const da = lawed.resolutions.find((resolution) => resolution.device === "DA");
+		expect(da?.outcome === "law" ? da.law.kind : null).toBe("tube-diode");
+		expect(sections).toEqual([]);
+		if (pump?.outcome === "law" && pump.law.kind === "open") {
+			expect(pump.openReason).toBe("charge-pump-output-unloaded");
+		}
+	});
+});

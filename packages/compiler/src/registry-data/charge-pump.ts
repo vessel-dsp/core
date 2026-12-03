@@ -1,13 +1,27 @@
-// Charge-pump registry data: one switched-capacitor inverter model per part family.
-// 
-// **Loss and slope, not a rail.** Each record carries the two numbers the per-circuit
-// derivation reads: `sourceOhms` (the load-dependent slope -- output resistance at the
-// datasheet's printed test condition) and `chargePumpLossVolts` (the fixed open-circuit
+// Charge-pump registry data: one switched-capacitor model per part family.
+//
+// **Loss and slope, not a rail.** Each record carries the numbers the per-circuit
+// derivation reads: `sourceOhms` (the inverter's load-dependent slope -- output resistance at
+// the datasheet's printed test condition) and `chargePumpLossVolts` (the fixed open-circuit
 // shortfall below ideal inversion). The rail itself is derived per circuit from the input
 // node (`pumpDerivation` in device-laws.ts: `-(inputVolts) - sign * chargePumpLossVolts`),
 // so the entry's `volts: 0` stays an unused placeholder in `part-catalog.ts` code and is
 // NOT a parameter here. The pin wiring (BOOST vs NC on pin 1, FBSD/SHDN variants) stays
 // in code with the entry skeletons for the same reason the regulator wiring does.
+//
+// **A pump can also be wired as the datasheet's positive-voltage doubler**, and the
+// derivation models that as one fixed section at `2 x VIN - VF(DA) - VF(DB)`. Its series
+// impedance is a *different* printed figure from the inverter's -- printed for the doubler
+// circuit, at its own condition -- so it is carried as `doublerSourceOhms`, present only
+// where the family's own datasheet states one. A family without it gets no doubler
+// derivation rather than borrowing the inverter's slope:
+//   - ICL7660, ICL7660A (Intersil FN3072 p10), ICL7660S (Renesas FN3179 p10): 60 ohm at
+//     V+ = 5 V, IOUT = 10 mA -- covered.
+//   - TC1044S: DS21348A has no positive-doubling circuit at all -- not covered.
+//   - LT1054: SLVS033G Figure 20 draws the doubler and prints only
+//     `VOUT ~= 2VIN - (VL + 2VDiode)`, no doubler source impedance -- not covered.
+//   - TC7662B, LTC1144, MAX1044: their datasheets could not be retrieved and read at this
+//     change (403 / timeouts), so no figure is claimed -- not covered.
 // 
 // Provenance: transcribed at stage 1 from the datasheet rows the pre-registry entry
 // comments quote (document, page, condition). Basis `datasheet` throughout: every value
@@ -65,6 +79,17 @@ export const chargePumpRegistryRecords: readonly PartDataEntry[] = definePartDat
 					"Intersil FN3072 p3: open-circuit conversion 97/99.9%, so the loss term is 0.",
 				derivation: undefined,
 			},
+			doublerSourceOhms: {
+				value: 60,
+				basis: "datasheet",
+				source:
+					"Intersil FN3072 Rev 7.00 p10, 'Positive Voltage Doubling' (Figure 19): 'The source " +
+					"impedance of the output (VOUT) will depend on the output current, but for V+ = 5V " +
+					"and an output current of 10mA it will be approximately 60 ohm.' Printed as a " +
+					"round number with no MAX column; the inverter's own row (55 TYP at 20 mA) is a " +
+					"different figure for a different circuit, which is why this is its own parameter.",
+				derivation: undefined,
+			},
 		},
 		note:
 			"Part ids are the datasheet title plus the p2 ordering table (CPA/CBA, Z = Pb-free) and the " +
@@ -91,6 +116,17 @@ export const chargePumpRegistryRecords: readonly PartDataEntry[] = definePartDat
 					"Intersil FN3072: open-circuit conversion 99/99.9%, so the loss term is 0.",
 				derivation: undefined,
 			},
+			doublerSourceOhms: {
+				value: 60,
+				basis: "datasheet",
+				source:
+					"Intersil FN3072 Rev 7.00 p10, 'Positive Voltage Doubling' (Figure 19, which covers " +
+					"the ICL7660A alongside the ICL7660): 'The source impedance of the output (VOUT) " +
+					"will depend on the output current, but for V+ = 5V and an output current of 10mA " +
+					"it will be approximately 60 ohm.' A printed round number with no MAX column; the " +
+					"A-model's inverter row (60 TYP at 20 mA) is a different circuit's figure.",
+				derivation: undefined,
+			},
 		},
 	},
 	{
@@ -111,6 +147,17 @@ export const chargePumpRegistryRecords: readonly PartDataEntry[] = definePartDat
 				source:
 					"Renesas FN3179 p3: open-circuit conversion 99/99.9% at RL = infinity, so the loss " +
 					"term is 0.",
+				derivation: undefined,
+			},
+			doublerSourceOhms: {
+				value: 60,
+				basis: "datasheet",
+				source:
+					"Renesas FN3179 Rev 7.01 p10, 'Positive Voltage Doubling' (Figure 18): 'The source " +
+					"impedance of the output (VOUT) will depend on the output current, but for V+ = 5V " +
+					"and an output current of 10mA it will be approximately 60 ohm.' A printed round " +
+					"number with no MAX column; the inverter's own row (60 TYP at 20 mA, p3) is a " +
+					"different circuit's figure even where the two happen to be equal.",
 				derivation: undefined,
 			},
 		},
