@@ -1249,6 +1249,28 @@ function limitJunction(
 	return next;
 }
 
+/**
+ * Whether a bipolar junction in `solution` sits on its exponential truncation.
+ *
+ * `applyStamp` evaluates both exponentials through `Math.min(v / Vt, JUNCTION_EXPONENT_LIMIT)`,
+ * so past `JUNCTION_EXPONENT_LIMIT * Vt` the stamp's current is constant while the conductance
+ * it stamps is still the slope at the cap. A sample whose iterate lands there can therefore
+ * satisfy the step test without satisfying the equations, and if that iterate becomes the next
+ * sample's starting state every later solve begins inside the flat region: the current no longer
+ * pulls the node anywhere, the step is whatever the flattened linearisation returns, and the
+ * solve never leaves. `processBlock` uses this to hold such a sample instead of committing it.
+ */
+function bjtJunctionOnExponentialCap(
+	stamp: Extract<Stamp, { kind: "bjt" }>,
+	solution: readonly number[],
+): boolean {
+	const cap = JUNCTION_EXPONENT_LIMIT * stamp.thermalVoltage;
+	const sign = stamp.polarity === "npn" ? 1 : -1;
+	const baseVolts = solution[stamp.base] ?? 0;
+	const vbe = sign * (baseVolts - (solution[stamp.emitter] ?? 0));
+	const vbc = sign * (baseVolts - (solution[stamp.collector] ?? 0));
+	return vbe >= cap || vbc >= cap;
+}
 
 /**
  * Principal branch of the Lambert W function W_0(z) for z >= 0.
@@ -2359,6 +2381,13 @@ export class ReferenceRuntime {
 			readonly rhs: number[];
 			readonly nonConstantStamps: readonly Stamp[];
 			readonly nonConstantLinearStamps: readonly Stamp[];
+			/**
+			 * Every bipolar junction in the block, for the exponential-cap test on a sample's
+			 * returned iterate (`junctionOnExponentialCap`). Kept here rather than searched out
+			 * of `block.stamps` per sample: this list is fixed for the block's life, and the
+			 * check runs once on every rendered sample.
+			 */
+			readonly bjtStamps: readonly Extract<Stamp, { kind: "bjt" }>[];
 		}
 	>();
 
@@ -3660,6 +3689,10 @@ export class ReferenceRuntime {
 			rhs: baseRhs,
 			nonConstantStamps,
 			nonConstantLinearStamps,
+			bjtStamps: block.stamps.filter(
+				(stamp): stamp is Extract<Stamp, { kind: "bjt" }> =>
+					stamp.kind === "bjt",
+			),
 		});
 	}
 
@@ -4465,6 +4498,30 @@ export class ReferenceRuntime {
 		return this.sampleRate === null ? null : this.resampleLatencyHost;
 	}
 
+	/**
+	 * Whether any bipolar junction in `solution` is on its exponential truncation. The list of
+	 * junctions is fixed per block and cached with its base matrix; see
+	 * `bjtJunctionOnExponentialCap` for why a sample in that state is not committed.
+	 */
+	private junctionOnExponentialCap(
+		block: Extract<Block, { kind: "mna" }>,
+		solution: readonly number[],
+	): boolean {
+		const base = this.baseMatrices.get(block.id);
+		if (base !== undefined) {
+			for (const stamp of base.bjtStamps) {
+				if (bjtJunctionOnExponentialCap(stamp, solution)) return true;
+			}
+			return false;
+		}
+		for (const stamp of block.stamps) {
+			if (stamp.kind === "bjt" && bjtJunctionOnExponentialCap(stamp, solution)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private processBlock(block: Block, input: number): number {
 		if (block.kind === "composed") {
 			this.processComposedBlock(block);
@@ -4522,18 +4579,28 @@ export class ReferenceRuntime {
 		// this array holds until a converged sample earns the right to replace it.
 		const held =
 			block.outputNode === null ? 0 : (previous[block.outputNode] ?? 0);
+		// **A junction on its exponential truncation is not a solution of the circuit**, however
+		// small the step that reached it (see `bjtJunctionOnExponentialCap`). Such a sample is
+		// counted as non-converged even when `iterate`'s step test accepted it, and its iterate is
+		// never stored as the next sample's starting state: a state inside the flat region can
+		// never leave it, and committing one turns a single hard sample into thousands of
+		// cap-exhausted ones in a row (measured: 50 s for one 0.1 s block, against 0.16 s for
+		// the same block once the state is held).
+		const clampedState = this.junctionOnExponentialCap(block, solution);
 
 		if (!solution.every((value) => Number.isFinite(value))) {
 			this.sampleNonFinite = true;
 			return held;
 		}
-		if (!converged) {
+		if (!converged || clampedState) {
 			this.sampleNonConverged = true;
 			this.lastFailure = {
 				node: worstNode,
 				delta: worstDelta,
-				limited: this.limitedIterate,
-				limitedBy: this.limitedBy,
+				limited: clampedState || this.limitedIterate,
+				limitedBy: clampedState
+					? "bjt junction on exponential cap"
+					: this.limitedBy,
 			};
 			// **Time advances even when the solve fails.** This looks like the unsafe
 			// choice and is the safe one, and the measurement is unambiguous.
@@ -4567,10 +4634,11 @@ export class ReferenceRuntime {
 			// If Newton diverged with large residual, advancing reactive state from the exploded
 			// iterate corrupts circuit memory into astronomical voltages. In that case, advance
 			// from previous and preserve the last known nodeVoltages.
-			const stateSeed = worstDelta < 0.05 ? solution : previous;
+			const stateSeed =
+				worstDelta < 0.05 && !clampedState ? solution : previous;
 			this.advanceReactiveState(block, state, stateSeed, dt);
 			this.advanceOpAmpRawState(block, stateSeed, dt);
-			if (worstDelta < 0.05) {
+			if (worstDelta < 0.05 && !clampedState) {
 				this.nodeVoltages.set(block.id, solution.slice());
 			}
 			return held;
@@ -7496,8 +7564,27 @@ export class ReferenceRuntime {
 				}
 				this.bjtHistory.set(bjtKey, { vbe, vbc });
 
-				const expBe = Math.exp(Math.min(vbe / vt, 60));
-				const expBc = Math.exp(Math.min(vbc / vt, 60));
+				const expBe = Math.exp(Math.min(vbe / vt, JUNCTION_EXPONENT_LIMIT));
+				const expBc = Math.exp(Math.min(vbc / vt, JUNCTION_EXPONENT_LIMIT));
+				// **A junction on the truncation is not a solved junction.** Above the cap the
+				// current has stopped depending on its own voltage while the Jacobian below still
+				// carries the slope it had *at* the cap, so an iterate parked there is a fixed
+				// point of a flattened law rather than of the circuit -- and the convergence test,
+				// which measures the step, cannot tell the difference. Flagging it here is the rule
+				// every other limiter already follows (a limited iterate may not satisfy the
+				// tolerance); `processBlock` additionally refuses to make such an iterate the next
+				// sample's starting state. Measured on a germanium stage whose collector-base
+				// leakage (7e-6 A) is driven into forward conduction: both junctions parked at
+				// 7.5 V and 8.2 V with currents of 1.1e20 A, accepted at `delta` 5.2e-3 against a
+				// 7.5e-3 allowance and a relative residual of 0.64, and every later sample then
+				// began inside the flattened region and burned the iteration cap.
+				if (
+					vbe >= JUNCTION_EXPONENT_LIMIT * vt ||
+					vbc >= JUNCTION_EXPONENT_LIMIT * vt
+				) {
+					this.limitedIterate = true;
+					this.limitedBy = `bjt b=${stamp.base} c=${stamp.collector} e=${stamp.emitter} exponential cap`;
+				}
 				const ift = is * (expBe - 1);
 				const irt = is * (expBc - 1);
 

@@ -591,6 +591,12 @@ private:
     LimitedOpamp limitedOpamp_;
     bool limitedOpampValid_ = false;
     double opAmpStepDamping(size_t blockIdx, const double* current, const double* next, double dt, bool dc);
+    /**
+     * Mirrors reference-runtime.ts `junctionOnExponentialCap`: whether any bipolar junction in
+     * `solution` sits on its exponential truncation, where the stamped current is flat and the
+     * iterate is not a solution. `processMnaBlock` holds such a sample instead of committing it.
+     */
+    bool bjtOnExponentialCap(const Block& block, const double* solution) const;
     // Per-block nonlinear history lives in BlockScratch slots indexed at prepare (the diode's
     // shape since the beginning); the string/numeric-keyed engine maps are gone, single path.
     // (No members here: see BlockScratch::diodeHistory et al.)
