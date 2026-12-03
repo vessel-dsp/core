@@ -1,6 +1,14 @@
 # Release prep: runtime 0.20.14 / chain 0.1.46 / player 0.2.44 (2026-12-03, a junction on its exponential truncation is not a solution)
 
-**Status: PREPARED 2026-12-03, not yet tagged.**
+**Status: PUBLISHED 2026-12-03.** Three tags live on npm, published by CI with provenance from
+main `53a3f1e`, one at a time, each after the previous was visible on the registry:
+`runtime-v0.20.14`, then `chain-v0.1.46` and `player-v0.2.44`.
+Checked from an empty directory: the three install beside compiler 0.23.11 with a clean `npm ls --all`.
+The CI-built `v2_dsp.wasm` differs in bytes from the locally built one the gate ran on; the same gate
+run between that local build and the published packages reads IDENTICAL 218 of 218. On the published
+WASM the Fuzz Bender take reads as it did on the candidate (the 10 s stretch: rms 0.183 V, peak 1.42 V,
+0 unconverged blocks of 3750; the whole 41.6 s take: 1 unconverged block of 15614).
+Nothing is deployed.
 
 ## What ships
 
