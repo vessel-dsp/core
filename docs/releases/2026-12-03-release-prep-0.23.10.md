@@ -1,6 +1,12 @@
 # Release prep: compiler 0.23.10 / runtime 0.20.12 / chain 0.1.44 / player 0.2.42 (2026-12-03, charge pump behind a series diode, positive doubler)
 
-**Status: PREPARED 2026-12-03, not yet tagged.**
+**Status: PUBLISHED 2026-12-03.** Four tags live on npm, published by CI with provenance from
+main `435055c`, one at a time, each after the previous was visible on the registry:
+`compiler-v0.23.10`, then `runtime-v0.20.12`, `chain-v0.1.44` and `player-v0.2.42`.
+Checked from an empty directory: the four install with a clean `npm ls --all` (core 0.19.1 deduped).
+The published compiler's `dist/device-laws.js` is byte-identical to the candidate the gate ran on, and
+the published runtime's `v2_dsp.wasm` is byte-identical to 0.20.11's.
+Nothing is deployed.
 
 ## What ships
 
