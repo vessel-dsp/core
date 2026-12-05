@@ -538,4 +538,67 @@ describe("PT2399 clocked line: the two consoles agree", () => {
 			}
 		}
 	}, 120_000);
+
+	it("B1: reset() re-seeds a clocked line exactly like a fresh prepare()", async () => {
+		// The reset contract: after any amount of history, `reset()` must render exactly
+		// like a freshly prepared engine. The clocked line's phase ring, phase and read
+		// index are part of that state; leaving them behind makes the line read history
+		// that a fresh engine never had.
+		//
+		// History is deliberately different from the measured run (another control
+		// position, 18 000 nonzero samples), so a stale phase or read index cannot hide
+		// behind a matching buffer. The measured 1 s carries an impulse at sample 100 plus
+		// a tone, so every case contains at least one echo.
+		const cases: {
+			source: string;
+			controls: Record<string, number>;
+			historyControls: Record<string, number>;
+		}[] = [
+			{
+				source: pt2399ClockDerivedDelay,
+				controls: { Time: 0 },
+				historyControls: { Time: 0.5 },
+			},
+			{
+				source: pt2399ClockDerivedDelay,
+				controls: { Time: 1 },
+				historyControls: { Time: 0.5 },
+			},
+			{
+				source: pt2399SecondCurrentSource,
+				controls: {},
+				historyControls: {},
+			},
+		];
+		for (const { source, controls, historyControls } of cases) {
+			const program = compileOrThrow(source);
+			const fresh = await V2WasmEngine.create(program);
+			fresh.prepare({ sampleRate: RATE });
+			for (const [id, position] of Object.entries(controls)) fresh.setControl(id, position);
+
+			const reused = await V2WasmEngine.create(program);
+			reused.prepare({ sampleRate: RATE });
+			for (const [id, position] of Object.entries(historyControls)) reused.setControl(id, position);
+			for (let i = 0; i < 18_000; i += 1) {
+				reused.processSample(0.05 * Math.sin((2 * Math.PI * 220 * i) / RATE));
+			}
+			// The reset solves the operating point at the controls in force, so the target
+			// control is set before it (and again after, as the contract states).
+			for (const [id, position] of Object.entries(controls)) reused.setControl(id, position);
+			reused.reset();
+			for (const [id, position] of Object.entries(controls)) reused.setControl(id, position);
+
+			let worst = 0;
+			for (let i = 0; i < RATE; i += 1) {
+				const input =
+					(i === 100 ? 0.05 : 0) + 0.02 * Math.sin((2 * Math.PI * 100 * i) / RATE);
+				const expected = fresh.processSample(input);
+				const actual = reused.processSample(input);
+				worst = Math.max(worst, Math.abs(actual - expected));
+			}
+			fresh.destroy();
+			reused.destroy();
+			expect(worst).toBe(0);
+		}
+	}, 120_000);
 });

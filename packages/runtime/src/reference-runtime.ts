@@ -4819,9 +4819,14 @@ export class ReferenceRuntime {
 	 * buffer is zeros, which is what a line that has been running on silence holds, so the
 	 * first real input sample is read exactly one period later.
 	 *
-	 * The period is rounded to whole samples here, and only here: a static delay then lands
-	 * on the same sample the old integer tap did, while the line's dynamic reads stay
-	 * fractional. A stopped clock seeds the longest delay the ring can hold.
+	 * The period is rounded to whole samples here, and only here: the rounding decides how
+	 * much seeded silence the ring holds before its first write, not where a real sample is
+	 * read. Every written sample is read one *fractional* period later, so a static delay is
+	 * `law x fs` samples after its write; the measured echo sits at `law - round(law)`
+	 * relative to ab5ab57's integer tap (cross-correlation of the whole output on
+	 * `pt2399ClockDerivedDelay` at Time 0, 0.5 and 1: -0.22 samples). The A1 onset tables
+	 * quantise that fractional echo to the sample grid. A stopped clock seeds the longest
+	 * delay the ring can hold.
 	 */
 	private initialiseClockedLine(
 		line: { buffer: number[]; writeIndex: number; capacity: number; lengthCapacity: number; currentLengthSamples: number; targetLengthSamples: number },

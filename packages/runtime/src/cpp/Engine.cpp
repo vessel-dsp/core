@@ -2448,6 +2448,24 @@ void Engine::reset() {
         for (auto& [__, line] : lines) {
             std::fill(line.buffer.begin(), line.buffer.end(), 0.0);
             line.writeIndex = 0;
+            // A clocked line's history is not only its audio buffer: the phase ring, the
+            // integrated phase, the absolute write count and the read index all decide
+            // which sample is read. Left behind, `reset()` makes the line read a history a
+            // fresh engine never had -- measured on `pt2399ClockDerivedDelay` Time=0, the
+            // first echo moved from sample 3517 on a fresh engine to 29237 after 17011
+            // samples and a reset. Clearing `initialized` is what makes the first tap
+            // re-seed from the operating point, exactly as `prepare()` leaves it to.
+            if (line.clocked.has_value()) {
+                line.clocked->initialized = false;
+                line.clocked->phase = 0.0;
+                line.clocked->writeAbs = 0;
+                line.clocked->readIndex = 0;
+                line.clocked->pendingSeconds = 0.0;
+                std::fill(
+                    line.clocked->phaseRing.begin(),
+                    line.clocked->phaseRing.end(),
+                    0.0);
+            }
         }
     }
     for (auto& [_, perBlock] : composedPitch_) {
@@ -5496,6 +5514,10 @@ void Engine::initialiseClockedLine(ComposedLine& line, double dsNow) {
     if (!line.clocked.has_value()) return;
     auto& st = *line.clocked;
     int32_t capacity = std::max(2, line.lengthCapacity);
+    // The rounding sizes only the seeded silence that precedes the first real write. It is
+    // not a rounding of the delay: every written sample is read one fractional period later,
+    // so a static delay is law * fs samples after its write. Mirrors
+    // `ReferenceRuntime.initialiseClockedLine`.
     double requested = std::isfinite(dsNow)
         ? std::round(dsNow * options_.sampleRate)
         : static_cast<double>(capacity);
