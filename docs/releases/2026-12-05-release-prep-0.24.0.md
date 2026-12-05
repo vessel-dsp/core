@@ -4,7 +4,7 @@
 one at a time, each after the previous was visible on the registry: `v0.20.0` (core), `compiler-v0.24.0`,
 `runtime-v0.21.0`, `chain-v0.1.47`, `player-v0.2.45` (runs 47564699262, 47564963976, 47565334121, 47565952131,
 47566311465, all green). Checked from an empty directory: the four install with a clean `npm ls --all` (core 0.20.0
-deduped). Nothing is deployed to production; website staging runs it (see "Published bytes").
+deduped). The website carries it on staging (`1aae64a1`) and, at the owner's word the same day, on production (`cb1ab372`, 21:40Z; rollback `c6613fee-dfe0-487c-8524-39a198845295`); API, router and blog untouched (see "Published bytes").
 
 ## Published bytes
 
