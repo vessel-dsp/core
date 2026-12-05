@@ -3786,7 +3786,8 @@ export type FetLawDefaultWarning = {
  * BJTs whose law runs on the bjt law's own `saturationCurrent`/`forwardBeta`, because the
  * source types no `IS`/`BF` for them. One warning per document, naming every such device.
  *
- * **Why it is named.** The defaults (`SILICON_SATURATION_CURRENT`,
+ * **Why it is named.** The defaults (`SILICON_SATURATION_CURRENT` for a record with no
+ * material, `GERMANIUM_SATURATION_CURRENT` for one typed germanium, and
  * `SILICON_FORWARD_BETA` in `device-laws.ts`) are not any part's values: against a real
  * 2N3904 the saturation current is 100x low (~119 mV of Vbe) and beta 2x, and the corpus
  * registry holds per-part values the compiler has never read. For a saturated switch they

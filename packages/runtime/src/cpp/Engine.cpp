@@ -4148,8 +4148,14 @@ void Engine::applyStamp(
             if (vbe != rawVbe || vbc != rawVbc) limitedIterate_ = true;
             scratch.bjtHistory[static_cast<size_t>(stampIdx)] = {vbe, vbc};
 
-            double expBe = std::exp(std::min(vbe / vt, 60.0));
-            double expBc = std::exp(std::min(vbc / vt, 60.0));
+            double expBe = std::exp(std::min(vbe / vt, JUNCTION_EXPONENT_LIMIT));
+            double expBc = std::exp(std::min(vbc / vt, JUNCTION_EXPONENT_LIMIT));
+            // Mirrors reference-runtime.ts: a junction on the truncation is not a solved junction.
+            // Above the cap the current is flat while the stamped slope is not, so an iterate
+            // parked there can satisfy the step test without satisfying the equations.
+            if (vbe >= JUNCTION_EXPONENT_LIMIT * vt || vbc >= JUNCTION_EXPONENT_LIMIT * vt) {
+                limitedIterate_ = true;
+            }
             double ift = is * (expBe - 1.0);
             double irt = is * (expBc - 1.0);
 
@@ -5403,6 +5409,25 @@ void Engine::advanceSpringReverb(size_t blockIdx, const Stamp& stamp, int32_t st
     outVoltsSlot = outVolts;
 }
 
+/**
+ * Mirrors reference-runtime.ts `bjtJunctionOnExponentialCap`: whether any bipolar junction in
+ * `solution` sits on its exponential truncation (`JUNCTION_EXPONENT_LIMIT * Vt`), where the
+ * stamped current is flat while the stamped slope is not. Such an iterate is a fixed point of
+ * the flattened linearisation rather than of the circuit, so `processMnaBlock` neither reports
+ * it converged nor lets it become the next sample's starting state.
+ */
+bool Engine::bjtOnExponentialCap(const Block& block, const double* solution) const {
+    for (const auto& stamp : block.stamps) {
+        if (stamp.kind != StampKind::Bjt) continue;
+        double cap = JUNCTION_EXPONENT_LIMIT * stamp.thermalVoltage;
+        double sign = stamp.polarity == "pnp" ? -1.0 : 1.0;
+        double base = solution[stamp.base];
+        if (sign * (base - solution[stamp.emitter]) >= cap) return true;
+        if (sign * (base - solution[stamp.collector]) >= cap) return true;
+    }
+    return false;
+}
+
 void Engine::assembleSampleMatrix(size_t blockIdx, double dt, double inputSample) {
     // One sample's per-sample linear assembly: the control-sheet refresh (when it changed) and
     // the capacitor/inductor companion stamps, which carry `dt`. Extracted from
@@ -5600,7 +5625,6 @@ bool Engine::trySpanOnce(size_t blockIdx, double frac0, double frac1, double inp
     auto& scratch = blockScratch_[blockIdx];
     auto& state = blockStates_[blockIdx];
     auto& previous = blockOperatingPoints_[blockIdx];
-    (void)block;
     const double dtSub = (frac1 - frac0) * dtFull;
     // The source value at the span's end: the sample's input is a straight line from the
     // previous host sample's value to this one, so a sub-step sees the input at its own time
@@ -5627,7 +5651,8 @@ bool Engine::trySpanOnce(size_t blockIdx, double frac0, double frac1, double inp
     timeStepCutSubSteps_++;
     rescueIterations_ += r.used;
 
-    bool ok = r.converged;
+    // A junction on its exponential truncation is not a solution here either.
+    bool ok = r.converged && !bjtOnExponentialCap(block, scratch.solutionA.data());
     if (ok) {
         for (int32_t i = 0; i < scratch.size; ++i) {
             if (!std::isfinite(scratch.solutionA[i])) { ok = false; break; }
@@ -5904,7 +5929,7 @@ bool Engine::rescueByPseudoTransient(size_t blockIdx, double inputSample, double
     totalIterations_ += r.used;
     rescueIterations_ += r.used;
     freeNewtonIterations_ += r.used;
-    if (!r.converged) return false;
+    if (!r.converged || bjtOnExponentialCap(block, scratch.solutionA.data())) return false;
     for (int32_t i = 0; i < size; ++i) {
         if (!std::isfinite(scratch.solutionA[static_cast<size_t>(i)])) return false;
     }
@@ -5933,7 +5958,7 @@ bool Engine::rescueByFreeNewton(size_t blockIdx, double inputSample, double dt) 
     totalIterations_ += r.used;
     rescueIterations_ += r.used;
     freeNewtonIterations_ += r.used;
-    if (!r.converged) return false;
+    if (!r.converged || bjtOnExponentialCap(block, scratch.solutionA.data())) return false;
     for (int32_t i = 0; i < scratch.size; ++i) {
         if (!std::isfinite(scratch.solutionA[i])) return false;
     }
@@ -6020,8 +6045,14 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
         }
     }
 
+    // Mirrors reference-runtime.ts: a returned iterate with a junction on its exponential
+    // truncation is a fixed point of a flattened law, not a solution of the circuit. It is
+    // reported non-converged, so it counts as a failed sample and is retried like one.
+    const bool clamped = !nonFinite && bjtOnExponentialCap(block, scratch.solutionA.data());
+    lastConverged_ = res.converged && !clamped;
+
     lastRescueIterations_ = 0;
-    if (!res.converged && rescueCandidate) {
+    if ((!res.converged || clamped) && rescueCandidate) {
         // **A failed sample is retried, cheapest rung first, and the rungs share one budget.**
         //
         // Rung 1 (`rescueByFreeNewton`) is the one the evidence supports: the same equations,
@@ -6076,14 +6107,14 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
         return held;
     }
 
-    const double* stateSource = (!res.converged && res.worstDelta >= 0.05) ? previous.data() : scratch.solutionA.data();
+    const double* stateSource = (clamped || (!res.converged && res.worstDelta >= 0.05)) ? previous.data() : scratch.solutionA.data();
 
     advanceBlockReactiveState(blockIdx, dt, stateSource);
 
-    if (res.converged || res.worstDelta < 0.05) {
+    if (!clamped && (res.converged || res.worstDelta < 0.05)) {
         previous = scratch.solutionA;
     }
-    if (!res.converged) {
+    if (!res.converged || clamped) {
         return held;
     }
     return (block.outputNode.has_value() && *block.outputNode < scratch.size) ? scratch.solutionA[*block.outputNode] : 0.0;

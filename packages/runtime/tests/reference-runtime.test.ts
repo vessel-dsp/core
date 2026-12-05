@@ -44,7 +44,7 @@ import {
 	linearVcaGainHalf,
 } from "@vessel-dsp/compiler/fixtures/expected";
 import { pedalPartCatalog } from "@vessel-dsp/compiler";
-import type { Program } from "@vessel-dsp/compiler";
+import type { Program, Stamp } from "@vessel-dsp/compiler";
 import {
 	ReferenceRuntime,
 	RuntimeError,
@@ -201,6 +201,96 @@ describe("failing to converge is reported, never emitted as audio", () => {
 		const output = runtime.process(input);
 		expect([...output].every((value) => Number.isFinite(value))).toBe(true);
 		expect(runtime.telemetry().nonConvergedSamples).toBeGreaterThan(0);
+	});
+
+	it("treats a junction on its exponential truncation as limited, not solved", () => {
+		// Both exponentials are evaluated through `Math.min(v / Vt, JUNCTION_EXPONENT_LIMIT)`,
+		// so past 60 Vt (1.55 V at 25 C) the current is flat while the conductance stamped
+		// beside it is not. A *solution* cannot sit there -- that current is e^60 times the
+		// saturation current, and any finite source impedance droops the junction below the
+		// truncation -- so the state arrives only by a solver overshoot. It is therefore a
+		// stamp condition rather than a circuit answer, and it is asserted at the stamp: a
+		// compiled fixture cannot reach it, and a germanium packet that did (a base biased by
+		// its own collector-base leakage, collector dragged under the base) parked both
+		// junctions at 7.5 V and 8.2 V, passed the step test at delta 5.2e-3 against a 7.5e-3
+		// allowance, and every later sample then began inside the flattened region: the next
+		// 0.1 s block took 50 s instead of 0.16 s.
+		const runtime = new ReferenceRuntime({
+			blocks: [],
+			controls: [],
+			order: [],
+		} as unknown as Program);
+		const inner = runtime as unknown as {
+			sampleRate: number;
+			limitedIterate: boolean;
+			limitedBy: string | null;
+			applyStamp: (
+				stamp: Stamp,
+				matrix: number[][],
+				rhs: number[],
+				block: unknown,
+				dt: number,
+				state: number[],
+				solution: readonly number[],
+				input: number,
+				dc: boolean,
+				sourceScale: number,
+				blockIndex: number,
+			) => void;
+		};
+		inner.sampleRate = 48_000;
+		const stamp: Stamp = {
+			kind: "bjt",
+			base: 2,
+			collector: 3,
+			emitter: 0,
+			polarity: "npn",
+			saturationCurrent: 1e-6,
+			forwardBeta: 111.8,
+			reverseBeta: 1,
+			thermalVoltage: 0.025852,
+			leakageAmps: 7e-6,
+		};
+		const block = {
+			kind: "mna",
+			id: "bjt-truncation-test",
+			nodeCount: 4,
+			auxCount: 0,
+			stamps: [stamp],
+		};
+		const limitAt = (baseVolts: number): string | null => {
+			const size = 4;
+			const matrix = Array.from({ length: size }, () =>
+				new Array<number>(size).fill(0),
+			);
+			const rhs = new Array<number>(size).fill(0);
+			inner.limitedIterate = false;
+			inner.limitedBy = null;
+			inner.applyStamp(
+				stamp,
+				matrix,
+				rhs,
+				block,
+				1 / 48_000,
+				new Array<number>(8).fill(0),
+				[0, 0, baseVolts, 5],
+				0,
+				false,
+				1,
+				0,
+			);
+			return inner.limitedBy;
+		};
+		// 0.2 V: below both the junction's critical voltage and the truncation -- a solved
+		// junction, and no limiter of any kind fires.
+		expect(limitAt(0.2)).toBeNull();
+		// 1.6 V, asked repeatedly. The step limiter walks its own reference up towards the
+		// request, and on the call where the step is finally small enough not to damp, the
+		// only thing left that can say "this is not the law" is the truncation check --
+		// without it `limitedBy` is null and `iterate` accepts the flat point as an answer.
+		let last: string | null = null;
+		for (let index = 0; index < 40; index += 1) last = limitAt(1.6);
+		expect(last).toContain("exponential cap");
 	});
 
 	it("still refuses to run without a sample rate", () => {

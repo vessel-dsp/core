@@ -11,6 +11,7 @@ import {
 	findElectricallyIsolatedIcs,
 	findIcsNotExecuted,
 	findUnimplementedDeviceLaws,
+	GERMANIUM_SATURATION_CURRENT,
 	JFET_DEFAULT_THRESHOLD_VOLTS,
 	JFET_DEFAULT_TRANSCONDUCTANCE,
 	kelvinFromAmbientCelsius,
@@ -572,7 +573,8 @@ function findBjtLawDefaults(
 			devices: defaulted.map((device) => device.id),
 			detail:
 				`${defaulted.length} BJT(s) run on the bjt law's own defaults ` +
-				`(IS ${SILICON_SATURATION_CURRENT} A, BF ${SILICON_FORWARD_BETA}), ` +
+				`(IS ${SILICON_SATURATION_CURRENT} A silicon / ` +
+				`${GERMANIUM_SATURATION_CURRENT} A germanium, BF ${SILICON_FORWARD_BETA}), ` +
 				`which are not any part's values: ${listed.join("; ")}. Harmless for a saturated ` +
 				"switch; decisive for a biased stage.",
 		},

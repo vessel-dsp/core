@@ -546,6 +546,19 @@ export type PartEntry = {
 	 */
 	readonly chargePumpLossVolts?: number;
 	/**
+	 * **The output impedance a charge pump's datasheet prints for its positive-voltage
+	 * doubler, in ohms.**
+	 *
+	 * Present only where the family's own datasheet states one at a printed condition, and
+	 * it is what makes the doubler derivation apply at all: a family with no printed figure
+	 * gets no rule, rather than borrowing the inverter's slope. The reservoir then sits at
+	 * `2 x VIN - VF(DA) - VF(DB)` in series with this resistance (see `pumpDerivation` in
+	 * `device-laws.ts`). The 7660 family prints "approximately 60 ohm" for `V+ = 5 V` and
+	 * `IOUT = 10 mA` (Renesas FN3179 p10, FN3072 p10). Absent means the entry's family has no
+	 * doubler figure, and the derivation never reads it.
+	 */
+	readonly chargePumpDoublerSourceOhms?: number;
+	/**
 	 * **What each terminal IS, with per-terminal evidence.** Absent means `unpopulated`, which is a
 	 * correct state rather than a gap: a consumer that needs audio terminals must fall back to
 	 * bridging everything and **report its result as an upper bound**.

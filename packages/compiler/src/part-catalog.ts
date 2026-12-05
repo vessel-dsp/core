@@ -198,6 +198,12 @@ function provisionalArmOf(
 // caught by the sparse-record test (`registry-discrete-wiring`), which stamps a one-parameter
 // entry and requires every omitted field to equal the empty-registry stamp.
 //
+// One case deliberately does NOT equal the unregistered stamp: a bjt record whose typed
+// `material` is exactly "germanium" and that cites no `saturationCurrent` gap-fills
+// `GERMANIUM_SATURATION_CURRENT` by value (1e-6 A), because the silicon default biases a
+// germanium junction about half a volt high. The value stays out of `citedParams`, so the
+// record is still a defaulted one and the compile names it (`bjt-law-default-parameters`).
+//
 // Bin and package spellings merge into the entry's `partIds`: `registryLawFor` matches whole
 // folded ids against `partIds` only, so an alias that stayed on the record would never match.
 // The data loader's uniqueness scope already covers ids plus aliases, so the merge cannot
@@ -311,8 +317,14 @@ export function bjtLawEntry(record: PartDataEntry): PartEntry {
 			law: {
 				kind: "bjt",
 				polarity: "npn",
+				// The silicon default, except for a record that types its junction
+				// germanium: that one runs the germanium class default by value
+				// (`GERMANIUM_SATURATION_CURRENT`, 1e-6 A) while the record cites no IS.
+				// The value is gap-fill, not a cited parameter, so `citedParams` below
+				// does not gain `saturationCurrent` for it.
 				saturationCurrent:
-					citedValueOf(record, "saturationCurrent") ?? 1e-14,
+					citedValueOf(record, "saturationCurrent") ??
+					(record.material === "germanium" ? 1e-6 : 1e-14),
 				forwardBeta: citedValueOf(record, "forwardBeta") ?? 100,
 				reverseBeta: citedValueOf(record, "reverseBeta") ?? 1,
 				thermalVoltage: citedValueOf(record, "thermalVoltage") ?? 0.025_852,
@@ -705,7 +717,8 @@ for (const key of Object.keys(regulatorTerminalStructures)) {
 }
 
 // --- Charge pumps: wiring skeletons over registry-data loss/slope ---------------------------------
-// The two numbers the derivation reads (`sourceOhms`, `chargePumpLossVolts`) live in
+// The numbers the derivation reads (`sourceOhms`, `chargePumpLossVolts`, and the optional
+// `doublerSourceOhms` for a family whose datasheet prints one) live in
 // `registry-data/charge-pump.ts` as cited values; this table holds only the terminal wiring
 // (role groups, package-order pinout) each pump's entry shares. The 8-pin parts are NOT
 // pin-identical: pin 1 is BOOST (TC1044S, ICL7660S, TC7662B, MAX1044), NC (ICL7660, ICL7660A),
@@ -805,6 +818,7 @@ const chargePumpStructureFor: Record<string, keyof typeof chargePumpTerminalStru
 function chargePumpEntry(record: PartDataEntry): PartEntry {
 	const sourceOhms = record.params["sourceOhms"];
 	const loss = record.params["chargePumpLossVolts"];
+	const doublerOhms = record.params["doublerSourceOhms"];
 	if (sourceOhms === undefined || loss === undefined) {
 		throw new Error(
 			`${record.partIds.join(",")}: a charge-pump record states no sourceOhms or chargePumpLossVolts`,
@@ -839,6 +853,9 @@ function chargePumpEntry(record: PartDataEntry): PartEntry {
 			pinout: skeleton.pinout,
 		},
 		chargePumpLossVolts: loss.value,
+		...(doublerOhms === undefined
+			? {}
+			: { chargePumpDoublerSourceOhms: doublerOhms.value }),
 	};
 }
 
