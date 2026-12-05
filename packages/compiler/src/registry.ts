@@ -159,6 +159,20 @@ export type MacroPartModel = {
 	readonly barePinPositions?: MacroBarePinPositions;
 	readonly audioPortImpedanceOhms: MacroModel["audioPortImpedanceOhms"];
 	readonly parameterReferenceVolts: number | null;
+	/**
+	 * A fixed-function clocked line whose VCO pin the chip itself holds at a stated potential
+	 * against its own analog ground. Present only where the part does that (the PT2399 family),
+	 * and the statement is part data: the potential and the return terminal are the chip's, not
+	 * the pedal's.
+	 *
+	 * `returnRole` names the terminal by role, resolved exactly like every other port role --
+	 * multiple aliases, whole-token comparison, never prose. `parameter` must resolve on the
+	 * same device: the pin the element holds is the VCO pin, and the model already names it.
+	 */
+	readonly clockedLine?: {
+		readonly holdVolts: number;
+		readonly returnRole: readonly string[];
+	} | null;
 };
 
 /**

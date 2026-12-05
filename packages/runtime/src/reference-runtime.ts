@@ -1965,6 +1965,15 @@ export class ReferenceRuntime {
 				floorSamples: number;
 				targetLengthSamples: number;
 				currentLengthSamples: number;
+				/** Clocked-line state; see `DelayLengthSpec`'s `clocked-line`. */
+				clocked: {
+					initialized: boolean;
+					phase: number;
+					writeAbs: number;
+					readIndex: number;
+					phaseRing: Float64Array;
+					pendingSeconds: number;
+				} | null;
 			}
 		>
 	>();
@@ -2885,12 +2894,98 @@ export class ReferenceRuntime {
 							floorSamples: number;
 							targetLengthSamples: number;
 							currentLengthSamples: number;
+							/**
+							 * Clocked-line state, present exactly when some op reads this line
+							 * with `length.mode === "clocked-line"`. The phase ring stores the
+							 * integrated clock phase at each written sample, which is what makes
+							 * the read position a phase target rather than a length.
+							 */
+							clocked: {
+								initialized: boolean;
+								/** Integrated clock phase at the next write, dimensionless. */
+								phase: number;
+								/** Absolute write count; the ring index is this modulo capacity. */
+								writeAbs: number;
+								/** Integer absolute index of the last read boundary. Never decreases. */
+								readIndex: number;
+								phaseRing: Float64Array;
+								/** The static period measured at the tap, consumed by `delay-push`. */
+								pendingSeconds: number;
+							} | null;
 						}
 					>();
 					// A reverse head at phase p reads 2p + 1 back, so its line holds two segments.
 					const reversedLines = new Set(
 						program.ops.flatMap((op) => (op.op === "delay-tap-reverse" ? [op.line] : [])),
 					);
+					// Which lines run a clocked clock: the op names the pin-current row and the
+					// static law, and `prepare` is where a row that does not exist is a refusal
+					// rather than a silent read of zero.
+					const clockedLineIds = new Set(
+						program.ops.flatMap((op) =>
+							op.op === "delay-tap-fractional" &&
+							op.length.mode === "clocked-line"
+								? [op.line]
+								: [],
+						),
+					);
+					for (const op of program.ops) {
+						if (
+							op.op !== "delay-tap" &&
+							op.op !== "delay-tap-fractional" &&
+							op.op !== "delay-tap-reverse"
+						) {
+							continue;
+						}
+						const length = op.length;
+						if (length.mode !== "clocked-line") {
+							continue;
+						}
+						if (op.op !== "delay-tap-fractional") {
+							throw new RuntimeError(
+								`composed block "${block.id}" uses the clocked-line length mode on ${op.op}; ` +
+									`only delay-tap-fractional can read an integrated phase`,
+							);
+						}
+						const pinBlock = this.program.blocks.find(
+							(candidate) => candidate.id === length.pin.block,
+						);
+						if (pinBlock === undefined || pinBlock.kind !== "mna") {
+							throw new RuntimeError(
+								`composed block "${block.id}" names a clocked-line pin in block ` +
+									`"${length.pin.block}", which is not an MNA block`,
+							);
+						}
+						const rows = pinBlock.nodeCount + pinBlock.auxCount;
+						if (
+							!Number.isInteger(length.pin.row) ||
+							length.pin.row < 0 ||
+							length.pin.row >= rows
+						) {
+							throw new RuntimeError(
+								`composed block "${block.id}" names clocked-line pin row ` +
+									`${String(length.pin.row)} outside block "${pinBlock.id}"'s ${String(rows)} rows`,
+							);
+						}
+						const source = pinBlock.stamps.find(
+							(stamp) =>
+								stamp.kind === "dc-source" &&
+								pinBlock.nodeCount + stamp.sourceIndex === length.pin.row,
+						);
+						if (source === undefined) {
+							throw new RuntimeError(
+								`composed block "${block.id}" names clocked-line pin row ` +
+									`${String(length.pin.row)}, which is not a dc-source branch in block "${pinBlock.id}"`,
+							);
+						}
+					}
+					for (const lineId of clockedLineIds) {
+						if (!(lineId in program.lines)) {
+							throw new RuntimeError(
+								`composed block "${block.id}" reads a clocked line "${lineId}" it does not declare`,
+							);
+						}
+					}
 					const clock = block.clockControl ?? null;
 					for (const [lineId, line] of Object.entries(program.lines)) {
 						let maxDelaySeconds = line.delaySeconds;
@@ -2948,6 +3043,16 @@ export class ReferenceRuntime {
 							floorSamples: Math.max(0, line.minSeconds * sampleRate),
 							targetLengthSamples: initialSamples,
 							currentLengthSamples: initialSamples,
+							clocked: clockedLineIds.has(lineId)
+								? {
+										initialized: false,
+										phase: 0,
+										writeAbs: 0,
+										readIndex: 0,
+										phaseRing: new Float64Array(bufferCapacity),
+										pendingSeconds: 0,
+									}
+								: null,
 						});
 					}
 					this.composedLineState.set(composedStateKey(block.id, positionIndex), lines);
@@ -3195,7 +3300,8 @@ export class ReferenceRuntime {
 			block.kind !== "mna"
 				? []
 				: block.stamps.flatMap((stamp) =>
-						stamp.kind === "dc-source" || stamp.kind === "ac-source"
+						(stamp.kind === "dc-source" || stamp.kind === "ac-source") &&
+						!(stamp.kind === "dc-source" && stamp.internal === true)
 							? [
 									{
 										blockId: block.id,
@@ -3461,6 +3567,12 @@ export class ReferenceRuntime {
 			}
 			for (const stamp of block.stamps) {
 				if (stamp.kind !== "dc-source") {
+					continue;
+				}
+				if (stamp.internal === true) {
+					// A compiler-synthesized hold of a chip pin (the PT2399's VCO), not a
+					// supply the document declares: reporting it here would invite a caller
+					// to retarget a chip reference through the supply API.
 					continue;
 				}
 				infos.push({
@@ -4683,6 +4795,76 @@ export class ReferenceRuntime {
 	 * temporaries.
 	 */
 	/**
+	 * The static period of a clocked line's VCO, from the branch current of the pin the
+	 * compiler holds: `offset + secondsPerAmp / I`. Positive current is current the pin
+	 * supplies into the external network; the source's signed branch unknown is current
+	 * *into* its positive terminal from the circuit, so the law reads `-i`.
+	 *
+	 * Zero, negative or non-finite current is a stopped clock: the period is infinite, and
+	 * the phase accumulator stops advancing without ever evaluating `1/0`.
+	 */
+	private clockedDelaySeconds(
+		spec: Extract<DelayLengthSpec, { mode: "clocked-line" }>,
+	): number {
+		const branch = this.nodeVoltages.get(spec.pin.block)?.[spec.pin.row] ?? 0;
+		const amps = -branch;
+		if (!(amps > 0) || !Number.isFinite(amps)) {
+			return Number.POSITIVE_INFINITY;
+		}
+		const seconds = spec.offsetSeconds + spec.secondsPerAmp / amps;
+		return Number.isFinite(seconds) && seconds > 0
+			? seconds
+			: Number.POSITIVE_INFINITY;
+	}
+
+	/**
+	 * Seed a clocked line at the first sample: pretend the ring has already been written
+	 * for one static period, with the phase rising linearly from 0 to 1 across it. The
+	 * buffer is zeros, which is what a line that has been running on silence holds, so the
+	 * first real input sample is read exactly one period later.
+	 *
+	 * The period is rounded to whole samples here, and only here: the rounding decides how
+	 * much seeded silence the ring holds before its first write, not where a real sample is
+	 * read. Every written sample is read one *fractional* period later, so a static delay is
+	 * `law x fs` samples after its write; the measured echo sits at `law - round(law)`
+	 * relative to ab5ab57's integer tap (cross-correlation of the whole output on
+	 * `pt2399ClockDerivedDelay` at Time 0, 0.5 and 1: -0.22 samples). The A1 onset tables
+	 * quantise that fractional echo to the sample grid. A stopped clock seeds the longest
+	 * delay the ring can hold.
+	 */
+	private initialiseClockedLine(
+		line: { buffer: number[]; writeIndex: number; capacity: number; lengthCapacity: number; currentLengthSamples: number; targetLengthSamples: number },
+		state: {
+			initialized: boolean;
+			phase: number;
+			writeAbs: number;
+			readIndex: number;
+			phaseRing: Float64Array;
+			pendingSeconds: number;
+		},
+		dsNow: number,
+		sampleRate: number,
+	): void {
+		const capacity = Math.max(2, line.lengthCapacity);
+		const requested = Number.isFinite(dsNow)
+			? Math.round(dsNow * sampleRate)
+			: capacity;
+		const initial = Math.min(capacity, Math.max(2, requested));
+		state.initialized = true;
+		state.phase = 1;
+		state.writeAbs = initial;
+		state.readIndex = 0;
+		state.pendingSeconds = dsNow;
+		state.phaseRing.fill(0);
+		for (let index = 0; index < initial; index += 1) {
+			state.phaseRing[index % line.capacity] = index / initial;
+		}
+		line.writeIndex = initial % line.capacity;
+		line.currentLengthSamples = initial;
+		line.targetLengthSamples = initial;
+	}
+
+	/**
 	 * What a `parameter`-mode tap reads for one line: a 0..1 fraction of its range, or a tapped
 	 * length in samples, or neither (the tap then reads capacity, the cited maximum).
 	 *
@@ -4943,6 +5125,55 @@ export class ReferenceRuntime {
 				if (line === undefined) {
 					return;
 				}
+				// **A clocked line is read by phase, not by a movable tap.** The sample a
+				// given write produces is fixed by the clock periods that elapse after it:
+				// a sample written at phase P is read when the integrated phase reaches
+				// `P + 1`. `state.phase` accumulates `1 / (Ds(I) * fs)` each sample; the
+				// read index only ever advances, so this is O(1) and cannot read backwards
+				// when the clock slows. See `DelayLengthSpec`'s `clocked-line`.
+				if (op.length.mode === "clocked-line" && line.clocked !== null) {
+					const state = line.clocked;
+					const sampleRate = this.sampleRate ?? 48000;
+					const dsNow = this.clockedDelaySeconds(op.length);
+					if (!state.initialized) {
+						this.initialiseClockedLine(line, state, dsNow, sampleRate);
+					}
+					const target = state.phase - 1;
+					// The longest delay the ring can hold. A clock that stops (or a
+					// network asking for more than capacity) parks the read at the oldest
+					// representable sample instead of reading past the buffer.
+					const minIndex = Math.max(
+						0,
+						state.writeAbs - (line.lengthCapacity - 2),
+					);
+					if (state.readIndex < minIndex) {
+						state.readIndex = minIndex;
+					}
+					let next = state.readIndex + 1;
+					while (next < state.writeAbs) {
+						const phaseAtNext =
+							state.phaseRing[next % line.capacity] ?? 0;
+						if (phaseAtNext > target) break;
+						state.readIndex = next;
+						next += 1;
+					}
+					const i0 = state.readIndex;
+					const p0 = state.phaseRing[i0 % line.capacity] ?? 0;
+					let frac = 0;
+					if (next < state.writeAbs) {
+						const p1 = state.phaseRing[next % line.capacity] ?? 0;
+						if (p1 > p0) {
+							frac = Math.min(1, Math.max(0, (target - p0) / (p1 - p0)));
+						}
+					}
+					const s0 = line.buffer[i0 % line.capacity] ?? 0;
+					const s1 = line.buffer[next % line.capacity] ?? 0;
+					temps[op.out] = s0 + frac * (s1 - s0);
+					state.pendingSeconds = dsNow;
+					line.currentLengthSamples = state.writeAbs - (i0 + frac);
+					line.targetLengthSamples = line.currentLengthSamples;
+					continue;
+				}
 				const dc = this.composedDcState.get(block.id);
 				if (dc === undefined) {
 					return;
@@ -5072,6 +5303,23 @@ export class ReferenceRuntime {
 					return;
 				}
 				line.buffer[line.writeIndex] = read(op.input);
+				if (line.clocked !== null) {
+					// The phase of this write is the integrated clock phase before it; the
+					// period used is the one the tap just measured this sample, so the read
+					// and the write see the same clock instant. A stopped clock (infinite
+					// period) adds nothing: the read pointer holds, which is what "stopped"
+					// means for a clocked memory.
+					const state = line.clocked;
+					if (!state.initialized) {
+						return;
+					}
+					state.phaseRing[line.writeIndex] = state.phase;
+					state.writeAbs += 1;
+					const ds = state.pendingSeconds;
+					if (Number.isFinite(ds) && ds > 0) {
+						state.phase += 1 / (ds * (this.sampleRate ?? 48000));
+					}
+				}
 				line.writeIndex = (line.writeIndex + 1) % line.capacity;
 			} else if (op.op === "comb") {
 				const filters = this.composedFilterState.get(stateKey);
@@ -6373,11 +6621,16 @@ export class ReferenceRuntime {
 			for (const stamp of block.stamps) {
 				if (stamp.kind === "dc-source") {
 					// The aux unknown is this supply's branch current; sign is irrelevant to
-					// "how much", so compare magnitudes.
-					this.operatingPointSupplyAmps = Math.max(
-						this.operatingPointSupplyAmps,
-						Math.abs(solution[block.nodeCount + stamp.sourceIndex] ?? 0),
-					);
+					// "how much", so compare magnitudes. A source the compiler synthesized to
+					// hold a chip pin is not a supply, and counting a milliampere of VCO bias
+					// as a pedal's largest draw would make the figure answer a different
+					// question.
+					if (stamp.internal !== true) {
+						this.operatingPointSupplyAmps = Math.max(
+							this.operatingPointSupplyAmps,
+							Math.abs(solution[block.nodeCount + stamp.sourceIndex] ?? 0),
+						);
+					}
 					continue;
 				}
 				if (stamp.kind === "capacitor") {

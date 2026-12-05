@@ -1747,16 +1747,34 @@ export type MacroModel = {
 	 */
 	readonly clockControl?: MacroClockControl | null;
 	/**
+	 * The VCO pin a fixed-function clocked line holds, and the chip terminal it holds it
+	 * against (the part's own analog ground), resolved from the registry entry's
+	 * `clockedLine` declaration. The pin itself is the `parameter` terminal; what this adds
+	 * is the potential and the return terminal, which the registry states as part data and
+	 * the pedal wires.
+	 *
+	 * Present only on the PT2399 family, and only after the registry entry declares it.
+	 * `couple.ts` turns it into a stamp and a per-block port; nothing before that stage
+	 * reads it.
+	 */
+	readonly clockedLine?: {
+		readonly holdVolts: number;
+		readonly returnTerminal: number;
+	} | null;
+	/**
 	 * Whether `parameters.delaySeconds` was DERIVED from the clock network in the packet, or
 	 * DECLARED as a `DelayMs` property and copied through. `null` for a macro whose model has no
 	 * delay at all. `clock-law` is the third state: the static base is declared (it sizes the
 	 * line and seeds the first samples) while the sweep is derived per sample by the open-OX2
 	 * law, so neither "derived" (the number is not) nor "declared" (the behaviour is not) is true.
+	 * `pin-current` is the fourth, for a clocked line whose length is integrated from the
+	 * current a held VCO pin supplies: the static number is the line's capacity, and the
+	 * delay is derived every sample.
 	 *
 	 * Carried so a consumer can tell a simulated delay from a reported one without re-deriving
 	 * it, and so `compile` can warn about the second without refusing it.
 	 */
-	readonly delayProvenance?: "derived" | "declared" | "clock-law" | null;
+	readonly delayProvenance?: "derived" | "declared" | "clock-law" | "pin-current" | null;
 	/** Why derivation did not happen, when `delayProvenance` is `declared`. */
 	readonly delayDeclaredReason?: string | null;
 	/**
@@ -2036,6 +2054,18 @@ export type Stamp =
 			 * `thoughts/shared/experiments/power-domain-rail-sag-contract/`.
 			 */
 			readonly sourceOhms: number;
+			/**
+			 * A source the compiler synthesized to model a part's own pin, not a supply the
+			 * document declares. The PT2399's VCO pin is held at 2.5 V by the chip; this is
+			 * that hold, and its branch current is the delay law's input.
+			 *
+			 * Kept out of `getSupplies()` and the supply-current telemetry for the same reason
+			 * it exists: it is not a pedal supply, and reporting it as one would invite a
+			 * caller to retarget a chip pin through the supply API. The solver treats it as
+			 * any other source. Absent on every source the document declares, so existing
+			 * programs are unchanged.
+			 */
+			readonly internal?: boolean;
 	  }
 	| {
 			/**
@@ -2753,7 +2783,7 @@ export type Block =
 		 * Whether this block's `parameters.delaySeconds` came from the packet's own clock
 		 * network or from a `DelayMs` typed into the source. See `MacroModel.delayProvenance`.
 		 */
-		readonly delayProvenance?: "derived" | "declared" | "clock-law" | null;
+		readonly delayProvenance?: "derived" | "declared" | "clock-law" | "pin-current" | null;
 			readonly delayDeclaredReason?: string | null;
 			/**
 			 * Set when this part declares a modulation input, the document wires it, and
@@ -2786,6 +2816,13 @@ export type Block =
 			 */
 			readonly modulation?: ModulationPort | null;
 			readonly clockControl?: MacroClockControl | null;
+			/**
+			 * The pin-current port: which solved block owns the stamp that holds the VCO pin,
+			 * and the row of that source's branch current in the block's solution. Set by
+			 * `couple.ts` from the macro's `clockedLine` declaration; a clocked-line op cannot
+			 * be executed without it.
+			 */
+			readonly clockedLine?: ClockedLinePort | null;
 			/**
 			 * The `clock-law` port: the open-OX2 slow node, read every sample by a
 			 * `clock-law` length mode. `null` unless `deriveOpenOx2ClockLaw`
@@ -2837,12 +2874,18 @@ export type Block =
 		readonly clockLaw?: ClockLawPort | null;
 		readonly clockLawParams?: ClockLawParams | null;
 		/**
+		 * The pin-current port, inherited across the composition migration (see the macro
+		 * variant's field of the same name). A composition never gains one; the
+		 * `clocked-line` length mode reads the branch current it names.
+		 */
+		readonly clockedLine?: ClockedLinePort | null;
+		/**
 		 * Provenance the macro carried, preserved across the composition
 		 * migration so diagnostics read the same facts: whether the delay
 		 * was derived or declared and why, and any refused modulation
 		 * input. A composition never gains these, it inherits them.
 		 */
-		readonly delayProvenance?: "derived" | "declared" | "clock-law" | null;
+		readonly delayProvenance?: "derived" | "declared" | "clock-law" | "pin-current" | null;
 			readonly delayDeclaredReason?: string | null;
 			readonly modulationRefusal?: string | null;
 			/**
@@ -3073,7 +3116,27 @@ export type DelayLengthSpec =
 			/** Brigade stages: delay = stages × charge time. */
 			readonly stages: number;
 	  }
-	| { readonly mode: "parameter" };
+	| { readonly mode: "parameter" }
+	| {
+			/**
+			 * A clocked fixed-length line: the VCO's period is a static law of the current the
+			 * chip's held pin supplies, and the line is read by an integrated clock phase rather
+			 * than by a movable tap. `offsetSeconds + secondsPerAmp / I_amps` is the static period
+			 * (the PT2399 law); `pin` names the branch current that sets it.
+			 *
+			 * Physics over convenience, stated because it is the whole reason this mode exists:
+			 * a sample written at time t is read when the integral of `1 / Ds(I(t'))` over
+			 * `[t_read, t]` reaches 1. The runtime integrates that phase and moves one read
+			 * pointer forward; `D = Ds(I)` at each instant would overstate the depth of a slow
+			 * modulation by the sinc factor -- see the A3 acceptance case.
+			 */
+			readonly mode: "clocked-line";
+			readonly pin: ClockedLinePort;
+			/** Static law's intercept, seconds. */
+			readonly offsetSeconds: number;
+			/** Static law's coefficient: delay seconds = offset + coefficient / I_amps. */
+			readonly secondsPerAmp: number;
+	  };
 
 /**
  * The closed primitive vocabulary (board-p3 row 4). Growing it is a format
@@ -3264,6 +3327,24 @@ export type ClockLawPort = {
 	readonly node: NodeId;
 	/** The discharge transistor, carried for diagnostics. */
 	readonly steeredBy: string;
+};
+
+/**
+ * The pin-current port of a clocked delay line.
+ *
+ * `block` and `row` name a `dc-source` stamp the compiler inserted into the block that owns
+ * the chip's VCO pin: the source holds that pin at the part's stated potential against the
+ * chip's own analog ground, and the aux row is its branch current. Current leaves the pin
+ * into the external network, so the delivered current is `-i` under the source's sign
+ * convention; the length mode turns that into the clock's period.
+ *
+ * **A row, not a node.** The value the runtime needs is the current through a voltage
+ * source, which lives in the auxiliary unknown rather than at a node; `nodeVoltages`
+ * carries the whole solution including that tail, and this row indexes it directly.
+ */
+export type ClockedLinePort = {
+	readonly block: string;
+	readonly row: number;
 };
 
 /**

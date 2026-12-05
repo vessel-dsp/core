@@ -102,6 +102,24 @@ struct ComposedLine {
     int32_t sweepControlIndex = -1;
     double targetLengthSamples = 0.0;
     double currentLengthSamples = 0.0;
+    /**
+     * Clocked-line state (`DelayLengthSpec`'s `clocked-line`). Present exactly when an
+     * op reads this line by integrated clock phase. Mirrors the TypeScript runtime's
+     * per-line state, field for field.
+     */
+    struct Clocked {
+        bool initialized = false;
+        /** Integrated clock phase at the next write, dimensionless. */
+        double phase = 0.0;
+        /** Absolute write count; the ring index is this modulo capacity. */
+        int64_t writeAbs = 0;
+        /** Integer absolute index of the last read boundary. Never decreases. */
+        int64_t readIndex = 0;
+        std::vector<double> phaseRing;
+        /** The static period measured at the tap, consumed by `delay-push`. */
+        double pendingSeconds = 0.0;
+    };
+    std::optional<Clocked> clocked;
 };
 struct ComposedDc {
     double dcEstimate = 0.0;
@@ -773,6 +791,18 @@ private:
      */
     double processResampledSample(double sample);
     void processComposedBlock(size_t blockIdx);
+    /**
+     * The static period of a clocked line's VCO from the held pin's branch current:
+     * `offset + secondsPerAmp / I`. Zero or negative current is a stopped clock and
+     * reads as an infinite period, which the phase accumulator tests before dividing.
+     */
+    double clockedDelaySeconds(const PrimitiveOp& op) const;
+    /**
+     * Seed a clocked line at its first sample: one static period of silence written
+     * into the phase ring, so the first real input is read exactly a period later.
+     * Mirrors `ReferenceRuntime.initialiseClockedLine`.
+     */
+    void initialiseClockedLine(ComposedLine& line, double dsNow);
     /**
      * The composed program selected at the operating point, mirroring the
      * per-sample router read against operating-point voltages. Single-position
