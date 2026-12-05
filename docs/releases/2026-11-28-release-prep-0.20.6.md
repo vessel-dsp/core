@@ -26,7 +26,7 @@ everywhere, which fixed a floating-rail slowdown (a CD4069 with its Vdd pin open
 gate then found `moogerfooger-mf-102` DEGRADED on the C++/WASM console: peak 3.61e+3 V against 3.94e-1 on 0.20.4, every block
 non-converged. Reproduced on the published npm packages by the coordinator.
 
-Worker diagnosis (`tmp/mf102-report.md` in the worktree, not committed; the 2x2 and the node rows are the worker's measurements, the
+Worker diagnosis (`docs/spikes/fet-floating-rail/mf102-report.md`; the 2x2 and the node rows are the worker's measurements, the
 before/after end states were re-measured by the coordinator):
 
 - 2x2 over the two edits, WASM, 4800 samples of 0.02 V 220 Hz: only the cut-off edit breaks MF-102 (cut-off on: 3.61e+3, about 17 s;
