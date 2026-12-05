@@ -1,7 +1,21 @@
 # Release prep: core 0.20.0 / compiler 0.24.0 / runtime 0.21.0 / chain 0.1.47 / player 0.2.45 (2026-12-05, PT2399 pin 6, CD4015B, CD4046B, DIP switch, failed-sample retry)
 
-**Status: RELEASING.** Not yet tagged when this was written; the section "Published" below is filled in
-when the five tags are on npm. Nothing is deployed.
+**Status: PUBLISHED 2026-12-05.** Five tags live on npm, published by CI with provenance from main `f7af00c`,
+one at a time, each after the previous was visible on the registry: `v0.20.0` (core), `compiler-v0.24.0`,
+`runtime-v0.21.0`, `chain-v0.1.47`, `player-v0.2.45` (runs 47564699262, 47564963976, 47565334121, 47565952131,
+47566311465, all green). Checked from an empty directory: the four install with a clean `npm ls --all` (core 0.20.0
+deduped). Nothing is deployed to production; website staging runs it (see "Published bytes").
+
+## Published bytes
+
+The published core, compiler and chain are byte-identical to the tarballs the gate ran on. The published runtime
+and player are NOT: their `v2_dsp.wasm` and worklet bundles differ, because CI builds the wasm with emcc 3.1.74 and
+the candidate was built locally with 6.0.4. So the gate was run again with the published packages as the candidate
+(`dir:` of the empty-directory install): same 235 documents, self-check PASS, **IDENTICAL 219, WITHIN-BOUND 5,
+SHIFTED 10, DEGRADED 1**, the same rows, and every stimulus figure identical to the run on the local build for the 222
+documents whose names match across the two runs (the 11 site templates and pedals carry another name prefix; their
+verdict counts are the same). The published wasm sha256 is `2163213eb43da32c90ceccb82241e17acedf5ab72711db49c7f61261945937e5`;
+the website's build carries exactly that file. Record: `~/patches-open/pt2399-release-2026-12-05/` (`published-gate/`).
 
 ## What ships
 
