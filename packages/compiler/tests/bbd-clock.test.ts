@@ -2,11 +2,14 @@ import { describe, expect, test } from "bun:test";
 import {
 	deriveBbdDelayFromNetlist as deriveBbdDelayFromNetlistWithRegistry,
 	deriveOpenOx2ClockLaw as deriveOpenOx2ClockLawWithRegistry,
-	derivePt2399DelayFromNetlist,
 	deriveM50195DelayFromNetlist,
 	deriveUjtRelaxationClock,
 	resolveClockModulationSource as resolveClockModulationSourceWithRegistry,
+	pt2399DelayFromAmps,
 	pt2399DelayFromOhms,
+	PT2399_DELAY_OFFSET_SECONDS,
+	PT2399_DELAY_SECONDS_PER_AMP,
+	PT2399_LINE_CAPACITY_SECONDS,
 } from "../src/bbd-clock";
 import { attachDeviceLaws } from "../src/device-laws";
 import { pedalPartCatalog, ujtLawEntry } from "../src/part-catalog";
@@ -576,83 +579,30 @@ describe("BBD clock derivation", () => {
 			}
 		});
 
-		test("PT2399 derives delay from external VCO timing network", () => {
-			// Pin 6 (VCO) connected via 10k series resistor and 50k pot (wiper at 25k) to GND (node 0)
-			// Total nominal R = 35kΩ => delay = 29.70ms + 11.46ms * 35 = 430.8 ms
-			const ptDevice = makeDevice(
-				"U1",
-				"ic",
-				[1, 2, 0, 0, 5, 14, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17],
-				["pin1", "pin2", "pin3_agnd", "pin4_dgnd", "pin5", "pin6_vco", "pin7", "pin8", "pin9", "pin10", "pin11", "pin12", "pin13", "pin14", "pin15", "pin16"],
-				"PT2399",
-			);
-			const seriesR = makeDevice("R_SERIES", "resistor", [14, 20], [null, null], null, null, { ohms: 10000 });
-			// `Device.control` is readonly, so the binding is constructed rather than assigned.
-			const pot: Device = {
-				...makeDevice("VR_TIME", "potentiometer", [20, 0, 20], [null, null], null, null, {
-					ohms: 50000,
-				}),
-				control: "TIME",
-			};
-
-			const netlist: Netlist = {
-				nodes: [0, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20],
-				devices: [ptDevice, seriesR, pot],
-				// `Control` is `{ id, taper, defaultPosition }` -- 0.5 is the wiper-at-25k the
-				// case above describes, which is what makes the nominal 35k and 430.8 ms.
-				controls: [{ id: "TIME", taper: "linear", defaultPosition: 0.5 }],
-				ports: { input: 1, output: 2 },
-				bypass: { declared: "none" },
-				portImpedanceOhms: { input: null, output: null },
-				portDeclaredFullScaleVolts: { input: null, output: null },
-				convergenceOptIn: false,
-			};
-
-			const result = derivePt2399DelayFromNetlist(ptDevice, netlist);
-			expect(result.outcome).toBe("derived");
-			if (result.outcome === "derived") {
-				expect(result.rOhms).toBe(35000);
-				expect(result.delaySeconds).toBeCloseTo(0.4308, 3);
-				expect(result.controlId).toBe("TIME");
-				expect(result.ohmsAtControlMin).toBe(10000);
-				expect(result.ohmsAtControlMax).toBe(60000);
-				// The knob sweeps the datasheet law, not a line through the
-				// origin: intercept 29.7 ms with 11.46 ms/kOhm slope.
-				expect(result.offsetSeconds).toBe(0.0297);
-				expect(result.formulaConstant).toBeCloseTo(0.01146 / 1000, 12);
+		test("PT2399 law is one law in two forms: resistance and pin current", () => {
+			// The datasheet-table form and the current form must not drift. Pin 6 is
+			// held at 2.5 V against AGND, so R ohms to ground draws 2.5/R amperes.
+			for (const rOhms of [0.5, 288, 2000, 4000, 10500, 27600]) {
+				expect(pt2399DelayFromOhms(rOhms)).toBeCloseTo(
+					pt2399DelayFromAmps(2.5 / rOhms),
+					15,
+				);
 			}
+			expect(pt2399DelayFromAmps(2.5 / 35000)).toBeCloseTo(0.4308, 4);
+			expect(PT2399_DELAY_OFFSET_SECONDS).toBe(0.0297);
+			expect(PT2399_DELAY_SECONDS_PER_AMP).toBe(2.865e-5);
+			// The line's capacity covers the table's largest row and every A1 extreme.
+			expect(PT2399_LINE_CAPACITY_SECONDS).toBeGreaterThanOrEqual(0.342);
+			expect(PT2399_LINE_CAPACITY_SECONDS).toBeGreaterThanOrEqual(0.7173);
 		});
 
-		test("Negative control: unconnected VCO pin is refused", () => {
-			const ptDevice = makeDevice(
-				"U1",
-				"ic",
-				[1, 2, 0, 0, 5, 14, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17],
-				["pin1", "pin2", "pin3_agnd", "pin4_dgnd", "pin5", "pin6_vco", "pin7", "pin8", "pin9", "pin10", "pin11", "pin12", "pin13", "pin14", "pin15", "pin16"],
-				"PT2399",
-			);
-			const netlist = makeNetlist([ptDevice]);
-			const result = derivePt2399DelayFromNetlist(ptDevice, netlist);
-			expect(result.outcome).toBe("refused");
-			if (result.outcome === "refused") {
-				expect(result.reason).toContain("timing network");
-			}
-		});
-
-		test("Negative control: grounded VCO pin is refused", () => {
-			const ptDevice = makeDevice(
-				"U1",
-				"ic",
-				[1, 2, 0, 0, 5, 0, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17],
-				["pin1", "pin2", "pin3_agnd", "pin4_dgnd", "pin5", "pin6_vco", "pin7", "pin8", "pin9", "pin10", "pin11", "pin12", "pin13", "pin14", "pin15", "pin16"],
-				"PT2399",
-			);
-			const netlist = makeNetlist([ptDevice]);
-			const result = derivePt2399DelayFromNetlist(ptDevice, netlist);
-			expect(result.outcome).toBe("refused");
-			if (result.outcome === "refused") {
-				expect(result.reason).toContain("grounded");
-			}
+		test("PT2399 law: zero and negative pin current are a stopped clock", () => {
+			// The VCO cannot run backwards. The runtime parks the read at capacity; the law
+			// itself reports an infinite period so no caller ever divides by zero.
+			expect(pt2399DelayFromAmps(0)).toBe(Number.POSITIVE_INFINITY);
+			expect(pt2399DelayFromAmps(-1e-4)).toBe(Number.POSITIVE_INFINITY);
+			expect(pt2399DelayFromAmps(Number.NaN)).toBe(Number.POSITIVE_INFINITY);
+			expect(pt2399DelayFromAmps(1e-9)).toBeGreaterThan(1);
 		});
 	});
 

@@ -1480,6 +1480,15 @@ void Engine::prepare(const EngineOptions& options) {
             const auto& position = block.positions[posIdx];
             const std::string& stateKey = composedStateKeys_[block.id][posIdx];
             std::unordered_map<std::string, ComposedLine> lines;
+            std::unordered_set<std::string> clockedLines;
+            for (const auto& op : position.ops) {
+                if (op.length != PrimitiveOp::LengthMode::ClockedLine) continue;
+                if (op.op != PrimitiveOp::Op::DelayTapFractional) {
+                    throw std::runtime_error("composed block \"" + block.id +
+                        "\" uses the clocked-line length mode on an op that cannot read an integrated phase");
+                }
+                clockedLines.insert(op.line);
+            }
             for (const auto& [lineId, delaySeconds] : position.lineDelaySeconds) {
                 double maxDelaySeconds = delaySeconds;
                 double initialDelaySeconds = maxDelaySeconds;
@@ -1534,6 +1543,10 @@ void Engine::prepare(const EngineOptions& options) {
                 }
                 line.targetLengthSamples = initialSamples;
                 line.currentLengthSamples = initialSamples;
+                if (clockedLines.count(lineId) > 0) {
+                    line.clocked.emplace();
+                    line.clocked->phaseRing.assign(static_cast<size_t>(bufferCapacity), 0.0);
+                }
                 lines.emplace(lineId, std::move(line));
             }
             composedLines_[stateKey] = std::move(lines);
@@ -2030,6 +2043,42 @@ void Engine::prepare(const EngineOptions& options) {
                     auto llIt = lIt->second.find(op.line);
                     scratch.composedOpLines[posIdx][oIdx] =
                         (llIt != lIt->second.end()) ? &llIt->second : nullptr;
+                }
+                if (op.length == PrimitiveOp::LengthMode::ClockedLine) {
+                    // The pin's source is a `dc-source` in another block; resolve its
+                    // block to an index once, and refuse a row no solution can address.
+                    int32_t pinIdx = resolveBlock(op.clockedPinBlock);
+                    if (pinIdx < 0) {
+                        throw std::runtime_error("composed block \"" + block.id +
+                            "\" names a clocked-line pin in block \"" + op.clockedPinBlock +
+                            "\", which does not exist");
+                    }
+                    const auto& pinBlock = program_.blocks[static_cast<size_t>(pinIdx)];
+                    if (pinBlock.kind != BlockKind::Mna) {
+                        throw std::runtime_error("composed block \"" + block.id +
+                            "\" names a clocked-line pin in block \"" + op.clockedPinBlock +
+                            "\", which is not an MNA block");
+                    }
+                    int32_t rows = pinBlock.nodeCount + pinBlock.auxCount;
+                    if (op.clockedPinRow < 0 || op.clockedPinRow >= rows) {
+                        throw std::runtime_error("composed block \"" + block.id +
+                            "\" names clocked-line pin row " + std::to_string(op.clockedPinRow) +
+                            " outside block \"" + pinBlock.id + "\"'s " + std::to_string(rows) + " rows");
+                    }
+                    bool isSource = false;
+                    for (const auto& stamp : pinBlock.stamps) {
+                        if (stamp.kind == StampKind::DcSource &&
+                            pinBlock.nodeCount + stamp.sourceIndex == op.clockedPinRow) {
+                            isSource = true;
+                            break;
+                        }
+                    }
+                    if (!isSource) {
+                        throw std::runtime_error("composed block \"" + block.id +
+                            "\" names clocked-line pin row " + std::to_string(op.clockedPinRow) +
+                            ", which is not a dc-source branch in block \"" + pinBlock.id + "\"");
+                    }
+                    program_.blocks[bIdx].positions[posIdx].ops[oIdx].clockedPinBlockIndex = pinIdx;
                 }
                 if (!op.gateControl.empty()) {
                     auto gIt = controlIndexByName_.find(op.gateControl);
@@ -3823,6 +3872,17 @@ void Engine::applyStamp(
             // read the last solved state. Null transfer stamps the
             // pre-existing 0, exactly as before. Mirrors the TS console.
             // No extra sourceScale: the transfer derives from the live tap.
+            //
+            // **The affine form is the RHS in every case, and the cross-block case is
+            // why.** `offset` used to be computed for a cross-block tap and then
+            // dropped: the RHS below read only `dcBias`, which is filled after all
+            // MNA blocks solve. A composed core whose audio-in and audio-out sit in
+            // different regions (every PT2399 packet) therefore stamped 0 during
+            // the operating point, and an op-amp downstream of the core parked at
+            // its rail centre -- 2.5 V on a 5 V pedal, decaying through its pole on
+            // the first seconds of audio. The TS console used the transfer and
+            // solved 0; measured on `pt2399ClockDerivedDelay`, WASM 2.5 V against
+            // TS 5.05e-5 V at the output node before this line was corrected.
             double gain = 0.0;
             double offset = 0.0;
             if (dc) {
@@ -3854,6 +3914,7 @@ void Engine::applyStamp(
                             double o = 0.0;
                             if (composedDcTransfer(bIt->second, tap, g, o)) {
                                 offset = o + g * tap;
+                                gain = 0.0;
                             }
                         }
                     }
@@ -3877,7 +3938,9 @@ void Engine::applyStamp(
                     blockScratch_[static_cast<size_t>(stamp.macroBlockIndex)].composedDcPtr;
                 if (dcPtr != nullptr) dcBias = dcPtr->dcOperatingPoint;
             }
-            rhs[row] = (macroVolts + dcBias) * sourceScale;
+            rhs[row] = dc
+                ? offset
+                : (macroVolts + dcBias) * sourceScale;
             break;
         }
 
@@ -5407,6 +5470,51 @@ bool Engine::composedDcTransfer(size_t blockIdx, double tap, double& gain, doubl
     return true;
 }
 
+double Engine::clockedDelaySeconds(const PrimitiveOp& op) const {
+    int32_t blockIdx = op.clockedPinBlockIndex;
+    if (blockIdx < 0 || static_cast<size_t>(blockIdx) >= blockOperatingPoints_.size()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const auto& solution = blockOperatingPoints_[static_cast<size_t>(blockIdx)];
+    int32_t row = op.clockedPinRow;
+    if (row < 0 || static_cast<size_t>(row) >= solution.size()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    // The source's branch unknown is current into its positive terminal from the
+    // circuit; the pin supplies current out, so the law reads the negated value.
+    double amps = -solution[static_cast<size_t>(row)];
+    if (!(amps > 0.0) || !std::isfinite(amps)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    double seconds = op.clockedLineOffsetSeconds + op.clockedLineSecondsPerAmp / amps;
+    return (std::isfinite(seconds) && seconds > 0.0)
+        ? seconds
+        : std::numeric_limits<double>::infinity();
+}
+
+void Engine::initialiseClockedLine(ComposedLine& line, double dsNow) {
+    if (!line.clocked.has_value()) return;
+    auto& st = *line.clocked;
+    int32_t capacity = std::max(2, line.lengthCapacity);
+    double requested = std::isfinite(dsNow)
+        ? std::round(dsNow * options_.sampleRate)
+        : static_cast<double>(capacity);
+    int32_t initial = std::min(capacity, static_cast<int32_t>(std::max(2.0, requested)));
+    st.initialized = true;
+    st.phase = 1.0;
+    st.writeAbs = initial;
+    st.readIndex = 0;
+    st.pendingSeconds = dsNow;
+    std::fill(st.phaseRing.begin(), st.phaseRing.end(), 0.0);
+    for (int32_t index = 0; index < initial; ++index) {
+        st.phaseRing[static_cast<size_t>(index % line.capacity)] =
+            static_cast<double>(index) / static_cast<double>(initial);
+    }
+    line.writeIndex = initial % line.capacity;
+    line.currentLengthSamples = initial;
+    line.targetLengthSamples = initial;
+}
+
 void Engine::processComposedBlock(size_t blockIdx) {
     const auto& block = program_.blocks[blockIdx];
     auto& scratch = blockScratch_[blockIdx];
@@ -5680,8 +5788,42 @@ void Engine::processComposedBlock(size_t blockIdx) {
             if (opLine == nullptr) return;
             auto& line = *opLine;
             bool fractional = (op.op == PrimitiveOp::Op::DelayTapFractional);
-            double effectiveLength;
-            if (!fractional) {
+            double effectiveLength = 0.0;
+            // A clocked line is read by integrated clock phase, never by a movable tap.
+            // Mirrors the TS console branch for branch; see `DelayLengthSpec`'s
+            // `clocked-line`. `prepare` already refused any other op for this mode.
+            if (op.length == PrimitiveOp::LengthMode::ClockedLine) {
+                if (!line.clocked.has_value() || !fractional) return;
+                auto& st = *line.clocked;
+                double dsNow = clockedDelaySeconds(op);
+                if (!st.initialized) initialiseClockedLine(line, dsNow);
+                double target = st.phase - 1.0;
+                // The longest delay the ring can hold: a stopped clock parks the read at
+                // the oldest representable sample rather than reading past the buffer.
+                int64_t minIndex = std::max<int64_t>(0, st.writeAbs - (line.lengthCapacity - 2));
+                if (st.readIndex < minIndex) st.readIndex = minIndex;
+                int64_t next = st.readIndex + 1;
+                while (next < st.writeAbs) {
+                    double phaseAtNext = st.phaseRing[static_cast<size_t>(next % line.capacity)];
+                    if (phaseAtNext > target) break;
+                    st.readIndex = next;
+                    next += 1;
+                }
+                int64_t i0 = st.readIndex;
+                double p0 = st.phaseRing[static_cast<size_t>(i0 % line.capacity)];
+                double frac = 0.0;
+                if (next < st.writeAbs) {
+                    double p1 = st.phaseRing[static_cast<size_t>(next % line.capacity)];
+                    if (p1 > p0) frac = clamp((target - p0) / (p1 - p0), 0.0, 1.0);
+                }
+                double s0 = line.buffer[static_cast<size_t>(i0 % line.capacity)];
+                double s1 = line.buffer[static_cast<size_t>(next % line.capacity)];
+                publish(op.out, s0 + frac * (s1 - s0));
+                st.pendingSeconds = dsNow;
+                line.currentLengthSamples = static_cast<double>(st.writeAbs) - (static_cast<double>(i0) + frac);
+                line.targetLengthSamples = line.currentLengthSamples;
+                effectiveLength = line.currentLengthSamples;
+            } else if (!fractional) {
                 effectiveLength = tapLength(op.length, line, 1.0, 0.0, true);
                 int32_t readIndex = (line.writeIndex - static_cast<int32_t>(effectiveLength) + line.capacity) % line.capacity;
                 publish(op.out, line.buffer[readIndex]);
@@ -5751,6 +5893,19 @@ void Engine::processComposedBlock(size_t blockIdx) {
             if (opLine == nullptr) return;
             auto& line = *opLine;
             line.buffer[line.writeIndex] = readSource(op.input);
+            if (line.clocked.has_value()) {
+                auto& st = *line.clocked;
+                if (!st.initialized) return;
+                // The phase of this write is the integrated clock phase before it; the
+                // period is the one the tap measured this sample. A stopped clock adds
+                // nothing and the read pointer holds, which is what stopped means.
+                st.phaseRing[line.writeIndex] = st.phase;
+                st.writeAbs += 1;
+                double ds = st.pendingSeconds;
+                if (std::isfinite(ds) && ds > 0.0 && options_.sampleRate > 0.0) {
+                    st.phase += 1.0 / (ds * options_.sampleRate);
+                }
+            }
             line.writeIndex = (line.writeIndex + 1) % line.capacity;
             } else if (op.op == PrimitiveOp::Op::Mix) {
                 double acc = 0.0;

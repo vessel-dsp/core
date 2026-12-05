@@ -90,8 +90,6 @@ const CD4047_C_ROLES = new Set(["c", "pin1", "1", "cext", "c_ext"]);
 const CD4047_R_ROLES = new Set(["r", "pin2", "2", "rext", "r_ext"]);
 const CD4047_RC_ROLES = new Set(["rccommon", "pin3", "3", "rc_common", "rc", "common"]);
 
-const PT2399_VCO_ROLES = new Set(["vco", "vcopin", "vco_pin", "pin6", "6"]);
-
 const INVERTER_OSCILLATOR_PART_IDS = new Set([
 	"74hc04",
 	"74hcu04",
@@ -2326,9 +2324,9 @@ export function deriveUjtRelaxationClock(
 	};
 }
 /**
- * Princeton Technology PT2399 delay time from external VCO resistance R (in Ohms).
+ * The PT2399 VCO law's intercept, in seconds.
  *
- * Princeton PT2399 datasheet, TABLE 1: RESISTOR/DELAY TIME VALUES (V1.4, Oct 2005;
+ * Princeton Technology PT2399 datasheet, TABLE 1: RESISTOR/DELAY TIME VALUES (V1.4, Oct 2005;
  * the same 28-row table is reprinted in V1.1, V1.2 and V1.6; the packet-local V1.9,
  * Mar 2022, drops the table but still says "Please refer to Table 1 for the
  * Resistor/Delay Time values"). Note 1 under the table states R in Ohms, so the
@@ -2338,114 +2336,60 @@ export function deriveUjtRelaxationClock(
  * https://electrosmash.mas-effects.com/pt2399-analysis gives
  * I_pin6 (mA) = 28.65 / (Delay_ms - 29.70), i.e. Delay_ms = 29.70 + 11.46 * R_kOhms,
  * which reproduces all 28 cited rows within 4 ms (worst row: 27.6 kOhms, 346.0 ms
- * predicted vs 342 ms cited). That linear form is what this returns.
+ * predicted vs 342 ms cited). The same fit in current form is
+ * `Delay_s = 0.0297 + 2.865e-5 / I_amperes`.
  *
  * Deliberately no clamp and no hard maximum: the cited source states none. Quality
  * degrades past about 350 ms (the table's own THD reaches 1.0% at 342 ms), but the
  * delay keeps growing with R, so this extrapolates the line rather than clipping it.
+ * The line's own capacity is a separate, stated bound -- see
+ * `PT2399_LINE_CAPACITY_SECONDS`.
  */
-export function pt2399DelayFromOhms(rOhms: number): number {
-	return 0.0297 + (0.01146 * rOhms) / 1000;
+export const PT2399_DELAY_OFFSET_SECONDS = 0.0297;
+
+/**
+ * The PT2399 VCO law's current coefficient, in seconds per ampere of pin-6 current.
+ *
+ * `28.65 / I_mA` ms read as seconds: `0.02865 / (I_A * 1000) = 2.865e-5 / I_A`.
+ * Same source and fit as `PT2399_DELAY_OFFSET_SECONDS`; the two are one law and a
+ * test holds them against every cited datasheet row.
+ */
+export const PT2399_DELAY_SECONDS_PER_AMP = 2.865e-5;
+
+/**
+ * The longest delay a PT2399 line can represent, in seconds -- the ring buffer's
+ * capacity, not a claim about the chip.
+ *
+ * Three bounds:
+ *   - the datasheet table's largest row is 342 ms at 27.6 kOhms (Table 1, cited
+ *     above), and the law keeps growing past it;
+ *   - the slowest A1 circuit, `pt2399-delay.vdsp`, asks for 717.3 ms at its DELAY
+ *     control's maximum (10 kOhm series + 50 kOhm rheostat, 2.5 V across it);
+ *   - a 2.5 V pin into a 4.2 kOhm network (the Sea Horse's Animate extreme) is 78 ms,
+ *     and the LFO's 22 kOhm arm moves that by a few milliseconds around it.
+ *
+ * 1 s covers the widest of those by 39% and costs one megabyte of ring buffer per
+ * line at 4x oversampling. A network that asks for longer than this is clamped to
+ * the line's longest delay rather than wrapped or read past the buffer, which is the
+ * honest edge: the model's claim stops at a second, and says so here.
+ */
+export const PT2399_LINE_CAPACITY_SECONDS = 1;
+
+/** The static PT2399 VCO period for a pin current in amperes. Non-positive is stopped. */
+export function pt2399DelayFromAmps(amps: number): number {
+	if (!Number.isFinite(amps) || amps <= 0) {
+		return Number.POSITIVE_INFINITY;
+	}
+	return PT2399_DELAY_OFFSET_SECONDS + PT2399_DELAY_SECONDS_PER_AMP / amps;
 }
 
 /**
- * Derives delaySeconds and dynamic control mapping for PT2399 digital delay chips
- * by tracing the series resistor/potentiometer network connected to VCO Pin 6.
+ * The same law in the form Table 1 states it: resistance from pin 6 to ground with the
+ * pin held at 2.5 V. Kept as the datasheet-table test's entry point; `pt2399DelayFromAmps`
+ * is what the runtime evaluates, so the two cannot drift.
  */
-export function derivePt2399DelayFromNetlist(
-	device: Device,
-	netlist: Netlist,
-): BbdClockDerivationOutcome {
-	// Find VCO node (pin 6 / role in PT2399_VCO_ROLES)
-	let vcoNode: NodeId | null = null;
-	for (let i = 0; i < device.identity.terminalRoles.length; i++) {
-		const role = foldToken(device.identity.terminalRoles[i] ?? "");
-		if (PT2399_VCO_ROLES.has(role)) {
-			vcoNode = device.nodes[i] ?? null;
-			break;
-		}
-	}
-	if (vcoNode === null && device.nodes.length >= 6) {
-		vcoNode = device.nodes[5] ?? null;
-	}
-
-	if (vcoNode === null || vcoNode === GROUND) {
-		return {
-			outcome: "refused",
-			reason: "PT2399 VCO pin 6 is unconnected or grounded",
-		};
-	}
-
-	// Trace series path of resistors/pots from vcoNode to GROUND
-	const visitedNodes = new Set<NodeId>([vcoNode]);
-	const pathDevices: Device[] = [];
-
-	let currentNode: NodeId = vcoNode;
-	while (currentNode !== GROUND) {
-		const connecting = netlist.devices.filter(
-			(d) =>
-				d.id !== device.id &&
-				!pathDevices.includes(d) &&
-				TIMING_RESISTANCE_KINDS.has(d.kind) &&
-				d.nodes.includes(currentNode),
-		);
-
-		if (connecting.length !== 1) {
-			break;
-		}
-
-		const nextDev = connecting[0]!;
-		pathDevices.push(nextDev);
-
-		const otherNodes = nextDev.nodes.filter(
-			(n) => n !== currentNode && !visitedNodes.has(n),
-		);
-		if (otherNodes.length === 0) {
-			if (nextDev.nodes.includes(GROUND)) {
-				currentNode = GROUND;
-			}
-			break;
-		}
-		currentNode = otherNodes[0]!;
-		visitedNodes.add(currentNode);
-	}
-
-	if (currentNode !== GROUND || pathDevices.length === 0) {
-		return {
-			outcome: "refused",
-			reason: "PT2399 VCO pin 6 timing network does not form a closed path to ground",
-		};
-	}
-
-	const timingR = resolveTimingResistanceNetwork(pathDevices, netlist, true);
-	if (timingR.rOhms <= 0) {
-		return {
-			outcome: "refused",
-			reason: "Resolved PT2399 VCO timing resistance is <= 0 ohms",
-		};
-	}
-
-	const delaySeconds = pt2399DelayFromOhms(timingR.rOhms);
-	const fClockHz = 1 / (delaySeconds / 2048);
-
-	return {
-		outcome: "derived",
-		delaySeconds,
-		rOhms: timingR.rOhms,
-		cFarads: 1,
-		fClockHz,
-		family: "unknown",
-		stages: 1,
-		formulaConstant: 0.01146 / 1000,
-		// The datasheet law's intercept, carried so the knob sweeps the law
-		// itself (`29.7 ms + 11.46 ms * R_kOhm`) rather than a line through
-		// the origin fitted at the default resistance.
-		offsetSeconds: 0.0297,
-		controlId: timingR.controlId,
-		taper: timingR.taper,
-		ohmsAtControlMin: timingR.ohmsAtControlMin,
-		ohmsAtControlMax: timingR.ohmsAtControlMax,
-	};
+export function pt2399DelayFromOhms(rOhms: number): number {
+	return pt2399DelayFromAmps(2.5 / rOhms);
 }
 
 /**

@@ -6122,14 +6122,26 @@ describe("clock-derived delay: the length mode 15 corpus blocks use (2026-09-22)
 		expect(cc.ohmsAtControlMin).toBeLessThan(cc.ohmsAtControlMax);
 	});
 
-	it("reads a PT2399 delay off its VCO network, as an integer tap", () => {
-		// A different derivation function from the brigade above, sharing only the mode name.
+	it("reads a PT2399 delay from the current its held VCO pin supplies", () => {
+		// The pin is a real electrical pin now: the compiler stamps a 2.5 V hold across it,
+		// and the tap integrates the branch current into a clock phase. The old series walk
+		// and its `clockControl` are gone.
 		const { block } = composedOf(pt2399ClockDerivedDelay);
 		expect(block.modelId).toBe("digital-delay-line");
-		const tap = onlyPosition(block).ops.find((op) => op.op === "delay-tap");
-		if (tap?.op !== "delay-tap") throw new Error("no integer tap");
-		expect(tap.length.mode).toBe("clock");
-		expect(block.clockControl?.controlId).toBe("Time");
+		const tap = onlyPosition(block).ops.find(
+			(op) => op.op === "delay-tap-fractional",
+		);
+		if (tap?.op !== "delay-tap-fractional") throw new Error("no fractional tap");
+		expect(tap.length.mode).toBe("clocked-line");
+		expect(block.clockControl ?? null).toBeNull();
+		expect(block.delayProvenance).toBe("pin-current");
+		expect(block.parameter ?? null).toBeNull();
+		if (tap.length.mode !== "clocked-line") throw new Error("not clocked");
+		expect(tap.length.offsetSeconds).toBe(0.0297);
+		expect(tap.length.secondsPerAmp).toBe(2.865e-5);
+		const pinBlock = block.clockedLine;
+		if (pinBlock === undefined || pinBlock === null) throw new Error("no pin port");
+		expect(pinBlock.block.length).toBeGreaterThan(0);
 	});
 
 	it("falls to modulation mode when an LFO steers the clock, and names the steerer", () => {

@@ -15824,13 +15824,16 @@ export const bbdClockModulatedDelay = derive(
 );
 
 /**
- * A PT2399 delay whose time is read off its VCO network: `delay-tap` (integer, not fractional)
- * in `clock` mode, which `pt2399-delay` and `ibanez-dl5` ship.
+ * A PT2399 delay whose time is read from the current its held VCO pin supplies.
  *
- * Added alongside the bucket-brigade clock fixture because this is a **different derivation
- * function** -- `derivePt2399DelayFromNetlist`, which traces a series resistor chain from pin 6
- * to ground and reads the delay off the datasheet's VCO curve -- and nothing exercised it from
- * source. The two clock routes share a mode name and no code.
+ * The pin is a real electrical pin: the compiler stamps a 2.5 V hold across it against
+ * AGND, and the clocked-line tap integrates the branch current into a phase. This fixture
+ * is the static case A1 measures at five control positions; the pin-6 network is a fixed
+ * 2.2 k plus a swept 50 k to ground, which is also the shape `pt2399-delay` ships.
+ *
+ * Added alongside the bucket-brigade clock fixture because the PT2399 is a **different
+ * clock model** -- a fixed-length line whose clock period is a law of pin current, not a
+ * brigade whose stage clock a network sets -- and nothing exercised it from source.
  */
 export const pt2399ClockDerivedDelay = plainFixture(
 	"PT2399 Clock-Derived Delay Fixture",
@@ -15858,8 +15861,8 @@ export const pt2399ClockDerivedDelay = plainFixture(
 		resistor("R_OUT", 11, 2, "10k") +
 		resistor("R_LPF2_LINK", 52, 51, "10k") +
 		resistor("R_LPF1_LINK", 50, 10, "10k") +
-		// The VCO network: a fixed series resistor then the swept leg, ending at ground. The
-		// derivation walks exactly one connecting element per hop, so a tee here would refuse.
+		// The VCO network: a fixed series resistor then the swept leg, ending at ground.
+		// With the pin held at 2.5 V this is a current, not a series resistance to walk.
 		resistor("R_VCO_FIXED", 40, 41, "2k2") +
 		part("VR_TIME", "variable-resistor", "Circuit.VariableResistor", [
 			["anode", null, 41],
@@ -15871,6 +15874,171 @@ export const pt2399ClockDerivedDelay = plainFixture(
       label: TIME
       kind: knob
       role: delay-time
+`,
+);
+
+/**
+ * The same PT2399 audio shell, with the pin-6 network supplied by the caller.
+ *
+ * A helper rather than a literal because the three pin-6 laws below differ only in that
+ * network: the chip, its two internal filter op-amps and the external input/output links
+ * are the same circuit in every one, and a copy of the 16 terminals per fixture would bury
+ * the one thing each is for. Pin 1 is the 5 V rail, pin 2 the internal 1/2-VCC reference
+ * node, pin 3 the analog ground the held VCO pin is measured against.
+ */
+const pt2399AudioShell = (
+	name: string,
+	pinNetwork: string,
+	controls = "",
+): string =>
+	plainFixture(
+		name,
+		rail("VPLUS", 3, "5") +
+			capacitor("C_IN", 1, 10, "100n") +
+			resistor("R_IN", 10, 0, "100k") +
+			part("U_DELAY", "ic", "Circuit.IC", [
+				["pin1_VCC", "pin", 3],
+				["pin2_REF", "pin", 44],
+				["pin3_AGND", "pin", 0],
+				["pin4_DGND", "pin", 0],
+				["pin5_CLK_O", "pin", 0],
+				["pin6_VCO", "pin", 40],
+				["pin7_CC1", "pin", 0],
+				["pin8_CC0", "pin", 0],
+				["pin9_OP1_OUT", "pin", 0],
+				["pin10_OP1_IN", "pin", 0],
+				["pin11_OP2_IN", "pin", 0],
+				["pin12_OP2_OUT", "pin", 52],
+				["pin13_LPF2_IN", "pin", 51],
+				["pin14_LPF2_OUT", "pin", 11],
+				["pin15_LPF1_OUT", "pin", 50],
+				["pin16_LPF1_IN", "pin", 10],
+			], { PartNumber: "PT2399" }) +
+			// **The macro's own DAC output drives the jack**, not the chip's internal LPF2
+			// section: the composed delay core publishes at pin 12, and the point of these
+			// fixtures is the line, not a second filter. LPF2 is closed as a unity follower
+			// at REF so its terminals are not left floating.
+			resistor("R_OUT", 52, 2, "10k") +
+			resistor("R_LPF2_FB", 51, 11, "10k") +
+			resistor("R_LPF1_LINK", 50, 10, "10k") +
+			pinNetwork,
+		controls,
+	);
+
+/**
+ * A2's second current source: pin 6 has a 10k to ground **and** 22k to a declared DC
+ * voltage. With the pin held at 2.5 V the current is `2.5/10k + (2.5 - V)/22k`, so a
+ * voltage below 2.5 V adds current and one above subtracts it. The series walk could
+ * not express this at all: pin 6 had two resistive paths, and the walk required exactly
+ * one.
+ */
+export const pt2399SecondCurrentSource = pt2399AudioShell(
+	"PT2399 Second Pin-6 Current Source Fixture",
+	resistor("R_PIN6", 40, 0, "10k") +
+		resistor("R_INJECT", 40, 45, "22k") +
+		part("V_INJECT", "voltage-source", "Circuit.VoltageSource", [
+			["plus", "positive", 45],
+			["minus", "negative", 0],
+		], { Voltage: "1.5" }),
+);
+
+/** The same network with the second source above the pin: current is subtracted. */
+export const pt2399SecondCurrentSourceAbove = derive(
+	pt2399SecondCurrentSource,
+	'      Voltage: "1.5"',
+	'      Voltage: "4"',
+);
+
+/**
+ * A3's clock-rate fixture: pin 6 draws a steady 2.5/3.6k and the 22k arm is driven by a
+ * sine voltage source, so the pin current is `2.5/3.6k + (2.5 - V sin(2*pi*fm*t))/22k`.
+ * The static period is 65.2 ms; the source's 0.5 V RMS (0.707 V peak) through 22k moves
+ * the current by about 4%, which is the small `m` the sinc check is stated for.
+ */
+export const pt2399SweptCurrent = pt2399AudioShell(
+	"PT2399 Swept Pin-6 Current Fixture",
+	resistor("R_PIN6", 40, 0, "3.6k") +
+		resistor("R_INJECT", 40, 45, "22k") +
+		part("V_SWEEP", "voltage-source", "Circuit.VoltageSource", [
+			["plus", "positive", 45],
+			["minus", "negative", 0],
+		], { Voltage: "0.5", Frequency: "5 Hz" }),
+);
+
+/** A3 at 8 Hz: same circuit, the other corner the acceptance names. */
+export const pt2399SweptCurrent8Hz = derive(
+	pt2399SweptCurrent,
+	'      Frequency: "5 Hz"',
+	'      Frequency: "8 Hz"',
+);
+
+/**
+ * A4: the Sea Horse's pin-6 network, with a real op-amp triangle LFO behind the depth
+ * pot. Pin 6 -> 2k Animate rheostat -> 2k2 -> ground; 22k from pin 6 to the Depth pot's
+ * wiper (50k, one end ground, the other the buffered LFO output). The LFO is a Schmitt
+ * trigger around VREF driving an integrator, buffered into the pot: two TL072s and one
+ * follower, all in the netlist, so the modulation is a solved signal rather than a
+ * stamped sine. With Depth at 0 the wiper is grounded and the delay is steady.
+ */
+export const pt2399LfoSweptDelay = pt2399AudioShell(
+	"PT2399 LFO-Swept Delay Fixture",
+	resistor("R_ANIMATE_FIXED", 41, 0, "2k2") +
+		part("R_ANIMATE", "variable-resistor", "Circuit.VariableResistor", [
+			["anode", null, 40],
+			["cathode", null, 41],
+		], { Resistance: "2k", MinResistance: "0", ControlId: "Animate" }) +
+		resistor("R_DEPTH", 40, 42, "22k") +
+		part("DEPTH", "potentiometer", "Circuit.Potentiometer", [
+			["cw", "cw", 43],
+			["wiper", "wiper", 42],
+			["ccw", "ccw", 0],
+		], { Resistance: "50k", Taper: "linear", ControlId: "Depth" }) +
+		// VREF: 5 V through 10k/10k, decoupled.
+		resistor("R_REF1", 3, 61, "10k") +
+		resistor("R_REF2", 61, 0, "10k") +
+		capacitor("C_REF", 61, 0, "1u") +
+		// Schmitt trigger: + input is the hysteresis node (output through 100k, VREF
+		// through 100k, integrator through 47k); - input is VREF.
+		part("U_SCHMITT", "opamp", "Circuit.OpAmp", [
+			["inverting", "inverting", 61],
+			["nonInverting", "nonInverting", 65],
+			["output", "output", 66],
+			["vPlus", "supplyPositive", 3],
+			["vMinus", "supplyNegative", 0],
+		], { PartNumber: "TL072" }) +
+		resistor("R_HYST_OUT", 66, 65, "100k") +
+		resistor("R_HYST_REF", 65, 61, "100k") +
+		resistor("R_SCHMITT_IN", 62, 65, "47k") +
+		// Integrator: inverting input from the Schmitt output, 1.5u to its own output,
+		// + input at VREF.
+		part("U_INTEGRATOR", "opamp", "Circuit.OpAmp", [
+			["inverting", "inverting", 60],
+			["nonInverting", "nonInverting", 61],
+			["output", "output", 62],
+			["vPlus", "supplyPositive", 3],
+			["vMinus", "supplyNegative", 0],
+		], { PartNumber: "TL072" }) +
+		resistor("R_INT", 66, 60, "100k") +
+		capacitor("C_INT", 60, 62, "1.5u") +
+		// Buffer, so the depth pot loads the follower rather than the integrator.
+		part("U_BUFFER", "opamp", "Circuit.OpAmp", [
+			["inverting", "inverting", 63],
+			["nonInverting", "nonInverting", 62],
+			["output", "output", 63],
+			["vPlus", "supplyPositive", 3],
+			["vMinus", "supplyNegative", 0],
+		], { PartNumber: "TL072" }) +
+		resistor("R_LFO_OUT", 63, 43, "1k"),
+	`deviceInterface:
+  controls:
+    - id: Animate
+      label: ANIMATE
+      kind: knob
+      role: delay-time
+    - id: Depth
+      label: DEPTH
+      kind: knob
+      role: modulation-depth
 `,
 );
 

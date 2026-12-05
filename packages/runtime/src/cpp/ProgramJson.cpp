@@ -468,6 +468,9 @@ Stamp parseStamp(const JsonValue& obj) {
     st.farads = obj.getDouble("farads", 0.0);
     st.henries = obj.getDouble("henries", 0.0);
     st.volts = obj.getDouble("volts", 0.0);
+    // A compiler-synthesized chip-pin hold, never a document supply. Absent is false,
+    // which keeps every existing program's behaviour identical.
+    st.internal = obj.getBool("internal", false);
     st.amplitudeVolts = obj.getDouble("amplitudeVolts", 0.0);
     st.frequencyHz = obj.getDouble("frequencyHz", 0.0);
     st.saturationCurrent = obj.getDouble("saturationCurrent", 1e-14);
@@ -775,6 +778,23 @@ static PrimitiveOp parsePrimitiveOp(const JsonValue& obj, const std::string& blo
             }
         } else if (mode == "parameter") {
             op.length = PrimitiveOp::LengthMode::Parameter;
+        } else if (mode == "clocked-line") {
+            // The pin-current law: a held chip pin whose branch current sets a clocked
+            // line's period. The block and row must both be named; a law with no pin is
+            // unreadable, not a capacity fallback.
+            op.length = PrimitiveOp::LengthMode::ClockedLine;
+            const auto* pinObj = lengthObj->find("pin");
+            if (!pinObj || !pinObj->isObject()) {
+                throw std::runtime_error("composed block \"" + blockId + "\" names a clocked-line length without a pin");
+            }
+            op.clockedPinBlock = pinObj->getString("block");
+            op.clockedPinRow = pinObj->getInt("row", -1);
+            op.clockedLineOffsetSeconds = lengthObj->getDouble("offsetSeconds", 0.0);
+            op.clockedLineSecondsPerAmp = lengthObj->getDouble("secondsPerAmp", 0.0);
+            if (op.clockedPinBlock.empty() || op.clockedPinRow < 0 ||
+                !(op.clockedLineOffsetSeconds > 0.0) || !(op.clockedLineSecondsPerAmp > 0.0)) {
+                throw std::runtime_error("composed block \"" + blockId + "\" names an unusable clocked-line length");
+            }
         } else {
             throw std::runtime_error("composed block \"" + blockId + "\" names an unknown delay length: " + mode);
         }

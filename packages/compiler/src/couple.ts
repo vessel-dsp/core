@@ -108,6 +108,7 @@ import {
 	stampControl,
 	stampNeedsNewton,
 } from "./lower";
+import { StageRefusal } from "./errors";
 import { computeSparseSchedule } from "./sparse-schedule";
 import {
 	computeStampPartition,
@@ -371,6 +372,86 @@ export function couple(
 			}
 		}
 
+		// The held VCO pin of a clocked line. The chip holds the pin at a stated
+		// potential against its own analog ground; the compiler stamps that hold as an
+		// ideal source into the block that owns the pin, and hands the runtime the row
+		// of its branch current. That current is the delay law's input, every sample.
+		//
+		// **The stamp is the model, not a measurement convenience.** Without it the
+		// pin would float at whatever the external network leaves it at (zero for a
+		// plain resistor to ground), and a law written in terms of the current the pin
+		// supplies would have nothing to read. The source's own current is exactly that
+		// quantity, read from the auxiliary unknown the solver already produces.
+		if (macro.clockedLine !== undefined && macro.clockedLine !== null) {
+			const vcoTerminal = macro.parameterTerminal;
+			const vcoNode =
+				vcoTerminal === null ? undefined : device.nodes[vcoTerminal];
+			const agndNode = device.nodes[macro.clockedLine.returnTerminal];
+			const vcoOwner =
+				vcoNode === undefined ? undefined : ownerOf(vcoNode, partitioning);
+			const agndOwner =
+				agndNode === undefined
+					? undefined
+					: agndNode === GROUND
+						? vcoOwner
+						: ownerOf(agndNode, partitioning);
+			const vcoBlock =
+				vcoOwner === undefined ? undefined : byId.get(vcoOwner.id);
+			if (
+				vcoNode === undefined ||
+				agndNode === undefined ||
+				vcoOwner === undefined ||
+				agndOwner === undefined ||
+				vcoOwner.id !== agndOwner.id ||
+				vcoBlock?.kind !== "mna"
+			) {
+				throw new StageRefusal(
+					"lower",
+					device.id,
+					`part ${device.identity.partNumber ?? device.id} holds its VCO pin against its analog ground, ` +
+						`but those two nodes are not in one solved region: the pin is ${
+							vcoNode === undefined ? "unwired" : `on node ${vcoNode}`
+						} and the analog ground is ${
+							agndNode === undefined ? "unwired" : `on node ${agndNode}`
+						}. A source cannot span two regions, and guessing one of them would ` +
+						`put a chip's reference on a node the document did not name`,
+				);
+			}
+			const pinRow = blockNodeIndex(vcoBlock, vcoNode);
+			const agndRow = blockNodeIndex(vcoBlock, agndNode);
+			if (pinRow === null || agndRow === null) {
+				throw new StageRefusal(
+					"lower",
+					device.id,
+					`part ${device.identity.partNumber ?? device.id} holds its VCO pin against its analog ground, ` +
+						`but one of those nodes has no row in the region that owns the pin`,
+				);
+			}
+			const sourceIndex = vcoBlock.auxCount;
+			byId.set(
+				vcoOwner.id,
+				withStamp(vcoBlock, {
+					kind: "dc-source",
+					positive: pinRow,
+					negative: agndRow,
+					volts: macro.clockedLine.holdVolts,
+					sourceIndex,
+					sourceOhms: 0,
+					// A chip pin, not a supply. Kept out of `getSupplies()` and the supply
+					// telemetry so no caller retargets it as one.
+					internal: true,
+				}),
+			);
+			next = {
+				...next,
+				clockedLine: {
+					block: vcoOwner.id,
+					row: vcoBlock.nodeCount + sourceIndex,
+				},
+			};
+			dependOn(dependencies, next.id, vcoOwner.id);
+		}
+
 		// The router: which program a declared composition runs, and at which detent. Wired
 		// exactly like `parameter` below, from the same evidence, because it is the same
 		// mechanism -- a solved node voltage driving the block. Unlike `parameter` it is not
@@ -452,7 +533,11 @@ export function couple(
 		// `parameter` at its `null` default from `lower.ts`, which is the spec's safe default:
 		// no pedal is refused for lacking this port, and the macro falls back to its own
 		// `parameters` alone.
-		if (macro.parameterTerminal !== null && macro.parameterReferenceVolts !== null) {
+		if (
+			(macro.clockedLine === undefined || macro.clockedLine === null) &&
+			macro.parameterTerminal !== null &&
+			macro.parameterReferenceVolts !== null
+		) {
 			const node = device.nodes[macro.parameterTerminal];
 			const source = node === undefined ? undefined : ownerOf(node, partitioning);
 			const sourceBlock = source === undefined ? undefined : byId.get(source.id);

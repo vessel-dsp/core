@@ -173,6 +173,12 @@ struct Stamp {
     double farads = 0.0;
     double henries = 0.0;
     double volts = 0.0;
+    /**
+     * A source the compiler synthesized to hold a chip pin (the PT2399's VCO), not a
+     * supply the document declares. Never reported through the supply API. Mirrors
+     * the compiler stamp's `internal` flag; absent (false) on every document source.
+     */
+    bool internal = false;
     double amplitudeVolts = 0.0;
     double frequencyHz = 0.0;
     double saturationCurrent = 1e-14;
@@ -504,7 +510,8 @@ struct PrimitiveOp {
         Clock,
         Modulation,
         ClockLaw,
-        Parameter
+        Parameter,
+        ClockedLine
     };
     struct Source {
         enum class Kind { Input, Const, Temp };
@@ -542,6 +549,19 @@ struct PrimitiveOp {
     double clockLawVfVolts = 0.0;
     double clockLawFloorVolts = 0.0;
     double clockLawStages = 0.0;
+    /**
+     * The clocked-line pin-current port and static law (`DelayLengthSpec`'s
+     * `clocked-line` in the compiler's types).
+     *
+     * `clockedPinBlock` names the MNA block whose `dc-source` holds the chip's VCO
+     * pin; `clockedPinRow` is that source's auxiliary branch-current row. The
+     * engine resolves the block name to `clockedPinBlockIndex` once at prepare.
+     */
+    std::string clockedPinBlock;
+    int32_t clockedPinRow = -1;
+    int32_t clockedPinBlockIndex = -1;
+    double clockedLineOffsetSeconds = 0.0;
+    double clockedLineSecondsPerAmp = 0.0;
     /** `hold-loop`'s pedal, read like a swept gain; on at 0.5 or above. */
     std::string gateControl;
     double gateMin = 0.0;

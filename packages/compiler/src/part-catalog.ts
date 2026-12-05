@@ -3196,6 +3196,19 @@ const entries: readonly PartEntry[] = [
 			"core": {
 				"modelId": "digital-delay-line",
 				"parameters": {},
+				// **The VCO pin is held by the chip, and the current it supplies sets the
+				// clock.** Pin 6 sits at 2.5 V against AGND (pin 3). That potential is not
+				// stated in the packet's datasheet Table 1 rows directly, but every row is
+				// consistent with it: the table's R is measured as a resistance to ground,
+				// and the ElectroSmash PT2399 analysis §4 (the page cited for the
+				// current/delay fit) measures pin 6 at a fixed DC level and derives
+				// I_pin6 = 2.5 V / R. The analog ground is pin 3 by the datasheet's own PIN
+				// DESCRIPTION; pin 4 (DGND) is the logic ground, a different terminal.
+				// `holdVolts` is therefore part data, and `returnRole` names pin 3.
+				"clockedLine": {
+					"holdVolts": 2.5,
+					"returnRole": ["pin3_agnd", "agnd", "pin3", "3"]
+				},
 				"ports": {
 					"audioIn": [
 						"pin15_lpf1_out",

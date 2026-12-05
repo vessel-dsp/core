@@ -163,6 +163,7 @@ export class V2WasmEngine {
 			if (block.kind !== "mna") continue;
 			for (const stamp of block.stamps) {
 				if (stamp.kind !== "dc-source") continue;
+				if (stamp.internal === true) continue;
 				infos.push({
 					address: { blockIndex, sourceIndex: stamp.sourceIndex },
 					positive: stamp.positive,

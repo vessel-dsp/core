@@ -977,6 +977,7 @@ ${jack("IN", "Circuit.Input", 20)}
 ${jack("OUT", "Circuit.Output", 24)}
 ${ground()}
 ${resistor("RLINK", 20, 24, "100k", 100000)}
+${resistor("RVCO", 31, 0, "10k", 10000)}
   - id: IC1
     kind: ic
     name: IC1

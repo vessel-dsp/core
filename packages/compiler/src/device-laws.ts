@@ -29,12 +29,14 @@ import {
 	deriveBbdDelayFromNetlist,
 	resolveClockModulationSource,
 	deriveOpenOx2ClockLaw,
-	derivePt2399DelayFromNetlist,
 	deriveM50195DelayFromNetlist,
 	OPEN_OX2_VDD_VOLTS,
 	OPEN_OX2_VTH_VOLTS,
 	OPEN_OX2_VF_VOLTS,
 	OPEN_OX2_FLOOR_VOLTS,
+	PT2399_DELAY_OFFSET_SECONDS,
+	PT2399_DELAY_SECONDS_PER_AMP,
+	PT2399_LINE_CAPACITY_SECONDS,
 } from "./bbd-clock";
 import {
 	foldPartId,
@@ -1722,12 +1724,20 @@ function resolveMacroInner(
 	// asserted. Starts as `declared` and is only promoted by an actual derivation below.
 	// `clock-law` is the third state: the static base stays declared (it sizes the line)
 	// while the sweep is derived per sample by the open-OX2 law.
-	let delayProvenance: "derived" | "declared" | "clock-law" = "declared";
+	let delayProvenance: "derived" | "declared" | "clock-law" | "pin-current" = "declared";
 	let delayDeclaredReason: string | null = "this part's model carries no clock derivation";
 	let clockLawFields: {
 		clockLawNode?: number | null;
 		clockLawSteeredBy?: string | null;
 		clockLawParams?: ClockLawParams | null;
+	} = {};
+	// The held VCO pin, resolved for a clocked line. Carried only when the entry declares it
+	// and the document wires it; `couple.ts` turns it into a source stamp and a port.
+	let clockedLineFields: {
+		clockedLine?: {
+			readonly holdVolts: number;
+			readonly returnTerminal: number;
+		} | null;
 	} = {};
 
 	if (macro.modelId === "bucket-brigade-delay-line") {
@@ -1792,27 +1802,76 @@ function resolveMacroInner(
 	} else if (macro.modelId === "digital-delay-line") {
 		const part = foldPartId(device.identity.partNumber ?? "");
 		if (part === "pt2399" || part === "pt2399s") {
-			if (netlist !== undefined) {
-				const ptDerivation = derivePt2399DelayFromNetlist(device, netlist);
-				delayDeclaredReason =
-					ptDerivation.outcome === "refused" ? ptDerivation.reason : null;
-				if (ptDerivation.outcome === "derived") {
-					delayProvenance = "derived";
-					delaySeconds = ptDerivation.delaySeconds;
-					if (ptDerivation.controlId !== null) {
-						clockControl = {
-							controlId: ptDerivation.controlId,
-							taper: ptDerivation.taper,
-							ohmsAtControlMin: ptDerivation.ohmsAtControlMin,
-							ohmsAtControlMax: ptDerivation.ohmsAtControlMax,
-							farads: ptDerivation.cFarads,
-							stages: ptDerivation.stages,
-							formulaConstant: ptDerivation.formulaConstant,
-							offsetSeconds: ptDerivation.offsetSeconds,
-						};
-					}
-				}
+			// **The VCO pin is a held electrical pin, not a resistor to walk.** The chip
+			// holds pin 6 at a stated potential against its own analog ground; the current it
+			// supplies into the external network sets the clock, and the runtime integrates
+			// that current into a clocked-line phase every sample. What this stage decides is
+			// only whether the pin is wired at all -- and it refuses by name where it is not,
+			// exactly as the old series walk did for the two cases it could name.
+			if (macro.clockedLine === undefined || macro.clockedLine === null) {
+				return {
+					outcome: "unsupported",
+					device: device.id,
+					reason:
+						`part ${partId} is a clocked digital delay line whose registry entry declares no held VCO pin, ` +
+						`so nothing states the potential the delay law is read against`,
+				};
 			}
+			if (parameterTerminal === null) {
+				return {
+					outcome: "unsupported",
+					device: device.id,
+					reason:
+						`part ${partId} is a clocked digital delay line but this component declares no terminal this registry can read as its VCO pin`,
+				};
+			}
+			const returnTerminal = terminalWithRole(
+				roles,
+				macro.clockedLine.returnRole,
+			);
+			if (returnTerminal === null) {
+				return {
+					outcome: "unsupported",
+					device: device.id,
+					reason:
+						`part ${partId} holds its VCO pin against its analog ground, and this component declares no ` +
+						`terminal this registry can read as that ground (expected one of ${macro.clockedLine.returnRole.join(", ")})`,
+				};
+			}
+			const vcoNode = device.nodes[parameterTerminal];
+			if (vcoNode === undefined || vcoNode === GROUND) {
+				return {
+					outcome: "unsupported",
+					device: device.id,
+					reason: "PT2399 VCO pin 6 is unconnected or grounded",
+				};
+			}
+			if (
+				netlist !== undefined &&
+				!netlist.devices.some(
+					(candidate) => candidate.id !== device.id && candidate.nodes.includes(vcoNode),
+				)
+			) {
+				return {
+					outcome: "unsupported",
+					device: device.id,
+					reason:
+						"PT2399 VCO pin 6 is unconnected: no external component shares its node, " +
+						"so the pin supplies no current and the line has no clock",
+				};
+			}
+			// The static number here is the line's capacity, not a delay: the delay exists
+			// only as an integral of the per-sample pin current. `pin-current` is the
+			// provenance that says exactly that (see `MacroModel.delayProvenance`).
+			delayProvenance = "pin-current";
+			delaySeconds = PT2399_LINE_CAPACITY_SECONDS;
+			delayDeclaredReason = null;
+			clockedLineFields = {
+				clockedLine: {
+					holdVolts: macro.clockedLine.holdVolts,
+					returnTerminal,
+				},
+			};
 		} else if (part === "m50195" || part === "m50195p") {
 			if (netlist !== undefined) {
 				const mDerivation = deriveM50195DelayFromNetlist(device, netlist);
@@ -1896,9 +1955,13 @@ function resolveMacroInner(
 				: { parameterTerminal: null, parameterReferenceVolts: null }),
 			...modulationFields,
 			...clockLawFields,
+			...clockedLineFields,
 			clockControl,
 			delayProvenance,
-			delayDeclaredReason: delayProvenance === "derived" ? null : delayDeclaredReason,
+			delayDeclaredReason:
+				delayProvenance === "derived" || delayProvenance === "pin-current"
+					? null
+					: delayDeclaredReason,
 		},
 	};
 }
@@ -5184,6 +5247,24 @@ export function decomposeDigitalDelayLine(
 		return null;
 	}
 	const feedback = block.parameters.feedback ?? 0;
+	// A clocked line reads its length from an integrated clock phase, not from a movable
+	// tap, so it needs the interpolating tap: `delay-tap` reads whole samples and cannot
+	// carry a fractional phase. The pin-current law constants travel in the program so a
+	// second console evaluates the same numbers without importing this compiler.
+	const clocked = block.clockedLine ?? null;
+	const length =
+		clocked !== null
+			? {
+					mode: "clocked-line" as const,
+					pin: { block: clocked.block, row: clocked.row },
+					offsetSeconds: PT2399_DELAY_OFFSET_SECONDS,
+					secondsPerAmp: PT2399_DELAY_SECONDS_PER_AMP,
+				}
+			: block.clockControl !== undefined && block.clockControl !== null
+				? ({ mode: "clock" } as const)
+				: block.parameter !== null && block.parameter.referenceVolts > 0
+					? ({ mode: "parameter" } as const)
+					: ({ mode: "capacity" } as const);
 	return {
 		kind: "composed",
 		modelSource: "registry",
@@ -5192,8 +5273,9 @@ export function decomposeDigitalDelayLine(
 		parameters: block.parameters,
 		audioIn: block.audioIn,
 		audioOut: block.audioOut,
-		parameter: block.parameter,
-		clockControl: block.clockControl,
+		parameter: clocked !== null ? null : block.parameter,
+		clockControl: clocked !== null ? null : block.clockControl,
+		...(clocked !== null ? { clockedLine: clocked } : {}),
 		delayProvenance: block.delayProvenance,
 		delayDeclaredReason: block.delayDeclaredReason,
 		modulationRefusal: block.modulationRefusal,
@@ -5203,14 +5285,9 @@ export function decomposeDigitalDelayLine(
 				id: "default",
 			ops: [
 				{
-					op: "delay-tap",
+					op: clocked !== null ? "delay-tap-fractional" : "delay-tap",
 					line: "dl",
-					length:
-						block.clockControl !== undefined && block.clockControl !== null
-							? { mode: "clock" }
-							: block.parameter !== null && block.parameter.referenceVolts > 0
-								? { mode: "parameter" }
-								: { mode: "capacity" },
+					length,
 					out: 0,
 				},
 				{
