@@ -50,6 +50,7 @@ import {
 	RuntimeError,
 	composedDelayLength,
 } from "../src/reference-runtime";
+import { TRAPEZOID } from "./integrator";
 
 /**
  * The one program a macro-derived composition runs.
@@ -85,7 +86,7 @@ function drive(
 	options: { readonly maxNewtonIterations?: number } = {},
 ): ReferenceRuntime {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(48_000, options);
+	runtime.prepare(48_000, { ...TRAPEZOID, ...options });
 	const length = 4800;
 	const input = new Float64Array(length);
 	for (let index = 0; index < length; index += 1) {
@@ -99,7 +100,7 @@ describe("a positive-feedback op-amp fold is reseeded, not held", () => {
 	// See `OPAMP_FOLD_STREAK`. The fixture oscillates rail to rail; every edge is a fold.
 	it("oscillates with no held sample and without burning the iteration cap", () => {
 		const runtime = new ReferenceRuntime(programFor(schmittTriggerAstable));
-		runtime.prepare(48_000, { maxNewtonIterations: 1024 });
+		runtime.prepare(48_000, { ...TRAPEZOID, maxNewtonIterations: 1024 });
 		const output = runtime.process(new Float64Array(9600));
 		const telemetry = runtime.telemetry();
 		let crossings = 0;
@@ -136,7 +137,7 @@ describe("telemetry reports what the solver actually did", () => {
 
 	it("resets on prepare, so counts belong to one run", () => {
 		const runtime = drive(programFor(diodeClipper), 5);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		expect(runtime.telemetry().samples).toBe(0);
 		expect(runtime.telemetry().peakIterations).toBe(0);
 	});
@@ -149,7 +150,7 @@ describe("telemetry reports what the solver actually did", () => {
 			maxNewtonIterations: 1,
 		});
 		expect(runtime.telemetry().lastFailure).not.toBeNull();
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		expect(runtime.telemetry().lastFailure).toBeNull();
 	});
 
@@ -193,7 +194,7 @@ describe("failing to converge is reported, never emitted as audio", () => {
 
 	it("keeps the output finite rather than propagating a bad iterate", () => {
 		const runtime = new ReferenceRuntime(programFor(diodeClipper));
-		runtime.prepare(48_000, { maxNewtonIterations: 1 });
+		runtime.prepare(48_000, { ...TRAPEZOID, maxNewtonIterations: 1 });
 		const input = new Float64Array(2000);
 		for (let index = 0; index < input.length; index += 1) {
 			input[index] = 50 * Math.sin((2 * Math.PI * 1000 * index) / 48_000);
@@ -465,7 +466,7 @@ describe("the digital-delay-line kernel: a sample-accurate echo with feedback", 
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const input = new Float64Array(4800);
 		input[0] = 1;
 		return runtime.process(input);
@@ -528,7 +529,7 @@ describe("the bucket-brigade-delay-line kernel: AC coupling time constant and op
 		}
 		const runtime = new ReferenceRuntime(result.program);
 		const sampleRate = 48_000;
-		runtime.prepare(sampleRate);
+		runtime.prepare(sampleRate, TRAPEZOID);
 
 		// Drive a 50 Hz sine + 3.0 V DC step offset
 		const hz = 50;
@@ -622,7 +623,7 @@ describe("the bucket-brigade-delay-line kernel: AC coupling time constant and op
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 
 		// Process silence from prepare()
 		const silentOutput = runtime.process(new Float64Array(4800));
@@ -649,7 +650,7 @@ describe("the operating point is solved before the first sample", () => {
 		// the solve found a state the circuit does not hold and every settled number
 		// built on it is wrong.
 		const runtime = new ReferenceRuntime(programFor(emitterFollower));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		const start = runtime
 			.nodeVoltageSnapshot()
@@ -684,11 +685,11 @@ describe("the operating point is solved before the first sample", () => {
 		}
 
 		const cold = new ReferenceRuntime(program);
-		cold.prepare(48_000);
+		cold.prepare(48_000, TRAPEZOID);
 		const coldOutput = cold.process(tone);
 
 		const settled = new ReferenceRuntime(program);
-		settled.prepare(48_000);
+		settled.prepare(48_000, TRAPEZOID);
 		settled.process(new Float64Array(48_000));
 		const settledOutput = settled.process(tone);
 
@@ -709,7 +710,7 @@ describe("the operating point is solved before the first sample", () => {
 		// A block that cannot be solved keeps zero state, which is the old behaviour, and
 		// must say so: an unreported fallback looks exactly like a settled circuit.
 		const runtime = new ReferenceRuntime(programFor(rcLowPass));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		expect(runtime.telemetry().operatingPointFailures).toBe(0);
 	});
@@ -743,14 +744,14 @@ describe("a program's only clock is the sample rate it was prepared with", () =>
 		expect(expected).toBeCloseTo(-4.156_269_378, 8);
 
 		const slow = new ReferenceRuntime(program);
-		slow.prepare(48_000);
+		slow.prepare(48_000, TRAPEZOID);
 		expect(slow.process(new Float64Array(481))[480] ?? Number.NaN).toBeCloseTo(
 			expected,
 			8,
 		);
 
 		const fast = new ReferenceRuntime(program);
-		fast.prepare(96_000);
+		fast.prepare(96_000, TRAPEZOID);
 		expect(fast.process(new Float64Array(961))[960] ?? Number.NaN).toBeCloseTo(
 			expected,
 			8,
@@ -765,7 +766,7 @@ describe("a program's only clock is the sample rate it was prepared with", () =>
 		// make the first cycles disagree with the reference for a reason that is not the
 		// circuit.
 		const runtime = new ReferenceRuntime(programFor(acMainsDivider));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(0));
 		const solved = runtime.nodeVoltageSnapshot()[0]?.voltages ?? [];
 		for (const volts of solved) {
@@ -778,9 +779,9 @@ describe("a program's only clock is the sample rate it was prepared with", () =>
 		// The same reset discipline the limiter histories have: a second run that inherited the
 		// first run's phase would render a different waveform from the same program and input.
 		const runtime = new ReferenceRuntime(programFor(acMainsDivider));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const first = [...runtime.process(new Float64Array(120))];
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const second = [...runtime.process(new Float64Array(120))];
 		expect(second).toEqual(first);
 		expect(second[0]).toBe(0);
@@ -793,7 +794,7 @@ describe("supply current is reported for a supply the operating point cannot see
 		// flowed". A second zero beside `operatingPointSupplyAmps` would reproduce exactly the
 		// misreading it is meant to remove.
 		const runtime = new ReferenceRuntime(programFor(acSupplyDrawingAmps));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		expect(runtime.telemetry().renderedSupplyPeakAmps).toBeNull();
 		runtime.process(new Float64Array(1));
 		expect(runtime.telemetry().renderedSupplyPeakAmps).not.toBeNull();
@@ -809,7 +810,7 @@ describe("supply current is reported for a supply the operating point cannot see
 		// value, so it reports **0 A** for that same circuit -- a reader taking that for "no
 		// short" is the failure this pair pins.
 		const runtime = new ReferenceRuntime(programFor(acSupplyDrawingAmps));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(400));
 		const telemetry = runtime.telemetry();
 		expect(telemetry.operatingPointSupplyAmps).toBeCloseTo(0, 9);
@@ -824,7 +825,7 @@ describe("supply current is reported for a supply the operating point cannot see
 		// they must see the same thing. `diodeShortingSupply` forward-biases a diode straight
 		// across its 9 V rail, so the draw is large, constant, and present at DC.
 		const runtime = new ReferenceRuntime(programFor(diodeShortingSupply));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(64));
 		const telemetry = runtime.telemetry();
 		expect(telemetry.operatingPointSupplyAmps).toBeGreaterThan(0.1);
@@ -843,7 +844,7 @@ describe("the console's input source impedance", () => {
 	// that is the circuit's own input impedance; two observations pin Z, the third must obey.
 	const steadyPeak = (inputSourceOhms: number): number => {
 		const runtime = new ReferenceRuntime(programFor(resistorDivider));
-		runtime.prepare(48_000, { inputSourceOhms });
+		runtime.prepare(48_000, { ...TRAPEZOID, inputSourceOhms });
 		const length = 4800;
 		const input = new Float64Array(length);
 		for (let index = 0; index < length; index += 1) {
@@ -861,7 +862,7 @@ describe("the console's input source impedance", () => {
 		expect(steadyPeak(0)).toBe(steadyPeak(0));
 		// The default is 0: prepare() without the option must be the historical behavior.
 		const runtime = new ReferenceRuntime(programFor(resistorDivider));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const length = 4800;
 		const input = new Float64Array(length);
 		for (let index = 0; index < length; index += 1) {
@@ -902,7 +903,7 @@ describe("linear-control VCA transfer: gain is control over Vref, floored at mut
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const length = 4800;
 		const input = new Float64Array(length);
 		for (let index = 0; index < length; index += 1) {
@@ -943,7 +944,7 @@ describe("linear-control VCA transfer: gain is control over Vref, floored at mut
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const length = 4800;
 		const input = new Float64Array(length);
 		for (let index = 0; index < length; index += 1) {
@@ -973,7 +974,7 @@ describe("linear-control VCA transfer: gain is control over Vref, floored at mut
 describe("a triode under large overdrive converges without capping iterations", () => {
 	it("swings deeply into cutoff and back into conduction with zero non-converged samples", () => {
 		const runtime = new ReferenceRuntime(programFor(triodeGainStage));
-		runtime.prepare(48_000, { maxNewtonIterations: 64 });
+		runtime.prepare(48_000, { ...TRAPEZOID, maxNewtonIterations: 64 });
 		const length = 4800;
 		const input = new Float64Array(length);
 		for (let index = 0; index < length; index += 1) {
@@ -1098,7 +1099,7 @@ describe("Phase 4: live BBD clock control with dynamic resistance and taper smoo
 		const program = makeBbdClockProgram("linear");
 		const runtime = new ReferenceRuntime(program);
 		const sampleRate = 48_000;
-		runtime.prepare(sampleRate);
+		runtime.prepare(sampleRate, TRAPEZOID);
 
 		// At control=0: R = 10k, delay = 2048 * 2.2 * 10,000 * 100e-12 = 0.0045056 s = ~216.27 samples
 		runtime.setControl("Delay", 0);
@@ -1151,7 +1152,7 @@ describe("Phase 4: live BBD clock control with dynamic resistance and taper smoo
 			),
 		};
 		const runtime = new ReferenceRuntime(offset);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.setControl("Delay", 0);
 		runtime.process(new Float64Array(5000));
 		const impulse = new Float64Array(4000);
@@ -1166,7 +1167,7 @@ describe("Phase 4: live BBD clock control with dynamic resistance and taper smoo
 		const program = makeBbdClockProgram("logarithmic");
 		const runtime = new ReferenceRuntime(program);
 		const sampleRate = 48_000;
-		runtime.prepare(sampleRate);
+		runtime.prepare(sampleRate, TRAPEZOID);
 
 		// At control=0.5 with audio/log taper:
 		// taperFraction(0.5, "logarithmic") is 0.175 (Alpha bracket midpoint)
@@ -1479,7 +1480,7 @@ describe("composedDelayLength: the length modes without a program", () => {
 describe("a zener-regulated rail under load", () => {
 	const railVolts = (source: string): number => {
 		const runtime = new ReferenceRuntime(programFor(source));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(4800));
 		const snapshots = runtime.nodeVoltageSnapshot();
 		if (snapshots.length !== 1) {
@@ -1699,7 +1700,7 @@ wires: []
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(0));
 		const out = new Map<number, number>();
 		for (const snapshot of runtime.nodeVoltageSnapshot()) {
@@ -1752,7 +1753,7 @@ wires: []
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(0));
 		// White-box read with cause: buffer contents are solver state with no
 		// public accessor, and the claim is about exactly those contents.

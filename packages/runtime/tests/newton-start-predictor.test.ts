@@ -16,6 +16,7 @@ import type { Program } from "@vessel-dsp/compiler";
 import { compile, emptyRegistry } from "@vessel-dsp/compiler";
 import { diodeClipper } from "@vessel-dsp/compiler/fixtures/circuits";
 import { ReferenceRuntime } from "../src/reference-runtime";
+import { TRAPEZOID } from "./integrator";
 
 const RATE = 48_000;
 const programFor = (source: string): Program => {
@@ -151,7 +152,7 @@ describe("Newton start predictor", () => {
 		const program = programFor(rcWithDiode);
 		const sine = (index: number) => 0.01 * Math.sin((2 * Math.PI * 1000 * index) / RATE);
 		const predicted = new ReferenceRuntime(program);
-		predicted.prepare(RATE, { maxNewtonIterations: 64, oversample: 4 });
+		predicted.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64, oversample: 4 });
 		const a = iterationsAfterWarmup(predicted, sine, 480, 960);
 		// Four sub-samples per host sample, one iteration each.
 		expect(a.iterations / 960).toBeLessThanOrEqual(4.05);
@@ -164,7 +165,7 @@ describe("Newton start predictor", () => {
 		// sub-samples (the last two of each host sample still predict), so the control reads
 		// about seven per host sample rather than eight -- still well above the predicted four.
 		const shipped = new ReferenceRuntime(program);
-		shipped.prepare(RATE, { maxNewtonIterations: 64, oversample: 4 });
+		shipped.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64, oversample: 4 });
 		const b = iterationsAfterWarmup(shipped, sine, 480, 960, true);
 		expect(b.iterations).toBeGreaterThan(a.iterations * 1.5);
 	});
@@ -179,10 +180,10 @@ describe("Newton start predictor", () => {
 		// +-1 V square at 1 kHz: an edge every 24 host samples.
 		const square = (index: number) => (Math.floor(index / 24) % 2 === 0 ? 1 : -1);
 		const predicted = new ReferenceRuntime(program);
-		predicted.prepare(RATE, { maxNewtonIterations: 64 });
+		predicted.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64 });
 		const a = iterationsAfterWarmup(predicted, square, 480, 960);
 		const shipped = new ReferenceRuntime(program);
-		shipped.prepare(RATE, { maxNewtonIterations: 64 });
+		shipped.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64 });
 		const b = iterationsAfterWarmup(shipped, square, 480, 960, true);
 		expect(a.nonConverged).toBe(0);
 		expect(b.nonConverged).toBe(0);
@@ -203,9 +204,9 @@ describe("Newton start predictor", () => {
 		// 1 kHz at 0.5 V clips both diodes: a stiff solve on every sub-sample.
 		const sine = (index: number) => 0.5 * Math.sin((2 * Math.PI * 1000 * index) / RATE);
 		const predicted = new ReferenceRuntime(program);
-		predicted.prepare(RATE, { maxNewtonIterations: 64, oversample: 4 });
+		predicted.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64, oversample: 4 });
 		const shipped = new ReferenceRuntime(program);
-		shipped.prepare(RATE, { maxNewtonIterations: 64, oversample: 4 });
+		shipped.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64, oversample: 4 });
 		// The control: the same runtime with the predictor disabled, so every solve starts from
 		// the previous solution. (Until 0.4.1 this test ran at factor 1 against a history cleared
 		// every sample; the predictor no longer runs there, and at 4x clearing the history per
@@ -286,13 +287,13 @@ describe("Newton start predictor", () => {
 		const sine = (index: number) => 0.01 * Math.sin((2 * Math.PI * 1000 * index) / RATE);
 		const runtime = new ReferenceRuntime(program);
 		const counter = countSeeds(runtime);
-		runtime.prepare(RATE, { maxNewtonIterations: 64, oversample: 4 });
+		runtime.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64, oversample: 4 });
 		runtime.process(Float64Array.from({ length: 480 }, (_, index) => sine(index)));
 		expect(counter.seeds()).toBeGreaterThan(0);
 		expect((runtime as unknown as Internals).newtonStartHistory.size).toBe(1);
 		// The factor is fixed by prepare(); a new prepare() at factor 1 starts with no history
 		// and, from there, no predictor.
-		runtime.prepare(RATE, { maxNewtonIterations: 64 });
+		runtime.prepare(RATE, { ...TRAPEZOID, maxNewtonIterations: 64 });
 		expect((runtime as unknown as Internals).newtonStartHistory.size).toBe(0);
 		const before = counter.seeds();
 		runtime.process(Float64Array.from({ length: 480 }, (_, index) => sine(index)));

@@ -20,6 +20,7 @@ import { rcLadder } from "@vessel-dsp/compiler/fixtures/circuits";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { wasmBinaryPresent, WASM_SKIP_REASON } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 const SR = 48000;
 const N = 2048;
@@ -59,13 +60,13 @@ describe.skipIf(!wasmBinaryPresent)(
 			const input = tone();
 
 			const ts = new ReferenceRuntime(structuredClone(program));
-			ts.prepare(SR, { maxNewtonIterations: 64 });
+			ts.prepare(SR, { ...TRAPEZOID, maxNewtonIterations: 64 });
 			const tsOut = ts.process(input);
 			const tsPlan = ts.solverPlan();
 
 			const engine = await V2WasmEngine.create(structuredClone(program));
 			try {
-				engine.prepare({ sampleRate: SR, maxNewtonIterations: 64 });
+				engine.prepare({ ...TRAPEZOID, sampleRate: SR, maxNewtonIterations: 64 });
 				const cppIn = Float32Array.from(input);
 				const cppOut = new Float32Array(N);
 				engine.processBlock(cppIn, cppOut);

@@ -24,6 +24,7 @@ import {
 	rcLadder,
 } from "@vessel-dsp/compiler/fixtures/circuits";
 import { ReferenceRuntime } from "../src/reference-runtime";
+import { TRAPEZOID } from "./integrator";
 
 /**
  * Ten RC sections: the smallest fixture whose predicted saving clears the runtime's admission
@@ -35,7 +36,7 @@ function ladderRuntime(): ReferenceRuntime {
 		throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 	}
 	const runtime = new ReferenceRuntime(result.program);
-	runtime.prepare(48_000);
+	runtime.prepare(48_000, TRAPEZOID);
 	return runtime;
 }
 
@@ -129,7 +130,7 @@ describe("operating-point pivot validation", () => {
 			throw new Error("divider fixture should reach a d-flip-flop stamp");
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const internals = runtime as unknown as {
 			assembleAudioMatrix: (block: unknown) => unknown;
 			capacitorState: Map<string, number[]>;
@@ -153,7 +154,7 @@ describe("operating-point pivot validation", () => {
 		const first = runtime.solverPlan().dropped;
 		runtime.process(tone(256));
 		expect(runtime.solverPlan().dropped).toEqual(first);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(tone(256));
 		expect(runtime.solverPlan().dropped).toEqual(first);
 	});

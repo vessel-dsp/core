@@ -1421,7 +1421,39 @@ bool Engine::loadProgram(Program program, std::string* error) {
     return true;
 }
 
+bool Engine::lobattoCapable() const {
+    for (const auto& block : program_.blocks) {
+        if (block.kind == BlockKind::Composed) continue;
+        if (block.eliminate) return false;
+        for (const auto& stamp : block.stamps) {
+            if (stamp.kind == StampKind::Inductor || stamp.kind == StampKind::SpringReverb) return false;
+        }
+    }
+    return true;
+}
+
 void Engine::prepare(const EngineOptions& options) {
+    if (!options.lobattoAuto) {
+        prepareResolved(options);
+        return;
+    }
+    EngineOptions resolved = options;
+    resolved.lobattoAuto = false;
+    resolved.lobatto = (options.oversample < 1 ? 1 : options.oversample) == 1 && lobattoCapable();
+    if (resolved.lobatto) {
+        try {
+            prepareResolved(resolved);
+            return;
+        } catch (const std::runtime_error&) {
+            // A program Lobatto cannot take for a reason only the prepared scratch shows (a capacitor whose value is
+            // control-driven): the trapezoid takes it, as it always did. A real error throws again below.
+        }
+    }
+    resolved.lobatto = false;
+    prepareResolved(resolved);
+}
+
+void Engine::prepareResolved(const EngineOptions& options) {
     options_ = options;
     prepared_ = true;
     // The oversample factor is a property of the host, validated here before
@@ -1629,8 +1661,8 @@ void Engine::prepare(const EngineOptions& options) {
                 if (block.clockLaw.has_value()) {
                     maxDelaySeconds *= kModulationScaleMax;
                 }
-                int32_t capacity = std::max(2, static_cast<int32_t>(std::ceil(maxDelaySeconds * options_.sampleRate)) + 2);
-                double initialSamples = std::max(0.0, initialDelaySeconds * options_.sampleRate);
+                int32_t capacity = std::max(2, static_cast<int32_t>(std::ceil(maxDelaySeconds * composedRate())) + 2);
+                double initialSamples = std::max(0.0, initialDelaySeconds * composedRate());
                 // A reverse head at phase p reads 2p + 1 back, so its line holds two segments.
                 bool reversed = false;
                 for (const auto& op : position.ops) {
@@ -1645,7 +1677,7 @@ void Engine::prepare(const EngineOptions& options) {
                 auto floorIt = position.lineMinSeconds.find(lineId);
                 line.floorSamples = floorIt == position.lineMinSeconds.end()
                     ? 0.0
-                    : std::max(0.0, floorIt->second * options_.sampleRate);
+                    : std::max(0.0, floorIt->second * composedRate());
                 auto sweepIt = position.lineSweep.find(lineId);
                 if (sweepIt != position.lineSweep.end()) {
                     line.hasSweep = true;
@@ -1675,12 +1707,12 @@ void Engine::prepare(const EngineOptions& options) {
                             throw std::runtime_error("composed block \"" + block.id + "\" names comb " + std::to_string(op.index) + " outside the interpreter's table");
                         }
                     double seconds = REVERB_COMB_SECONDS[op.index];
-                    int32_t len = std::max(1, static_cast<int32_t>(std::round(seconds * options_.sampleRate)));
+                    int32_t len = std::max(1, static_cast<int32_t>(std::round(seconds * composedRate())));
                     ComposedComb comb;
                     comb.buffer.assign(len, 0.0);
                     comb.index = 0;
                     comb.gain = reverbCombGain(seconds, op.decaySeconds);
-                    comb.dcPole = std::exp((-2.0 * M_PI * REVERB_DC_BLOCK_HZ) / options_.sampleRate);
+                    comb.dcPole = std::exp((-2.0 * M_PI * REVERB_DC_BLOCK_HZ) / composedRate());
                     filters.combs.push_back(std::move(comb));
                     } else if (op.op == PrimitiveOp::Op::Allpass) {
                         constexpr int32_t numAllpass = static_cast<int32_t>(sizeof(REVERB_ALLPASS_SECONDS) / sizeof(REVERB_ALLPASS_SECONDS[0]));
@@ -1688,7 +1720,7 @@ void Engine::prepare(const EngineOptions& options) {
                             throw std::runtime_error("composed block \"" + block.id + "\" names allpass " + std::to_string(op.index) + " outside the interpreter's table");
                         }
                     double seconds = REVERB_ALLPASS_SECONDS[op.index];
-                    int32_t len = std::max(1, static_cast<int32_t>(std::round(seconds * options_.sampleRate)));
+                    int32_t len = std::max(1, static_cast<int32_t>(std::round(seconds * composedRate())));
                     ComposedAllpass ap;
                     ap.buffer.assign(len, 0.0);
                     ap.index = 0;
@@ -2224,6 +2256,25 @@ void Engine::prepare(const EngineOptions& options) {
         scratch.matrix = scratch.baseMatrix;
         scratch.rhs = scratch.baseRhs;
     }
+    lobatto_.clear();
+    lobattoHalfBands_.clear();
+    if (options_.lobatto) {
+        prepareLobatto();
+        primeLobattoOutput();
+    }
+}
+
+void Engine::primeLobattoOutput() {
+    if (lobattoHalfBands_.size() < 2) return;
+    for (size_t bIdx = 0; bIdx < program_.blocks.size(); ++bIdx) {
+        const auto& block = program_.blocks[bIdx];
+        if (block.kind == BlockKind::Composed || !block.outputNode.has_value()) continue;
+        const auto& previous = blockOperatingPoints_[bIdx];
+        if (*block.outputNode >= static_cast<int32_t>(previous.size())) continue;
+        const double rest = previous[*block.outputNode];
+        lobattoHalfBands_[1].prime(rest);
+        lobattoMidOut_ = rest;
+    }
 }
 
 int32_t Engine::abandonedScheduleBlocks() const {
@@ -2495,6 +2546,19 @@ void Engine::reset() {
     // renders identically to a freshly prepared one.
     for (auto& stage : resampleUp_) stage.reset();
     for (auto& stage : resampleDown_) stage.reset();
+    // The Lobatto integrator's streaming state is cleared the same way: its two half-bands, the mid output the
+    // output half-band is waiting for, the composed blocks' mid-pass outputs and each block's stage vectors (a
+    // composed block's tap reads them). The stage matrices are rebuilt from the controls on the next sample.
+    for (auto& stage : lobattoHalfBands_) stage.reset();
+    lobattoMidOut_ = 0.0;
+    std::fill(lobattoMacroMid_.begin(), lobattoMacroMid_.end(), 0.0);
+    for (auto& lob : lobatto_) {
+        for (LobattoStage* stage : { &lob.mid, &lob.end }) {
+            std::fill(stage->x.begin(), stage->x.end(), 0.0);
+            stage->needFull = true;
+        }
+        lob.controlGen = 0;
+    }
     for (auto& s : blockStates_) {
         std::fill(s.begin(), s.end(), 0.0);
     }
@@ -2626,6 +2690,7 @@ void Engine::reset() {
     // as `prepare()` does. Without this, `reset()` would replay collapsing orders
     // while `droppedScheduleBlocks()` still reported them dropped.
     settlePivotOrders();
+    if (!lobatto_.empty()) primeLobattoOutput();
 }
 
 void Engine::setControl(std::string_view controlId, double position) {
@@ -2696,7 +2761,7 @@ void Engine::setControl(std::string_view controlId, double position) {
                         auto lIt = composedLines_.find(composedStateKey(block.id, posIdx));
                         if (lIt == composedLines_.end()) continue;
                         for (auto& [_, line] : lIt->second) {
-                            line.targetLengthSamples = std::max(0.0, delaySec * options_.sampleRate);
+                            line.targetLengthSamples = std::max(0.0, delaySec * composedRate());
                         }
                     }
                 }
@@ -6090,7 +6155,7 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
     auto& scratch = blockScratch_[blockIdx];
     auto& state = blockStates_[blockIdx];
     auto& previous = blockOperatingPoints_[blockIdx];
-    double dt = 1.0 / options_.sampleRate;
+    double dt = mnaDtOverride_ > 0.0 ? mnaDtOverride_ : 1.0 / options_.sampleRate;
 
     std::fill(scratch.opampHistory.begin(), scratch.opampHistory.end(), OpAmpHistory{});
 
@@ -6356,7 +6421,7 @@ void Engine::initialiseClockedLine(ComposedLine& line, double dsNow) {
     // so a static delay is law * fs samples after its write. Mirrors
     // `ReferenceRuntime.initialiseClockedLine`.
     double requested = std::isfinite(dsNow)
-        ? std::round(dsNow * options_.sampleRate)
+        ? std::round(dsNow * composedRate())
         : static_cast<double>(capacity);
     int32_t initial = std::min(capacity, static_cast<int32_t>(std::max(2.0, requested)));
     st.initialized = true;
@@ -6465,7 +6530,7 @@ void Engine::processComposedBlock(size_t blockIdx) {
     const auto& position = block.positions[static_cast<size_t>(posIdx)];
     if (static_cast<size_t>(posIdx) >= scratch.composedLineMaps.size() ||
         scratch.composedLineMaps[static_cast<size_t>(posIdx)] == nullptr) return;
-    double sampleRate = options_.sampleRate > 0.0 ? options_.sampleRate : 48000.0;
+    double sampleRate = composedRate() > 0.0 ? composedRate() : 48000.0;
 
     // Reused publish buffer, sized to the widest position at prepare (was a per-sample vector).
     // The bounds check still uses this position's op count, exactly as before.
@@ -6761,8 +6826,8 @@ void Engine::processComposedBlock(size_t blockIdx) {
                 st.phaseRing[line.writeIndex] = st.phase;
                 st.writeAbs += 1;
                 double ds = st.pendingSeconds;
-                if (std::isfinite(ds) && ds > 0.0 && options_.sampleRate > 0.0) {
-                    st.phase += 1.0 / (ds * options_.sampleRate);
+                if (std::isfinite(ds) && ds > 0.0 && composedRate() > 0.0) {
+                    st.phase += 1.0 / (ds * composedRate());
                 }
             }
             line.writeIndex = (line.writeIndex + 1) % line.capacity;
@@ -6906,6 +6971,8 @@ double Engine::solveSubSample(double subInput) {
             processComposedBlock(bIdx);
         } else {
             double out = processMnaBlock(bIdx, subInput);
+            mnaSolves_++;
+            if (!lastConverged_) heldSolves_++;
             if (block.outputNode.has_value()) {
                 result = out;
             }
@@ -6968,11 +7035,465 @@ double Engine::processResampledSample(double sample) {
     return (*hi)[0];
 }
 
+// ---- Lobatto IIIA integrator --------------------------------------------
+// The C++ port of `ReferenceRuntime.processBlockLobatto` with integrator "lobatto3a-tri-dec-op".
+// See that function for the equations. Anything changed here is changed there first.
+
+void Engine::prepareLobatto() {
+    if (oversample_ != 1) throw std::runtime_error("the lobatto integrator is a factor-1 integrator");
+    const double T = 1.0 / options_.sampleRate;
+    lobatto_.assign(program_.blocks.size(), LobattoBlock{});
+    for (size_t bIdx = 0; bIdx < program_.blocks.size(); ++bIdx) {
+        const auto& block = program_.blocks[bIdx];
+        if (block.kind == BlockKind::Composed) continue;
+        auto& scratch = blockScratch_[bIdx];
+        auto& lob = lobatto_[bIdx];
+        if (scratch.eliminate) throw std::runtime_error("the lobatto integrator does not handle pre-eliminated blocks");
+        size_t capacitors = 0;
+        for (const auto& stamp : block.stamps) {
+            if (stamp.kind == StampKind::Inductor || stamp.kind == StampKind::SpringReverb) {
+                throw std::runtime_error("the lobatto integrator does not handle inductors or spring tanks");
+            }
+            if (stamp.kind == StampKind::Capacitor) ++capacitors;
+        }
+        for (int32_t sIdx : scratch.sampleLinearStampIndices) {
+            const auto& stamp = block.stamps[static_cast<size_t>(sIdx)];
+            if (stamp.kind == StampKind::Capacitor) {
+                lob.caps.push_back(LobattoCap{ stamp.a, stamp.b, stamp.stateIndex, stamp.farads / T });
+            } else {
+                lob.plainSampleStamps.push_back(sIdx);
+            }
+        }
+        if (lob.caps.size() != capacitors) throw std::runtime_error("the lobatto integrator expects every capacitor in the per-sample set");
+        // The op-amp dominant pole is stepped over half a sample at each stage.
+        for (int32_t sIdx : scratch.opampStampIndices) {
+            const auto& stamp = block.stamps[static_cast<size_t>(sIdx)];
+            const double alpha = opAmpPoleAlpha(stamp.openLoopGain, opAmpGainBandwidthHz(stamp), T / 2.0, options_.sampleRate);
+            scratch.opampAlpha[static_cast<size_t>(sIdx)] = alpha;
+            scratch.opampLinearWidth[static_cast<size_t>(sIdx)] =
+                opAmpHalfSwing(*stamp.railHigh, *stamp.railLow) / (alpha * stamp.openLoopGain);
+        }
+        lob.diodeHistory = scratch.diodeHistory;
+        lob.bjtHistory = scratch.bjtHistory;
+        lob.triodeHistory = scratch.triodeHistory;
+        lob.opampHistory = scratch.opampHistory;
+        lob.fetHistory = scratch.fetHistory;
+        const size_t opamps = scratch.opampStampIndices.size();
+        lob.rawStart.assign(opamps, 0.0);
+        lob.midRaw.assign(opamps, 0.0);
+        lob.midPoint.assign(opamps, 0.0);
+        lob.endShape.assign(opamps, 0.0);
+        const size_t n = static_cast<size_t>(scratch.size);
+        for (LobattoStage* stage : { &lob.mid, &lob.end }) {
+            stage->sampleMatrix = scratch.baseMatrix;
+            stage->sampleRhs = scratch.baseRhs;
+            stage->matrix = scratch.baseMatrix;
+            stage->rhs = scratch.baseRhs;
+            stage->x.assign(n, 0.0);
+            stage->next.assign(n, 0.0);
+            stage->needFull = true;
+        }
+        lob.controlGen = 0;
+    }
+    const ResampleStageSpec spec = resampleStageSpec(0);
+    const std::vector<double> prototype = designHalfBand2x(spec.taps, spec.beta);
+    lobattoHalfBands_.reserve(2);
+    lobattoHalfBands_.emplace_back(prototype);
+    lobattoHalfBands_.emplace_back(prototype);
+    {
+        std::vector<size_t> orderPos(program_.blocks.size(), program_.blocks.size());
+        for (size_t k = 0; k < orderedBlockIndices_.size(); ++k) orderPos[orderedBlockIndices_[k]] = k;
+        for (size_t bIdx = 0; bIdx < program_.blocks.size(); ++bIdx) {
+            if (program_.blocks[bIdx].kind == BlockKind::Composed) continue;
+            auto& fresh = lobatto_[bIdx].midFreshPublishers;
+            for (const auto& stamp : program_.blocks[bIdx].stamps) {
+                if (stamp.kind != StampKind::MacroAudioSource || stamp.macroBlockIndex < 0) continue;
+                const size_t p = static_cast<size_t>(stamp.macroBlockIndex);
+                if (p >= orderPos.size() || orderPos[p] >= orderPos[bIdx]) continue;
+                if (std::find(fresh.begin(), fresh.end(), p) == fresh.end()) fresh.push_back(p);
+            }
+        }
+    }
+    lobattoMidOut_ = 0.0;
+    lobattoHostT_ = T;
+    lobattoMacroMid_.assign(program_.blocks.size(), 0.0);
+    mnaDtOverride_ = 0.0;
+    resampleLatencyHost_ = cascadeLatencyHostSamples(1);
+}
+
+void Engine::assembleLobattoSampleMatrices(size_t blockIdx, double uMid, double uEnd, double tStart, double T) {
+    auto& scratch = blockScratch_[blockIdx];
+    auto& lob = lobatto_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    const int32_t size = scratch.size;
+
+    const bool controlsRebuilt = lob.controlGen != static_cast<uint64_t>(controlGeneration_);
+    if (controlsRebuilt) {
+        scratch.controlMatrix = scratch.baseMatrix;
+        scratch.controlRhs = scratch.baseRhs;
+        std::vector<double> emptyState(block.stateCount * 2 + 16, 0.0);
+        std::vector<double> emptySolution(size, 0.0);
+        for (int32_t cIdx : scratch.controlStampIndices) {
+            applyStamp(block.stamps[cIdx], scratch.controlMatrix.data(), scratch.controlRhs.data(), size, block, T,
+                       emptyState, emptySolution.data(), 0.0, false, 1.0, static_cast<int32_t>(blockIdx), cIdx);
+        }
+        for (int32_t col = 0; col < size; ++col) scratch.controlMatrix[col] = 0.0;
+        scratch.controlMatrix[0] = 1.0;
+        scratch.controlRhs[0] = 0.0;
+        lob.controlGen = static_cast<uint64_t>(controlGeneration_);
+    }
+
+    for (int32_t which = 0; which < 2; ++which) {
+        LobattoStage& stage = which == 0 ? lob.mid : lob.end;
+        if (controlsRebuilt || scratch.touchedSampleMatrixOffsets.empty()) {
+            stage.sampleMatrix = scratch.controlMatrix;
+            stage.sampleRhs = scratch.controlRhs;
+            stage.needFull = true;
+        } else {
+            for (int32_t off : scratch.touchedSampleMatrixOffsets) stage.sampleMatrix[off] = scratch.controlMatrix[off];
+            for (int32_t row : scratch.touchedSampleRhsRows) stage.sampleRhs[row] = scratch.controlRhs[row];
+        }
+        timeSeconds_ = which == 0 ? tStart + T / 2.0 : tStart + T;
+        // A composed block's output reaches this block through a macro-audio-source stamp, which reads `macroOut_`
+        // (the end-stage value). The mid stage reads the mid-pass value of a composed block that ran before this block.
+        if (which == 0) for (size_t pub : lob.midFreshPublishers) std::swap(macroOut_[pub], lobattoMacroMid_[pub]);
+        for (int32_t sIdx : lob.plainSampleStamps) {
+            applyStamp(block.stamps[sIdx], stage.sampleMatrix.data(), stage.sampleRhs.data(), size, block, T,
+                       state, previous.data(), which == 0 ? uMid : uEnd, false, 1.0, static_cast<int32_t>(blockIdx), sIdx);
+        }
+        if (which == 0) for (size_t pub : lob.midFreshPublishers) std::swap(macroOut_[pub], lobattoMacroMid_[pub]);
+        double* matrix = stage.sampleMatrix.data();
+        double* rhs = stage.sampleRhs.data();
+        for (const LobattoCap& cap : lob.caps) {
+            const double vn = state[cap.state];
+            const double iN = state[cap.state + 1];
+            // Mid diagonal block 3g (triangular iteration matrix), end diagonal block 4g.
+            stampConductance(matrix, size, cap.a, cap.b, (which == 0 ? 3.0 : 4.0) * cap.g);
+            const double src = which == 0 ? 2.5 * cap.g * vn + 0.5 * iN : -(4.0 * cap.g * vn + iN);
+            rhs[cap.a] += src;
+            rhs[cap.b] -= src;
+        }
+        for (int32_t col = 0; col < size; ++col) matrix[col] = 0.0;
+        matrix[0] = 1.0;
+        rhs[0] = 0.0;
+    }
+}
+
+void Engine::stampLobattoStage(size_t blockIdx, LobattoStage& stage, int32_t iter, double input, double T) {
+    auto& scratch = blockScratch_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    const int32_t size = scratch.size;
+    if (stage.needFull || !scratch.canUseSelectiveMatrixCopy) {
+        std::memcpy(stage.matrix.data(), stage.sampleMatrix.data(), static_cast<size_t>(size) * size * sizeof(double));
+        stage.needFull = false;
+    } else {
+        const auto& offsets = iter == 0 ? scratch.touchedUnionMatrixOffsets : scratch.touchedNonlinearMatrixOffsets;
+        for (int32_t off : offsets) stage.matrix[off] = stage.sampleMatrix[off];
+    }
+    std::memcpy(stage.rhs.data(), stage.sampleRhs.data(), static_cast<size_t>(size) * sizeof(double));
+    for (int32_t sIdx : scratch.nonlinearStampIndices) {
+        applyStamp(block.stamps[sIdx], stage.matrix.data(), stage.rhs.data(), size, block, T, state,
+                   stage.x.data(), input, false, 1.0, static_cast<int32_t>(blockIdx), sIdx);
+    }
+}
+
+void Engine::solveLobattoStage(size_t blockIdx, LobattoStage& stage) {
+    auto& scratch = blockScratch_[blockIdx];
+    const auto& block = program_.blocks[blockIdx];
+    const int32_t size = scratch.size;
+    for (int32_t col = 0; col < size; ++col) stage.matrix[col] = 0.0;
+    stage.matrix[0] = 1.0;
+    stage.rhs[0] = 0.0;
+    double* next = stage.next.data();
+    if (block.sparseSchedule.has_value() && !scratch.sparseAbandoned) {
+        scheduleSolves_++;
+        const SparseSchedule& active = scratch.repivotedSchedule.has_value() ? *scratch.repivotedSchedule : *block.sparseSchedule;
+        bool ok = false;
+        if (scratch.generatedKernel != nullptr) {
+            const int32_t* __restrict offsets = active.gatherOffsets.data();
+            double* __restrict values = scratch.sparseValues.data();
+            for (int32_t slot = 0; slot < active.slots; ++slot) values[slot] = stage.matrix[static_cast<size_t>(offsets[slot])];
+            std::memcpy(scratch.sparseScratchRhs.data(), stage.rhs.data(), static_cast<size_t>(size) * sizeof(double));
+            ok = scratch.generatedKernel(values, scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next, SCHEDULE_PIVOT_FLOOR);
+            if (ok) kernelSolves_++;
+        } else {
+            ok = runSparseSchedule(active, stage.matrix.data(), stage.rhs.data(), scratch.sparseValues.data(),
+                                   scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next);
+        }
+        if (ok) return;
+        scheduleFallbacks_++;
+    }
+    solveDense(stage.matrix.data(), stage.rhs.data(), size, scratch.denseRowOrder.data(), next);
+    stage.needFull = true; // dense elimination overwrites the whole matrix
+}
+
+double Engine::processMnaBlockLobatto(size_t blockIdx, double uMid, double uEnd) {
+    const auto& block = program_.blocks[blockIdx];
+    auto& scratch = blockScratch_[blockIdx];
+    auto& lob = lobatto_[blockIdx];
+    auto& state = blockStates_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    const int32_t size = scratch.size;
+    const double T = 1.0 / options_.sampleRate;
+    const double tStart = static_cast<double>(elapsedSamples_) * T;
+    const size_t opamps = scratch.opampStampIndices.size();
+
+    // Both stages start from the previous end stage's limiter histories; the op-amp's is cleared.
+    std::fill(scratch.opampHistory.begin(), scratch.opampHistory.end(), OpAmpHistory{});
+    std::fill(lob.opampHistory.begin(), lob.opampHistory.end(), OpAmpHistory{});
+    for (int32_t sIdx : scratch.nonlinearStampIndices) {
+        const size_t s = static_cast<size_t>(sIdx);
+        switch (block.stamps[s].kind) {
+            case StampKind::Diode: lob.diodeHistory[s] = scratch.diodeHistory[s]; break;
+            case StampKind::Bjt: lob.bjtHistory[s] = scratch.bjtHistory[s]; break;
+            case StampKind::Fet: lob.fetHistory[s] = scratch.fetHistory[s]; break;
+            case StampKind::Triode:
+            case StampKind::Pentode: lob.triodeHistory[s] = scratch.triodeHistory[s]; break;
+            default: break;
+        }
+    }
+    auto swapHistories = [&]() {
+        scratch.diodeHistory.swap(lob.diodeHistory);
+        scratch.bjtHistory.swap(lob.bjtHistory);
+        scratch.triodeHistory.swap(lob.triodeHistory);
+        scratch.opampHistory.swap(lob.opampHistory);
+        scratch.fetHistory.swap(lob.fetHistory);
+    };
+    // What each railed op-amp row did at the stamp just made (the histories of that stage must be in).
+    auto recordOpamps = [&](const std::vector<double>& x, bool midStage) {
+        for (size_t k = 0; k < opamps; ++k) {
+            const size_t s = static_cast<size_t>(scratch.opampStampIndices[k]);
+            const auto& stamp = block.stamps[s];
+            const auto& h = scratch.opampHistory[s];
+            const double alpha = scratch.opampAlpha[s];
+            const double halfSwing = opAmpHalfSwing(*stamp.railHigh, *stamp.railLow);
+            const double raw = boundOpAmpRaw(alpha * stamp.openLoopGain * h.differential + (1.0 - alpha) * scratch.opampRawState[s], halfSwing);
+            if (midStage) {
+                const double offset = opAmpOffsetVolts(stamp);
+                const double pin = x[stamp.plus] - x[stamp.minus];
+                const double rawDiff = offset == 0.0 ? pin : pin + offset;
+                const bool limited = std::abs(h.step) > h.cap;
+                lob.midRaw[k] = raw;
+                lob.midPoint[k] = (limited ? h.differential : rawDiff) - offset;
+            } else {
+                lob.endShape[k] = tanhOneExp(raw / halfSwing);
+            }
+        }
+    };
+
+    assembleLobattoSampleMatrices(blockIdx, uMid, uEnd, tStart, T);
+    std::copy(previous.begin(), previous.end(), lob.mid.x.begin());
+    std::copy(previous.begin(), previous.end(), lob.end.x.begin());
+
+    bool converged = false;
+    int32_t used = 0;
+    double worstDelta = 0.0;
+    bool lastLimited = false;
+    for (int32_t iter = 0; iter < options_.maxNewtonIterations; ++iter) {
+        used = iter + 1;
+        // Mid stage.
+        timeSeconds_ = tStart + T / 2.0;
+        limitedIterate_ = false;
+        swapHistories();
+        stampLobattoStage(blockIdx, lob.mid, iter, uMid, T);
+        recordOpamps(lob.mid.x, true);
+        swapHistories();
+        const bool limitedMid = limitedIterate_;
+        {
+            // Move (J - J_tri) x_old to the right, so the fixed point is the coupled method's.
+            double* rhs = lob.mid.rhs.data();
+            const double* xm = lob.mid.x.data();
+            const double* xe = lob.end.x.data();
+            for (const LobattoCap& cap : lob.caps) {
+                const double v = cap.g * (xm[cap.a] - xm[cap.b]) - 0.5 * cap.g * (xe[cap.a] - xe[cap.b]);
+                rhs[cap.a] += v;
+                rhs[cap.b] -= v;
+            }
+        }
+        solveLobattoStage(blockIdx, lob.mid);
+        // End stage: the op-amp pole steps on from the mid stage's raw output.
+        for (size_t k = 0; k < opamps; ++k) {
+            const size_t s = static_cast<size_t>(scratch.opampStampIndices[k]);
+            lob.rawStart[k] = scratch.opampRawState[s];
+            scratch.opampRawState[s] = lob.midRaw[k];
+        }
+        timeSeconds_ = tStart + T;
+        limitedIterate_ = false;
+        stampLobattoStage(blockIdx, lob.end, iter, uEnd, T);
+        recordOpamps(lob.end.x, false);
+        for (size_t k = 0; k < opamps; ++k) {
+            scratch.opampRawState[static_cast<size_t>(scratch.opampStampIndices[k])] = lob.rawStart[k];
+        }
+        const bool limitedEnd = limitedIterate_;
+        {
+            double* rhs = lob.end.rhs.data();
+            const double* nm = lob.mid.next.data();
+            for (const LobattoCap& cap : lob.caps) {
+                const double v = 8.0 * cap.g * (nm[cap.a] - nm[cap.b]);
+                rhs[cap.a] += v;
+                rhs[cap.b] -= v;
+            }
+            for (size_t k = 0; k < opamps; ++k) {
+                const size_t s = static_cast<size_t>(scratch.opampStampIndices[k]);
+                const auto& stamp = block.stamps[s];
+                const double alpha = scratch.opampAlpha[s];
+                if (!(std::abs(lob.midRaw[k]) < OPAMP_SATURATION_BAND * opAmpHalfSwing(*stamp.railHigh, *stamp.railLow))) continue;
+                const double cross = (1.0 - lob.endShape[k] * lob.endShape[k]) * (1.0 - alpha) * alpha * stamp.openLoopGain;
+                rhs[block.nodeCount + stamp.sourceIndex] += cross * (nm[stamp.plus] - nm[stamp.minus] - lob.midPoint[k]);
+            }
+        }
+        solveLobattoStage(blockIdx, lob.end);
+
+        swapHistories();
+        const double dm = opAmpStepDamping(blockIdx, lob.mid.x.data(), lob.mid.next.data(), T / 2.0, false);
+        swapHistories();
+        const double de = opAmpStepDamping(blockIdx, lob.end.x.data(), lob.end.next.data(), T / 2.0, false);
+        const double damping = std::min(dm, de);
+        if (damping < 1.0) {
+            for (int32_t i = 0; i < size; ++i) {
+                lob.mid.next[i] = lob.mid.x[i] + damping * (lob.mid.next[i] - lob.mid.x[i]);
+                lob.end.next[i] = lob.end.x[i] + damping * (lob.end.next[i] - lob.end.x[i]);
+            }
+        }
+        double deltaMid = 0.0, deltaEnd = 0.0;
+        int32_t worst = -1;
+        const bool okMid = convergencePass(lob.mid.next.data(), lob.mid.x.data(), size, deltaMid, worst);
+        const bool okEnd = convergencePass(lob.end.next.data(), lob.end.x.data(), size, deltaEnd, worst);
+        worstDelta = std::max(deltaMid, deltaEnd);
+        lastLimited = limitedMid || limitedEnd;
+        lob.mid.x.swap(lob.mid.next);
+        lob.end.x.swap(lob.end.next);
+        if (okMid && okEnd && !limitedMid && !limitedEnd) {
+            converged = true;
+            break;
+        }
+    }
+
+    lastIterationCount_ = used;
+    lastConverged_ = converged;
+    lobattoLastDelta_ = worstDelta;
+    lobattoLastLimited_ = lastLimited;
+    totalIterations_ += used;
+    if (used > maxIterationsObserved_) maxIterationsObserved_ = used;
+
+    const bool hasOut = block.outputNode.has_value() && *block.outputNode < size;
+    const double held = hasOut ? previous[*block.outputNode] : 0.0;
+    lobattoMidOut_ = held;
+    const bool finiteSolution = isAllFinite(lob.mid.x) && isAllFinite(lob.end.x);
+    if (!finiteSolution || (!converged && !(worstDelta < lobattoAcceptDelta_))) {
+        // Rescue: the sample is solved again as two trapezoid steps of T/2 (the 2x solver's own sub-steps, with its
+        // whole retry ladder), from the state this attempt left untouched. Nothing was written to `state`,
+        // `previous` or the op-amp pole state above.
+        lobattoFallbacks_++;
+        double midOut = held, endOut = held;
+        lobattoSolveHalfStep(blockIdx, uMid, uEnd, tStart, midOut, endOut);
+        lobattoMidOut_ = midOut;
+        return endOut;
+    }
+
+    const double* xm = lob.mid.x.data();
+    const double* xe = lob.end.x.data();
+    for (const LobattoCap& cap : lob.caps) {
+        const double vn = state[cap.state];
+        const double iN = state[cap.state + 1];
+        const double vm = xm[cap.a] - xm[cap.b];
+        const double ve = xe[cap.a] - xe[cap.b];
+        state[cap.state] = ve;
+        state[cap.state + 1] = cap.g * (-8.0 * vm + 4.0 * ve + 4.0 * vn) + iN;
+    }
+    for (int32_t sIdx : scratch.opampStampIndices) {
+        const size_t s = static_cast<size_t>(sIdx);
+        const auto& stamp = block.stamps[s];
+        const double alpha = scratch.opampAlpha[s];
+        const double offset = opAmpOffsetVolts(stamp);
+        const double halfSwing = opAmpHalfSwing(*stamp.railHigh, *stamp.railLow);
+        for (const double* x : { xm, xe }) {
+            const double pin = x[stamp.plus] - x[stamp.minus];
+            const double differential = offset == 0.0 ? pin : pin + offset;
+            scratch.opampRawState[s] = boundOpAmpRaw(alpha * stamp.openLoopGain * differential + (1.0 - alpha) * scratch.opampRawState[s], halfSwing);
+        }
+    }
+    previous = lob.end.x;
+    if (!converged) {
+        lobattoAccepted_++; // iteration-capped but its last update was below lobattoAcceptDelta_: kept as the answer
+        lastConverged_ = true;
+    }
+    lobattoMidOut_ = hasOut ? xm[*block.outputNode] : 0.0;
+    return hasOut ? xe[*block.outputNode] : 0.0;
+}
+
+// The sample solved as the 2x trapezoid solver would: two steps of T/2 with the host input at the mid and end of
+// the sample, each through `processMnaBlock` and its rescue ladder. `previous` and `state` end at the sample's end.
+// The mid-stage solution is copied into the Lobatto mid vector, where the composed blocks' taps read it.
+bool Engine::lobattoSolveHalfStep(size_t blockIdx, double uMid, double uEnd, double tStart, double& midOut, double& endOut) {
+    const auto& block = program_.blocks[blockIdx];
+    auto& scratch = blockScratch_[blockIdx];
+    auto& previous = blockOperatingPoints_[blockIdx];
+    auto& lob = lobatto_[blockIdx];
+    const double T = lobattoHostT_;
+    seedLimiterHistoriesFrom(scratch, block, previous);
+    mnaDtOverride_ = T / 2.0;
+    timeSeconds_ = tStart + T / 2.0;
+    midOut = processMnaBlock(blockIdx, uMid);
+    const bool okMid = lastConverged_;
+    std::copy(previous.begin(), previous.end(), lob.mid.x.begin());
+    timeSeconds_ = tStart + T;
+    endOut = processMnaBlock(blockIdx, uEnd);
+    const bool okEnd = lastConverged_;
+    mnaDtOverride_ = 0.0;
+    lastConverged_ = okMid && okEnd;
+    return lastConverged_;
+}
+
+// A composed block runs once per stage, at the stage rate (`composedRate()`), so a delay line or filter sees the
+// two-per-sample signal the 2x solver gives it and nothing is held across the sample. Each pass reads the tap block's
+// solution for its own stage, and the mid pass's output is kept for the blocks that read it at their mid stage.
+void Engine::lobattoRunComposedStages(size_t blockIdx) {
+    const auto& block = program_.blocks[blockIdx];
+    const double T = lobattoHostT_;
+    const double tStart = static_cast<double>(elapsedSamples_) * T;
+    const int32_t inIdx = blockScratch_[blockIdx].audioInBlockIdx;
+    const bool swapTap = block.audioIn.has_value() && inIdx >= 0 && static_cast<size_t>(inIdx) < lobatto_.size() &&
+                         !lobatto_[static_cast<size_t>(inIdx)].mid.x.empty() &&
+                         lobatto_[static_cast<size_t>(inIdx)].mid.x.size() == blockOperatingPoints_[static_cast<size_t>(inIdx)].size();
+    if (swapTap) blockOperatingPoints_[static_cast<size_t>(inIdx)].swap(lobatto_[static_cast<size_t>(inIdx)].mid.x);
+    timeSeconds_ = tStart + T / 2.0;
+    processComposedBlock(blockIdx);
+    if (swapTap) blockOperatingPoints_[static_cast<size_t>(inIdx)].swap(lobatto_[static_cast<size_t>(inIdx)].mid.x);
+    lobattoMacroMid_[blockIdx] = macroOut_[blockIdx];
+    timeSeconds_ = tStart + T;
+    processComposedBlock(blockIdx);
+}
+
+double Engine::processLobattoSample(double sample) {
+    double pair[2];
+    lobattoHalfBands_[0].interpolate(sample, pair, 0);
+    double result = 0.0;
+    for (size_t bIdx : orderedBlockIndices_) {
+        const auto& block = program_.blocks[bIdx];
+        if (block.kind == BlockKind::Composed) {
+            lobattoRunComposedStages(bIdx);
+            continue;
+        }
+        const double out = processMnaBlockLobatto(bIdx, pair[0], pair[1]);
+        mnaSolves_++;
+        if (!lastConverged_) heldSolves_++;
+        if (block.outputNode.has_value()) result = lobattoHalfBands_[1].decimate(lobattoMidOut_, out);
+    }
+    elapsedSamples_++;
+    return result;
+}
+
 double Engine::processSample(double inputSample) {
     if (!prepared_) return 0.0;
 
     double result;
-    if (resampleUp_.empty()) {
+    if (!lobatto_.empty()) {
+        result = processLobattoSample(inputSample);
+    } else if (resampleUp_.empty()) {
         result = processHeldSample(inputSample);
     } else {
         result = processResampledSample(inputSample);

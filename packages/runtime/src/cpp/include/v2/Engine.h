@@ -29,6 +29,23 @@ struct EngineOptions {
      * the factor. Values below 1 clamp to 1, mirroring `ReferenceRuntime`.
      */
     int32_t oversample = 1;
+    /**
+     * The Lobatto IIIA integrator runs at factor 1 (resolved by `prepare()`, see `lobattoAuto`): 3 stages solved as two
+     * block-triangular solves per Newton iteration, both stage outputs through the 2x output half-band, the op-amp pole
+     * stepped twice per sample, composed blocks run once per stage at twice the host rate (`composedRate()`), each
+     * reading the stage's own tap and feeding the stage's own macro-audio-source. The C++ port of the integrator in
+     * `reference-runtime.ts`. Refuses inductors, spring tanks and pre-eliminated blocks. A sample whose solve does not
+     * converge is kept when its last Newton update is under 0.05 V, otherwise solved again as two half-step trapezoid
+     * steps through the engine's rescue ladder, not held.
+     */
+    bool lobatto = false;
+    /**
+     * `prepare()` resolves the integrator itself (the default). A program Lobatto can take (`Engine::lobattoCapable`:
+     * factor 1, no pre-eliminated block, no inductor, no spring tank) runs Lobatto; any other program, and any factor
+     * above 1, runs the trapezoid, with no refusal. false = take `lobatto` as given (true refuses a program Lobatto
+     * cannot take; false is the plain trapezoid, the cheap rung of the player's quality-versus-time ladder).
+     */
+    bool lobattoAuto = true;
 };
 
 struct TriodeHistory {
@@ -398,6 +415,38 @@ struct BlockScratch {
 };
 
 
+// One stage (mid-sample or end-of-sample) of a Lobatto block.
+struct LobattoStage {
+    std::vector<double> sampleMatrix, sampleRhs, matrix, rhs, x, next;
+    bool needFull = true;
+};
+
+struct LobattoCap {
+    int32_t a;
+    int32_t b;
+    int32_t state;
+    double g; // C / T
+};
+
+struct LobattoBlock {
+    LobattoStage mid, end;
+    std::vector<LobattoCap> caps;
+    std::vector<int32_t> plainSampleStamps; // per-sample linear stamps other than capacitors
+    // Composed blocks that run before this block in the sample and feed it through a macro-audio-source: its mid stage
+    // reads their mid-pass output. Any other publisher (one that runs after this block, i.e. a loop through this block)
+    // is read at its latest value, the previous sample's end pass, a half sample old at the mid stage.
+    std::vector<size_t> midFreshPublishers;
+    // The mid stage's own limiter histories; the end stage uses the block scratch's.
+    std::vector<double> diodeHistory;
+    std::vector<std::pair<double, double>> bjtHistory;
+    std::vector<TriodeHistory> triodeHistory;
+    std::vector<OpAmpHistory> opampHistory;
+    std::vector<FetHistory> fetHistory;
+    // Per railed op-amp, indexed like `BlockScratch::opampStampIndices`.
+    std::vector<double> rawStart, midRaw, midPoint, endShape;
+    uint64_t controlGen = 0;
+};
+
 class Engine {
 public:
     Engine();
@@ -407,6 +456,8 @@ public:
     bool loadProgramJson(std::string_view json, std::string* error = nullptr);
 
     void prepare(const EngineOptions& options = EngineOptions{});
+    /** Whether the prepared engine is running the Lobatto integrator (false before `prepare()`). */
+    bool lobattoActive() const { return prepared_ && options_.lobatto; }
     void reset();
 
     void setControl(std::string_view controlId, double position);
@@ -463,6 +514,9 @@ public:
      * latency by construction. At 2x/4x/8x this is 19.5/26.25/28.625 host
      * samples for the stage-specific half-band cascade.
      */
+    // The rate composed blocks (delay lines, filters, clocks) run at. Equal to the solver rate, except under
+    // the Lobatto integrator, where each host sample is solved as two stages and the composed blocks run once per stage.
+    double composedRate() const { return options_.lobatto && oversample_ == 1 ? 2.0 * options_.sampleRate : options_.sampleRate; }
     double oversampleLatency() const { return prepared_ ? resampleLatencyHost_ : -1.0; }
     const std::vector<double>& operatingPoint(size_t blockIdx) const { return blockOperatingPoints_[blockIdx]; }
     const std::vector<double>& blockState(size_t blockIdx) const { return blockStates_[blockIdx]; }
@@ -489,6 +543,13 @@ public:
      */
     int64_t scheduleSolves() const { return scheduleSolves_; }
     int64_t scheduleFallbacks() const { return scheduleFallbacks_; }
+    // MNA block solves, and those that ended not converged (output held).
+    int64_t mnaSolves() const { return mnaSolves_; }
+    int64_t heldSolves() const { return heldSolves_; }
+    int64_t lobattoFallbacks() const { return lobattoFallbacks_; }
+    int64_t lobattoAccepted() const { return lobattoAccepted_; }
+    double lobattoLastDelta() const { return lobattoLastDelta_; }     // diagnostic: last Lobatto sample's worst Newton delta
+    int32_t lobattoLastLimited() const { return lobattoLastLimited_ ? 1 : 0; } // diagnostic: its last iterate was limiter-damped
     /** Solves that took the generated straight-line kernel instead of the interpreter. */
     int64_t kernelSolves() const { return kernelSolves_; }
     /**
@@ -588,6 +649,16 @@ private:
     int32_t maxIterationsObserved_ = 0;
     int64_t scheduleSolves_ = 0;
     int64_t scheduleFallbacks_ = 0;
+    int64_t mnaSolves_ = 0;
+    int64_t heldSolves_ = 0;
+    // An iteration-capped finite Lobatto solve whose last Newton update is below this (volts) is kept as the answer
+    // instead of being re-solved by the half-step ladder; 0.05 is the constant processMnaBlock already uses to keep a
+    // sample's state.
+    static constexpr double lobattoAcceptDelta_ = 0.05;
+    int64_t lobattoAccepted_ = 0;
+    double lobattoLastDelta_ = 0.0;
+    bool lobattoLastLimited_ = false;
+    int64_t lobattoFallbacks_ = 0; // Lobatto samples re-solved as two half-step trapezoid steps
     int64_t kernelSolves_ = 0;
     int64_t predictorSeeds_ = 0;
     int64_t oneIterationSolves_ = 0;
@@ -893,6 +964,27 @@ private:
         double* outRhs,
         bool matrixCurrent
     );
+
+    // 
+    void prepareLobatto();
+    void prepareResolved(const EngineOptions& options);
+    /** The three refusals of `prepareLobatto` that depend on the program alone, as a test that does not throw. */
+    bool lobattoCapable() const;
+    // Start the output half-band from the circuit's resting level (the operating point just solved).
+    void primeLobattoOutput();
+    double processLobattoSample(double sample);
+    double processMnaBlockLobatto(size_t blockIdx, double uMid, double uEnd);
+    void assembleLobattoSampleMatrices(size_t blockIdx, double uMid, double uEnd, double tStart, double T);
+    void stampLobattoStage(size_t blockIdx, LobattoStage& stage, int32_t iter, double input, double T);
+    void solveLobattoStage(size_t blockIdx, LobattoStage& stage);
+    std::vector<LobattoBlock> lobatto_; // empty unless prepared with the Lobatto integrator
+    std::vector<HalfBandStage2x> lobattoHalfBands_; // [0] input up, [1] output down
+    double lobattoMidOut_ = 0.0;
+    double mnaDtOverride_ = 0.0;               // nonzero: processMnaBlock steps by this dt (the half-step fallback)
+    double lobattoHostT_ = 0.0;                // host sample period; options_.sampleRate is the stage rate (2x host)
+    std::vector<double> lobattoMacroMid_;      // each composed block's output at the mid stage (macroOut_ holds the end stage)
+    bool lobattoSolveHalfStep(size_t blockIdx, double uMid, double uEnd, double tStart, double& midOut, double& endOut);
+    void lobattoRunComposedStages(size_t blockIdx);
 };
 
 } // namespace vessel_dsp::v2

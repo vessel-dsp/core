@@ -21,6 +21,7 @@ import {
 } from "../src/resample";
 import { getV2WasmModule, V2WasmEngine } from "../src/v2-wasm-engine";
 import { WASM_SKIP_REASON, wasmBinaryPresent } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 const RATE = 48_000;
 
@@ -147,7 +148,7 @@ describe.skipIf(!wasmBinaryPresent)(
 				RuntimeError,
 			);
 			// Below 1 clamps to the plain path; fractions floor.
-			engine.prepare({ sampleRate: RATE, oversample: 0 });
+			engine.prepare({ ...TRAPEZOID, sampleRate: RATE, oversample: 0 });
 			expect(engine.hostSampleRate()).toBe(RATE);
 			expect(engine.oversampleLatency()).toBe(0);
 			engine.prepare({ sampleRate: RATE, oversample: 2.7 });
@@ -170,7 +171,7 @@ describe.skipIf(!wasmBinaryPresent)(
 				[32, cascadeLatencyHostSamples(5)],
 			] as const) {
 				const engine = await V2WasmEngine.create(program);
-				engine.prepare({ sampleRate: RATE, oversample });
+				engine.prepare({ ...TRAPEZOID, sampleRate: RATE, oversample });
 				expect(engine.hostSampleRate()).toBe(RATE);
 				expect(engine.oversampleLatency()).toBe(latency);
 				engine.destroy();
@@ -392,7 +393,7 @@ describe.skipIf(!wasmBinaryPresent)(
 			const program = programFor(rcLowPass);
 			const renderNative = async (rate: number, hz: number): Promise<number> => {
 				const engine = await V2WasmEngine.create(program);
-				engine.prepare({ sampleRate: rate });
+				engine.prepare({ ...TRAPEZOID, sampleRate: rate });
 				const length = Math.round(rate * 1.0);
 				const source = sine(length, hz, 0.1, rate);
 				const input = Float32Array.from(source);

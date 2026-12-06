@@ -118,6 +118,10 @@ void HalfBandStage2x::interpolate(double x, double* out, size_t at) {
     out[at + 1] = 2.0 * mid;
 }
 
+void HalfBandStage2x::prime(double value) {
+    std::fill(histDown_.begin(), histDown_.end(), value);
+}
+
 double HalfBandStage2x::decimate(double first, double second) {
     for (size_t i = histDown_.size(); i-- > 2;) {
         histDown_[i] = histDown_[i - 2];

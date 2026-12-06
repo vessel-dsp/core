@@ -26,6 +26,7 @@ import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { nonInvertingStage, type StageOptions } from "./non-inverting-stage";
 import { WASM_SKIP_REASON, wasmBinaryPresent } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 const RATE = 48_000;
 const A = 1e5;
@@ -56,14 +57,14 @@ function stage(options: StageOptions, fields: Fields): Program {
 
 type Render = (program: Program, input: Float64Array) => Promise<Float64Array> | Float64Array;
 
-function renderTs(program: Program, input: Float64Array): Float64Array {
+function renderTs(program: Program, input: Float64Array, pin: object = TRAPEZOID): Float64Array {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(RATE, { oversample: 1 });
+	runtime.prepare(RATE, { ...pin, oversample: 1 });
 	return runtime.process(input);
 }
-async function renderWasm(program: Program, input: Float64Array): Promise<Float64Array> {
+async function renderWasm(program: Program, input: Float64Array, pin: object = TRAPEZOID): Promise<Float64Array> {
 	const engine = await V2WasmEngine.create(program);
-	engine.prepare({ sampleRate: RATE, oversample: 1 });
+	engine.prepare({ ...pin, sampleRate: RATE, oversample: 1 });
 	const out = new Float64Array(input.length);
 	for (let i = 0; i < input.length; i += 1) out[i] = engine.processSample(input[i] ?? 0);
 	engine.destroy();
@@ -213,8 +214,8 @@ describe.skipIf(!wasmBinaryPresent)(`the two consoles agree on input imperfectio
 			{ inputBiasPlusAmps: -80e-9, inputBiasMinusAmps: -80e-9, inputOffsetVolts: 0.01 },
 		);
 		const input = sine(0.04, 440, 2400);
-		const ts = renderTs(program, input);
-		const wasm = await renderWasm(program, input);
+		const ts = renderTs(program, input, {});
+		const wasm = await renderWasm(program, input, {});
 		let worst = 0;
 		for (let i = 0; i < input.length; i += 1) worst = Math.max(worst, Math.abs((ts[i] as number) - (wasm[i] as number)));
 		expect(worst).toBeLessThan(1e-9);

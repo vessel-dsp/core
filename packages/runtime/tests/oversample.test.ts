@@ -14,6 +14,7 @@ import {
 	resistorDivider,
 } from "@vessel-dsp/compiler/fixtures/circuits";
 import { ReferenceRuntime } from "../src/reference-runtime";
+import { TRAPEZOID } from "./integrator";
 
 const RATE = 48_000;
 
@@ -187,7 +188,7 @@ describe("solver oversampling", () => {
 			[8, 28.625],
 		] as const) {
 			const runtime = new ReferenceRuntime(program);
-			runtime.prepare(RATE, { oversample });
+			runtime.prepare(RATE, { ...TRAPEZOID, oversample });
 			expect(runtime.oversampleLatency()).toBe(latency);
 		}
 		// A factor that is not a power of two keeps the legacy path: no stages, no latency.

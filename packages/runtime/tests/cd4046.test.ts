@@ -21,6 +21,7 @@ import type { Cd4046FixtureOptions } from "@vessel-dsp/compiler/fixtures/circuit
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { wasmBinaryPresent } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 const FS = 48000;
 const PIN_CAPACITANCE_FARADS = 32e-12;
@@ -77,7 +78,7 @@ function render(
 	inputAt: (sample: number) => number,
 ): { readonly output: Float64Array; readonly milliseconds: number; readonly iterations: number } {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(FS, { maxNewtonIterations: 64, inputSourceOhms: 0 });
+	runtime.prepare(FS, { ...TRAPEZOID, maxNewtonIterations: 64, inputSourceOhms: 0 });
 	const output = new Float64Array(samples);
 	const input = new Float64Array(256);
 	const started = performance.now();
@@ -854,7 +855,7 @@ describe.skipIf(!wasmBinaryPresent)("CD4046B cost", () => {
 		const inputAt = squareInputAt(input, 0, VDD);
 		const reference = render(program, samples, inputAt);
 		const engine = await V2WasmEngine.create(program);
-		engine.prepare({ sampleRate: FS, maxNewtonIterations: 64, inputSourceOhms: 0 });
+		engine.prepare({ ...TRAPEZOID, sampleRate: FS, maxNewtonIterations: 64, inputSourceOhms: 0 });
 		const started = performance.now();
 		for (let sample = 0; sample < samples; sample += 1) {
 			engine.processSample(inputAt(sample));

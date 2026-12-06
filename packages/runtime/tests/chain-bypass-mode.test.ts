@@ -34,13 +34,17 @@ function programWithBypass(bypass: ProgramBypass): Program {
 
 function processChain(
 	programs: readonly { program: Program; mode: BypassMode }[],
+	input: Float64Array = new Float64Array([0.25, 0.5, -0.125]),
 ): Float64Array {
 	const chain = new ChainRuntime(
 		programs.map(({ program, mode }) => ({ ...programSlot(program), bypassMode: mode })),
 	);
 	chain.prepare(48_000);
-	return chain.process(new Float64Array([0.25, 0.5, -0.125]));
+	return chain.process(input);
 }
+
+/** A tone long enough to read past the circuit's own latency (the default integrator adds 19.5 samples). */
+const tone = Float64Array.from({ length: 128 }, (_, index) => 0.5 * Math.sin((2 * Math.PI * 1000 * index) / 48_000));
 
 const bypassShapes: readonly (readonly [string, ProgramBypass])[] = [
 	["none", { declared: "none" }],
@@ -87,15 +91,23 @@ describe("resolveBypassMode", () => {
 
 	it("moves the output when the same slot runs engaged (negative control)", () => {
 		const program = programWithBypass({ declared: "switch", kind: "true-bypass" });
-		const engaged = processChain([
-			{ program, mode: "effect" },
-			{ program, mode: "effect" },
-		]);
-		const bypassed = processChain([
-			{ program, mode: "effect" },
-			{ program, mode: "wire" },
-		]);
-		// A divider that divides: the engaged pair must differ from the bypassed one.
-		expect(engaged[1]).not.toBe(bypassed[1]);
+		const engaged = processChain(
+			[
+				{ program, mode: "effect" },
+				{ program, mode: "effect" },
+			],
+			tone,
+		);
+		const bypassed = processChain(
+			[
+				{ program, mode: "effect" },
+				{ program, mode: "wire" },
+			],
+			tone,
+		);
+		// A divider that divides: the engaged pair must differ from the bypassed one, read past the latency.
+		const last = tone.length - 1;
+		expect(Math.abs(bypassed[last] as number)).toBeGreaterThan(1e-3);
+		expect(engaged[last]).not.toBe(bypassed[last]);
 	});
 });

@@ -22,6 +22,8 @@ struct V2WasmContext {
     std::vector<float> inputBuffer;
     std::vector<float> outputBuffer;
     std::string lastError;
+    bool lobattoAuto = true; // the default: Lobatto where the program qualifies at factor 1, else the trapezoid
+    bool lobatto = false;
 
     V2WasmContext() {
         inputBuffer.resize(2048, 0.0f);
@@ -47,6 +49,21 @@ V2_EXPORT int32_t v2_engine_load_json(void* handle, const char* jsonStr) {
     return ok ? 1 : 0;
 }
 
+// Integrator for the next prepare. 3 = automatic, the default: Lobatto where the program qualifies at factor 1, the
+// trapezoid otherwise. 0 = the plain trapezoid. 1 = Lobatto, refusing a program it cannot take.
+V2_EXPORT void v2_engine_set_integrator(void* handle, int32_t mode) {
+    if (!handle) return;
+    auto* ctx = static_cast<V2WasmContext*>(handle);
+    ctx->lobattoAuto = mode == 3;
+    ctx->lobatto = mode == 1;
+}
+
+// 1 when the prepared engine runs the Lobatto integrator, else 0.
+V2_EXPORT int32_t v2_engine_get_lobatto_active(void* handle) {
+    if (!handle) return 0;
+    return static_cast<V2WasmContext*>(handle)->engine.lobattoActive() ? 1 : 0;
+}
+
 // Changed (not added alongside): the oversample factor is an argument of
 // `prepare`, never a second export -- there is one way to prepare an engine.
 // Callers passing the old 4-argument shape must add the factor explicitly;
@@ -59,6 +76,8 @@ V2_EXPORT void v2_engine_prepare(void* handle, double sampleRate, int32_t maxNew
     opts.maxNewtonIterations = maxNewtonIterations > 0 ? maxNewtonIterations : 64;
     opts.inputSourceOhms = inputSourceOhms >= 0.0 ? inputSourceOhms : 0.0;
     opts.oversample = oversample;
+    opts.lobattoAuto = ctx->lobattoAuto;
+    opts.lobatto = ctx->lobatto;
     ctx->engine.prepare(opts);
 }
 
@@ -355,6 +374,37 @@ V2_EXPORT double v2_engine_get_schedule_solves(void* handle) {
     if (!handle) return 0.0;
     auto* ctx = static_cast<V2WasmContext*>(handle);
     return static_cast<double>(ctx->engine.scheduleSolves());
+}
+
+// MNA block solves and the ones that ended not converged.
+V2_EXPORT double v2_engine_get_mna_solves(void* handle) {
+    if (!handle) return 0.0;
+    return static_cast<double>(static_cast<V2WasmContext*>(handle)->engine.mnaSolves());
+}
+
+V2_EXPORT double v2_engine_get_held_solves(void* handle) {
+    if (!handle) return 0.0;
+    return static_cast<double>(static_cast<V2WasmContext*>(handle)->engine.heldSolves());
+}
+
+V2_EXPORT double v2_engine_get_lobatto_fallbacks(void* handle) {
+    if (!handle) return 0.0;
+    return static_cast<double>(static_cast<V2WasmContext*>(handle)->engine.lobattoFallbacks());
+}
+
+V2_EXPORT double v2_engine_get_lobatto_accepted(void* handle) {
+    if (!handle) return 0.0;
+    return static_cast<double>(static_cast<V2WasmContext*>(handle)->engine.lobattoAccepted());
+}
+
+V2_EXPORT double v2_engine_get_lobatto_last_delta(void* handle) {
+    if (!handle) return 0.0;
+    return static_cast<V2WasmContext*>(handle)->engine.lobattoLastDelta();
+}
+
+V2_EXPORT double v2_engine_get_lobatto_last_limited(void* handle) {
+    if (!handle) return 0.0;
+    return static_cast<double>(static_cast<V2WasmContext*>(handle)->engine.lobattoLastLimited());
 }
 
 V2_EXPORT double v2_engine_get_schedule_fallbacks(void* handle) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { compile } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
+import { TRAPEZOID } from "./integrator";
 
 /**
  * A tapped delay read under a firmware tap law (core 0.16.0): a DD-5's manual, "Pressing the
@@ -112,7 +113,7 @@ type Console = { setControl(id: string, p: number): void; run(n: number, impulse
 
 const tsConsole = (): Console => {
 	const runtime = new ReferenceRuntime(program());
-	runtime.prepare(RATE);
+	runtime.prepare(RATE, TRAPEZOID);
 	return {
 		setControl: (id, p) => runtime.setControl(id, p),
 		run: (n, impulse = false) => {

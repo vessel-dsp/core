@@ -89,6 +89,10 @@ public:
     // Zero both histories.
     void reset();
 
+    // Fill the decimating history with a constant, so a stage whose circuit rests at a DC level decimates that level
+    // from its first sample instead of ramping up from zero. The interpolating history stays zero.
+    void prime(double value);
+
     // Interpolate one input sample into two: `out[at]` is the delayed
     // input itself (bit-exact, coefficient 1), `out[at+1]` the filtered
     // midpoint. `out` must hold at least `at + 2` entries.

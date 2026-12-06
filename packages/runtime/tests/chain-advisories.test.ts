@@ -265,14 +265,18 @@ describe("a chain slot that is not a compiled circuit", () => {
 			processorSlot(processor("double", "instrument", "instrument", 2)),
 		]);
 		chain.prepare(48_000);
-		const out = chain.process(new Float64Array([0.25, 0.5]));
+		// A tone long enough to read past the circuit's own latency (the default integrator adds 19.5 samples).
+		const tone = Float64Array.from({ length: 128 }, (_, index) => 0.5 * Math.sin((2 * Math.PI * 1000 * index) / 48_000 + 0.3));
+		const out = chain.process(tone);
 		// Whatever the divider did, the processor doubled it -- so the ratio is the processor's.
 		const solo = new ChainRuntime([
 			programSlot(withBounds(programFor(resistorDivider), 1, 1)),
 		]);
 		solo.prepare(48_000);
-		const before = solo.process(new Float64Array([0.25, 0.5]));
-		expect(out[1]! / before[1]!).toBeCloseTo(2, 10);
+		const before = solo.process(tone);
+		const last = tone.length - 1;
+		expect(Math.abs(before[last]!)).toBeGreaterThan(1e-3);
+		expect(out[last]! / before[last]!).toBeCloseTo(2, 10);
 	});
 
 	it("reports no telemetry for a processor slot rather than zeroes", () => {

@@ -193,6 +193,12 @@ export type RuntimeNodeVoltageSnapshot = {
 	readonly nodeIds: readonly number[];
 };
 
+/**
+ * The factor-1 integrator `prepare()` runs: `"auto"` (the default) resolves it per program, `"trapezoid"` is the plain
+ * trapezoid, `"lobatto"` is the Lobatto IIIA method and refuses a program or a factor it cannot take.
+ */
+export type Integrator = "auto" | "trapezoid" | "lobatto";
+
 export class RuntimeError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -1824,6 +1830,36 @@ export class ReferenceRuntime {
 	 * correct at the sub-sample rate. `hostSampleRate()` is the rate a caller passed in.
 	 */
 	private oversample = 1;
+	/** the Lobatto integrator is running (see `prepare()`'s `integrator`). */
+	private lobatto = false;
+	/** an iteration-capped Lobatto solve whose last update was below this many volts is kept as the answer. */
+	private readonly lobattoAcceptDelta = 0.05;
+	/** samples that fell back to two half-step trapezoid solves, and capped solves accepted below the delta. */
+	private lobattoFallbacks = 0;
+	private lobattoAccepted = 0;
+	private lobattoUp: HalfBandStage2x | null = null;
+	private lobattoBuf = new Float64Array(2);
+	/** the 2x output half-band: the mid-stage output and the end-stage output go through it. */
+	private lobattoDown: HalfBandStage2x | null = null;
+	private lobattoMidOut = 0;
+	/** each composed block's mid-pass output, read at the mid stage by a block that follows it. */
+	private lobattoMacroMid = new Map<string, number>();
+	/** each mna block's mid-stage node vector, read as the tap by a composed block's mid pass. */
+	private lobattoMidVector = new Map<string, number[]>();
+	/** per mna block, the composed blocks that run before it and feed it through a macro-audio-source. */
+	private lobattoFreshPublishers = new Map<string, string[]>();
+	/**
+	 * each mna block as the Lobatto solve applies it. Its stamps are clones taken at `prepare()` and refreshed by
+	 * `setSupply`, so a write into the caller's `Program` does not reach it, as it does not reach the trapezoid's base
+	 * matrices (which bake the values in at prepare).
+	 */
+	private lobattoBlocks = new Map<string, Extract<Block, { kind: "mna" }>>();
+	/** the step `processBlock` takes while a failed Lobatto sample is re-solved as two half steps; 0 = one host sample. */
+	private mnaDtOverride = 0;
+	/** the pole step length applyStamp uses while a stage is being stamped; null = the call's own dt. */
+	private opampDt: number | null = null;
+	/** what each railed op-amp row did at the last stamp, keyed like `opampHistory`. */
+	private readonly opampStage = new Map<number, { raw: number; alpha: number; point: number; shape: number }>();
 	/**
 	 * Band-limited resampling around the solver, one 2x half-band stage per
 	 * entry, cascaded for 4x and 8x. Empty unless `oversample` is a power of
@@ -1912,6 +1948,10 @@ export class ReferenceRuntime {
 	 * Keyed the same way as `bjtHistory`.
 	 */
 	private readonly fetHistory = new Map<number, { vgs: number; vds: number; vsd: number }>();
+	/** stand-ins the Lobatto solve passes around for a linear block, which has no limiter history to keep. */
+	private readonly noLimiterHistory = this.snapshotLimiterHistories();
+	private readonly emptyOpampStage = new Map<number, { raw: number; alpha: number; point: number; shape: number }>();
+	private readonly emptyOpampRaw = new Map<number, number>();
 	/**
 	 * One composed block's delay lines, by line id (board-p3 row 4). Same ring
 	 * discipline the retired macro state kept, but allocated from the composition's
@@ -2662,6 +2702,17 @@ export class ReferenceRuntime {
 			 * for non-power-of-two factors is not implemented.
 			 */
 			readonly oversample?: number;
+			/**
+			 * The integrator at factor 1, mirroring the C++ console. `"auto"` (the default) resolves it: a
+			 * program with no pre-eliminated block and no inductor or spring tank (see `lobattoCapable()`)
+			 * runs the 3-stage Lobatto IIIA method (order 4, A-stable; each sample solves the mid-sample and
+			 * end-of-sample stages as two block-triangular N solves, the input and the output pass through
+			 * one half-band 2x stage each, so it adds 19.5 host samples of latency, and composed blocks run
+			 * once per stage at twice the host rate); every other program, and every factor above 1, runs
+			 * the trapezoid. `"trapezoid"` is the plain trapezoid, the cheapest rung. `"lobatto"` is strict:
+			 * it throws for a program Lobatto cannot take or a factor above 1.
+			 */
+			readonly integrator?: Integrator;
 		} = {},
 	): void {
 		// The cartridge lockout, and it comes before the rate because it is a question about
@@ -2777,6 +2828,24 @@ export class ReferenceRuntime {
 				`oversample must be a finite integer of at least 1, got ${String(options.oversample)}`,
 			);
 		}
+		// The integrator is resolved with the other validations, so a refusal leaves the instance
+		// unprepared. "auto" is a structural rule on the program and the factor, never a list of
+		// pedals; "trapezoid" is the explicit trapezoid and "lobatto" is strict.
+		const integrator = options.integrator ?? "auto";
+		if (integrator !== "auto" && integrator !== "trapezoid" && integrator !== "lobatto") {
+			throw new RuntimeError(
+				`integrator must be "auto", "trapezoid" or "lobatto", got ${String(integrator)}`,
+			);
+		}
+		const lobattoCapable = oversample === 1 && this.lobattoCapable();
+		if (integrator === "lobatto" && !lobattoCapable) {
+			throw new RuntimeError(
+				oversample !== 1
+					? "the lobatto integrator is a factor-1 integrator"
+					: "the lobatto integrator does not handle a pre-eliminated block, an inductor or a spring tank",
+			);
+		}
+		const lobattoOn = integrator === "auto" ? lobattoCapable : integrator === "lobatto";
 		this.oversample = oversample;
 		// The solver runs at the sub-sample rate. Delay lines and pole coefficients are held in
 		// *seconds* and converted here, so they stay correct without knowing about oversampling.
@@ -2807,6 +2876,37 @@ export class ReferenceRuntime {
 			this.resampleBufA = new Float64Array(0);
 			this.resampleBufB = new Float64Array(0);
 			this.resampleLatencyHost = 0;
+		}
+		this.lobatto = lobattoOn;
+		this.lobattoFallbacks = 0;
+		this.lobattoAccepted = 0;
+		this.lobattoDown = null;
+		this.lobattoUp = null;
+		this.lobattoMacroMid = new Map();
+		this.lobattoMidVector = new Map();
+		this.lobattoBlocks = new Map();
+		this.opampDt = null;
+		if (this.lobatto) {
+			const [taps, beta] = resampleStageSpec(0);
+			this.lobattoUp = new HalfBandStage2x(designHalfBand2x(taps, beta));
+			this.lobattoDown = new HalfBandStage2x(designHalfBand2x(taps, beta));
+			this.lobattoBuf = new Float64Array(2);
+			this.resampleLatencyHost = cascadeLatencyHostSamples(1);
+			const orderPos = new Map(this.program.order.map((id, index) => [id, index] as const));
+			this.lobattoFreshPublishers = new Map();
+			for (const block of this.program.blocks) {
+				if (block.kind !== "mna") continue;
+				this.lobattoMidVector.set(block.id, new Array<number>(block.nodeCount + block.auxCount).fill(0));
+				this.lobattoBlocks.set(block.id, { ...block, stamps: block.stamps.map((stamp) => ({ ...stamp })) });
+				const fresh: string[] = [];
+				for (const stamp of block.stamps) {
+					if (stamp.kind !== "macro-audio-source") continue;
+					const publisher = orderPos.get(stamp.macroId);
+					if (publisher === undefined || publisher >= (orderPos.get(block.id) ?? -1)) continue;
+					if (!fresh.includes(stamp.macroId)) fresh.push(stamp.macroId);
+				}
+				this.lobattoFreshPublishers.set(block.id, fresh);
+			}
 		}
 		this.maxNewtonIterations = maxNewtonIterations;
 		// Negative would be a source that supplies energy under load; refuse the nonsense
@@ -2986,6 +3086,8 @@ export class ReferenceRuntime {
 							);
 						}
 					}
+					// A composed block runs once per Lobatto stage, so its lines and filters are sized at that rate.
+					const composedHz = this.lobatto ? 2 * sampleRate : sampleRate;
 					const clock = block.clockControl ?? null;
 					for (const [lineId, line] of Object.entries(program.lines)) {
 						let maxDelaySeconds = line.delaySeconds;
@@ -3026,11 +3128,11 @@ export class ReferenceRuntime {
 						}
 						const capacity = Math.max(
 							2,
-							Math.ceil(maxDelaySeconds * sampleRate) + 2,
+							Math.ceil(maxDelaySeconds * composedHz) + 2,
 						);
 						const initialSamples = Math.max(
 							0,
-							initialDelaySeconds * sampleRate,
+							initialDelaySeconds * composedHz,
 						);
 						const bufferCapacity = reversedLines.has(lineId) ? 2 * capacity : capacity;
 						lines.set(lineId, {
@@ -3040,7 +3142,7 @@ export class ReferenceRuntime {
 							lengthCapacity: capacity,
 							reversePhase: 0,
 							hold: { state: 0, length: 0, index: 0, gateWas: false },
-							floorSamples: Math.max(0, line.minSeconds * sampleRate),
+							floorSamples: Math.max(0, line.minSeconds * composedHz),
 							targetLengthSamples: initialSamples,
 							currentLengthSamples: initialSamples,
 							clocked: clockedLineIds.has(lineId)
@@ -3079,7 +3181,7 @@ export class ReferenceRuntime {
 									`composed block "${block.id}" names comb ${op.index} outside the interpreter's table`,
 								);
 							}
-							const n = Math.max(1, Math.round(seconds * sampleRate));
+							const n = Math.max(1, Math.round(seconds * composedHz));
 							combs.push({
 								buffer: new Float64Array(n),
 								index: 0,
@@ -3087,7 +3189,7 @@ export class ReferenceRuntime {
 								dcX1: 0,
 								dcY1: 0,
 								dcPole: Math.exp(
-									(-2 * Math.PI * REVERB_DC_BLOCK_HZ) / sampleRate,
+									(-2 * Math.PI * REVERB_DC_BLOCK_HZ) / composedHz,
 								),
 								primed: false,
 							});
@@ -3103,7 +3205,7 @@ export class ReferenceRuntime {
 									`composed block "${block.id}" names allpass ${op.index} outside the interpreter's table`,
 								);
 							}
-							const n = Math.max(1, Math.round(seconds * sampleRate));
+							const n = Math.max(1, Math.round(seconds * composedHz));
 							allpasses.push({ buffer: new Float64Array(n), index: 0 });
 						}
 					}
@@ -3525,7 +3627,7 @@ export class ReferenceRuntime {
 							);
 							if (lines === undefined) continue;
 							for (const line of lines.values()) {
-								line.targetLengthSamples = Math.max(0, delaySec * this.sampleRate);
+								line.targetLengthSamples = Math.max(0, delaySec * this.composedRate());
 							}
 						}
 					}
@@ -3719,6 +3821,8 @@ export class ReferenceRuntime {
 				const newStamp = { ...oldStamp, volts, sourceOhms };
 				stamps[stampIndex] = newStamp;
 				replaced.set(oldStamp, newStamp);
+				const cloned = this.lobattoBlocks.get(block.id);
+				if (cloned !== undefined) (cloned.stamps as Stamp[])[stampIndex] = { ...newStamp };
 			}
 			if (this.sampleRate !== null) {
 				this.rebuildBaseMatrix(block);
@@ -4434,13 +4538,18 @@ export class ReferenceRuntime {
 			this.operatingPointPending = false;
 			this.solveOperatingPoint();
 			this.settlePivotOrders();
+			if (this.lobatto) this.primeLobattoOutput();
 		}
 		const output = new Float64Array(input.length);
 		this.samples += input.length;
 		// `samples` and the non-converged counters stay in **host** samples however many
 		// sub-samples each one costs, because their only job is to report the share of rendered
 		// audio that is untrustworthy, and a listener hears host samples.
-		if (this.resampleUp.length === 0) {
+		if (this.lobatto) {
+			for (let index = 0; index < input.length; index += 1) {
+				output[index] = this.processLobattoSample(input[index] ?? 0);
+			}
+		} else if (this.resampleUp.length === 0) {
 			for (let index = 0; index < input.length; index += 1) {
 				output[index] = this.processHeldSample(input[index] ?? 0);
 			}
@@ -4603,6 +4712,44 @@ export class ReferenceRuntime {
 	}
 
 	/**
+	 * whether the Lobatto integrator can take this program (a factor-1 test is the caller's): no block
+	 * pre-eliminated, no inductor, no spring tank. Structural, never a list of pedals.
+	 */
+	private lobattoCapable(): boolean {
+		for (const block of this.program.blocks) {
+			if (block.kind !== "mna") continue;
+			if (block.eliminate || this.eliminateBlocks.has(block.id)) return false;
+			for (const stamp of block.stamps) {
+				if (stamp.kind === "inductor" || stamp.kind === "spring-reverb") return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * the output half-band starts from the circuit's resting level, so a program whose output sits at
+	 * DC (a rail, a logic level) plays that level from its first sample and not a ramp up from zero.
+	 */
+	private primeLobattoOutput(): void {
+		for (const block of this.program.blocks) {
+			if (block.kind !== "mna" || block.outputNode === null) continue;
+			const rest = this.nodeVoltages.get(block.id)?.[block.outputNode] ?? 0;
+			(this.lobattoDown as HalfBandStage2x).prime(rest);
+			this.lobattoMidOut = rest;
+		}
+	}
+
+	/** whether the prepared runtime runs the Lobatto integrator (false before `prepare()`). */
+	lobattoActive(): boolean {
+		return this.sampleRate !== null && this.lobatto;
+	}
+
+	/** The rate composed blocks run at: the solve rate, or twice the host rate when each sample is two Lobatto stages. */
+	private composedRate(): number {
+		return (this.sampleRate ?? 48000) * (this.lobatto ? 2 : 1);
+	}
+
+	/**
 	 * The resampler's total group delay in **host** samples, or `null` before
 	 * `prepare()`. Zero when the resampler is bypassed (factor 1, or a factor
 	 * that is not a power of two and keeps the legacy path): the held path
@@ -4638,6 +4785,302 @@ export class ReferenceRuntime {
 		return false;
 	}
 
+	/**
+	 * One host sample by 3-stage Lobatto IIIA, mirroring the C++ console. The input
+	 * stream is interpolated to twice the rate by one half-band stage; of each pair, the first is the mid-sample
+	 * input and the second the end-of-sample input. An `mna` block's output is the 2x output half-band's decimation
+	 * of its mid and end values. A composed block runs once per stage, at twice the host rate.
+	 */
+	private processLobattoSample(sample: number): number {
+		(this.lobattoUp as HalfBandStage2x).interpolate(sample, this.lobattoBuf, 0);
+		const uMid = this.lobattoBuf[0] as number;
+		const uEnd = this.lobattoBuf[1] as number;
+		this.sampleNonConverged = false;
+		this.sampleNonFinite = false;
+		let result = 0;
+		for (const id of this.program.order) {
+			const block = this.blocksById.get(id);
+			if (block === undefined) continue;
+			if (block.kind === "composed") {
+				this.lobattoRunComposedStages(block);
+				continue;
+			}
+			if (block.kind !== "mna") {
+				this.processBlock(block, uEnd);
+				continue;
+			}
+			const out = this.processBlockLobatto(block, uMid, uEnd);
+			if (block.outputNode !== null) {
+				result = (this.lobattoDown as HalfBandStage2x).decimate(this.lobattoMidOut, out);
+			}
+		}
+		// The supply peak, read from the end-stage branch unknowns every sample as `solveSubSample` does.
+		for (const branch of this.supplyBranchSlots) {
+			const amps = this.nodeVoltages.get(branch.blockId)?.[branch.slot] ?? 0;
+			const magnitude = Math.abs(amps);
+			if (magnitude > this.renderedSupplyPeakAmps) {
+				this.renderedSupplyPeakAmps = magnitude;
+			}
+		}
+		if (this.sampleNonConverged) this.nonConvergedSamples += 1;
+		if (this.sampleNonFinite) this.nonFiniteSamples += 1;
+		this.elapsedSamples += 1;
+		return result;
+	}
+
+	/**
+	 * A composed block runs once per stage, at the stage rate (`composedRate()`), so a delay line or filter sees the
+	 * two-per-sample signal the 2x solver gives it. Each pass reads the tap block's solution for its own stage (the
+	 * mid pass swaps in the tap block's mid-stage vector), and the mid pass's output is kept for the blocks that read
+	 * it at their mid stage.
+	 */
+	private lobattoRunComposedStages(block: Extract<Block, { kind: "composed" }>): void {
+		const T = 1 / (this.sampleRate as number);
+		const tStart = this.elapsedSamples * T;
+		const tapId = block.audioIn === null ? undefined : block.audioIn.block;
+		const mid = tapId === undefined ? undefined : this.lobattoMidVector.get(tapId);
+		const end = tapId === undefined ? undefined : this.nodeVoltages.get(tapId);
+		const swap = tapId !== undefined && mid !== undefined && end !== undefined && mid.length === end.length;
+		if (swap) this.nodeVoltages.set(tapId, mid);
+		this.timeSeconds = tStart + T / 2;
+		this.processComposedBlock(block);
+		if (swap) this.nodeVoltages.set(tapId, end);
+		this.lobattoMacroMid.set(block.id, this.macroOutputVolts.get(block.id) ?? 0);
+		this.timeSeconds = tStart + T;
+		this.processComposedBlock(block);
+	}
+
+	/**
+	 * The sample solved as the 2x trapezoid solver would: two steps of T/2 with the host input at the mid and the end
+	 * of the sample, each through `processBlock`. The previous solution and the capacitor state are untouched by the
+	 * failed Lobatto attempt, and the limiter histories go back to the sample's start. The mid-stage solution is kept
+	 * as the mid vector a composed block's tap reads.
+	 */
+	private lobattoSolveHalfStep(
+		block: Extract<Block, { kind: "mna" }>,
+		uMid: number,
+		uEnd: number,
+		tStart: number,
+		T: number,
+		hStart: ReturnType<ReferenceRuntime["snapshotLimiterHistories"]>,
+		track: boolean,
+	): number {
+		if (track) this.restoreLimiterHistories(hStart);
+		this.mnaDtOverride = T / 2;
+		this.timeSeconds = tStart + T / 2;
+		const midOut = this.processBlock(block, uMid);
+		this.lobattoMidVector.set(block.id, (this.nodeVoltages.get(block.id) as number[]).slice());
+		this.timeSeconds = tStart + T;
+		const endOut = this.processBlock(block, uEnd);
+		this.mnaDtOverride = 0;
+		this.lobattoMidOut = midOut;
+		return endOut;
+	}
+
+	/**
+	 * Lobatto IIIA, 3 stages (c = 0, 1/2, 1). Stage 1 is the previous sample, known;
+	 * the unknowns are the node vectors at mid-sample (m) and end (e), solved together. For a
+	 * capacitor C between a and b with across voltage v and current i (state carries v_n, i_n),
+	 * inverting the method's A matrix gives, with g = C/T:
+	 *
+	 *     i_m = g (2 v_m + 0.5 v_e - 2.5 v_n) - 0.5 i_n
+	 *     i_e = g (-8 v_m + 4 v_e + 4 v_n) + i_n
+	 *
+	 * (a constant v gives zero current and a ramp gives exactly C dv/dt at both stages). Every
+	 * other stamp is evaluated per stage, at that stage's voltages, input and time, with its own
+	 * limiter history. The iteration matrix is block-triangular (the mid row keeps 3g and the end
+	 * row's coupling to the mid stage is exact), with the mid row's difference to the true Jacobian
+	 * moved to the right-hand side so the fixed point is the coupled method's. The op-amp pole
+	 * steps twice per sample, T/2 each, the end stage on from the mid stage's raw output.
+	 * Per-sample discrete state (flip-flops, clocks) advances once per host sample as at 1x.
+	 *
+	 * A sample whose solve fails is solved again as two trapezoid steps of T/2; one that hit the
+	 * iteration cap with a last update under `lobattoAcceptDelta` volts is kept as it is.
+	 */
+	private processBlockLobatto(
+		listed: Extract<Block, { kind: "mna" }>,
+		uMid: number,
+		uEnd: number,
+	): number {
+		this.opampHistory.clear();
+		const blockIndex = this.blockIndexById.get(listed.id) ?? 0;
+		// The runtime's own clone of the block: `setSupply` refreshes its dc-source stamps, while `blocksById` keeps the
+		// caller's. Every stamp is applied here each iteration, so it must be this one.
+		const block = this.lobattoBlocks.get(listed.id) ?? listed;
+		const T = 1 / (this.sampleRate as number);
+		const N = block.nodeCount + block.auxCount;
+		const state = this.capacitorState.get(block.id) as number[];
+		const previous = this.nodeVoltages.get(block.id) as number[];
+		const tStart = this.elapsedSamples * T;
+		const xm = previous.slice();
+		const xe = previous.slice();
+		// A linear block has no limiter history to keep apart per stage; skipping the snapshots is most of its cost.
+		const track = !block.linear;
+		const snapshot = () => (track ? this.snapshotLimiterHistories() : this.noLimiterHistory);
+		const restore = (h: ReturnType<ReferenceRuntime["snapshotLimiterHistories"]>) => {
+			if (track) this.restoreLimiterHistories(h);
+		};
+		const hStart = snapshot();
+		let hMid = hStart;
+		let hEnd = hStart;
+		const fresh = this.lobattoFreshPublishers.get(block.id) ?? [];
+		const swapFresh = () => {
+			for (const id of fresh) {
+				const current = this.macroOutputVolts.get(id);
+				const midValue = this.lobattoMacroMid.get(id);
+				if (current === undefined || midValue === undefined) continue;
+				this.macroOutputVolts.set(id, midValue);
+				this.lobattoMacroMid.set(id, current);
+			}
+		};
+		const passM = { converged: true, maxDelta: 0, worstIndex: -1 };
+		const passE = { converged: true, maxDelta: 0, worstIndex: -1 };
+		let converged = false;
+		let used = 0;
+		let worstDelta = 0;
+		const stageMatrix = (x: number[], u: number, t: number, midStage: boolean) => {
+			const m = zeros(N);
+			const r = new Array<number>(N).fill(0);
+			this.timeSeconds = t;
+			this.limitedIterate = false;
+			this.opampDt = T / 2;
+			// A composed block's output reaches this block through a macro-audio-source stamp. The mid stage
+			// reads the mid-pass value of a composed block that ran before this block.
+			if (midStage) swapFresh();
+			for (const stamp of block.stamps) {
+				if (stamp.kind === "capacitor") continue;
+				this.applyStamp(stamp, m, r, block, T, state, x, u, false, 1, blockIndex);
+			}
+			if (midStage) swapFresh();
+			this.opampDt = null;
+			for (let node = 1; node < block.nodeCount; node += 1) {
+				(m[node] as number[])[node] += GMIN_SIEMENS;
+			}
+			return { m, r, limited: this.limitedIterate };
+		};
+		for (let iteration = 0; iteration < this.maxNewtonIterations; iteration += 1) {
+			used = iteration + 1;
+			restore(hMid);
+			const sm = stageMatrix(xm, uMid, tStart + T / 2, true);
+			hMid = snapshot();
+			restore(hEnd);
+			// The end stage steps the pole on from the mid stage's raw output, not from the sample start.
+			const midStage = track ? new Map(this.opampStage) : this.emptyOpampStage;
+			const rawStart = track ? new Map(this.opampRawState) : this.emptyOpampRaw;
+			for (const [k, v] of midStage) this.opampRawState.set(k, v.raw);
+			const se = stageMatrix(xe, uEnd, tStart + T, false);
+			hEnd = snapshot();
+			for (const [k, v] of rawStart) this.opampRawState.set(k, v);
+			// The iteration matrix is block lower-triangular, so the two stages are two N solves in turn (as the C++
+			// console does): the mid stage first, then the end stage with its coupling to the mid solution on the right.
+			const stampG = (m: number[][], a: number, b: number, g: number) => {
+				(m[a] as number[])[a] += g;
+				(m[b] as number[])[b] += g;
+				(m[a] as number[])[b] -= g;
+				(m[b] as number[])[a] -= g;
+			};
+			const rhsM = sm.r;
+			const rhsE = se.r;
+			for (const stamp of block.stamps) {
+				if (stamp.kind !== "capacitor") continue;
+				const g = stamp.farads / T;
+				const vn = state[stamp.stateIndex] ?? 0;
+				const iN = state[stamp.stateIndex + 1] ?? 0;
+				const { a, b } = stamp;
+				// Mid diagonal block 3g (triangular iteration matrix), end diagonal block 4g.
+				stampG(sm.m, a, b, 3 * g);
+				stampG(se.m, a, b, 4 * g);
+				// Move (J - J_tri) x_old to the right, so the fixed point is unchanged.
+				const fix = g * ((xm[a] ?? 0) - (xm[b] ?? 0)) - 0.5 * g * ((xe[a] ?? 0) - (xe[b] ?? 0));
+				const srcM = 2.5 * g * vn + 0.5 * iN + fix;
+				const srcE = -(4 * g * vn + iN);
+				rhsM[a] = (rhsM[a] ?? 0) + srcM;
+				rhsM[b] = (rhsM[b] ?? 0) - srcM;
+				rhsE[a] = (rhsE[a] ?? 0) + srcE;
+				rhsE[b] = (rhsE[b] ?? 0) - srcE;
+			}
+			for (const stage of [sm, se]) {
+				const row = stage.m[0] as number[];
+				row.fill(0);
+				row[0] = 1;
+				stage.r[0] = 0;
+			}
+			const nm = new Array<number>(N).fill(0);
+			solve(sm.m, rhsM, nm);
+			// The end stage's coupling to the mid solution: the capacitors' -8g and, per railed op-amp, the pole state.
+			for (const stamp of block.stamps) {
+				if (stamp.kind !== "capacitor") continue;
+				const v = (8 * stamp.farads / T) * ((nm[stamp.a] ?? 0) - (nm[stamp.b] ?? 0));
+				rhsE[stamp.a] = (rhsE[stamp.a] ?? 0) + v;
+				rhsE[stamp.b] = (rhsE[stamp.b] ?? 0) - v;
+			}
+			for (const stamp of block.stamps) {
+				if (stamp.kind !== "ideal-opamp" || stamp.railHigh === null || stamp.railLow === null) continue;
+				const key = packHistoryKey3(blockIndex, stamp.plus, stamp.minus, stamp.output);
+				const mid = midStage.get(key);
+				const end = this.opampStage.get(key);
+				if (mid === undefined || end === undefined) continue;
+				const midFree = Math.abs(mid.raw) < OPAMP_SATURATION_BAND * opAmpHalfSwing(stamp.railHigh, stamp.railLow) ? 1 : 0;
+				const cross = midFree * (1 - end.shape * end.shape) * (1 - end.alpha) * mid.alpha * stamp.openLoopGain;
+				const row = block.nodeCount + stamp.sourceIndex;
+				rhsE[row] = (rhsE[row] ?? 0) + cross * ((nm[stamp.plus] ?? 0) - (nm[stamp.minus] ?? 0) - mid.point);
+			}
+			rhsE[0] = 0;
+			const ne = new Array<number>(N).fill(0);
+			solve(se.m, rhsE, ne);
+			restore(hMid);
+			const dm = this.opAmpStepDamping(block, blockIndex, xm, nm, T / 2, false);
+			restore(hEnd);
+			const de = this.opAmpStepDamping(block, blockIndex, xe, ne, T / 2, false);
+			const damping = Math.min(dm, de);
+			for (let i = 0; i < N; i += 1) {
+				nm[i] = (xm[i] as number) + damping * ((nm[i] as number) - (xm[i] as number));
+				ne[i] = (xe[i] as number) + damping * ((ne[i] as number) - (xe[i] as number));
+			}
+			convergencePass(nm, xm, passM);
+			convergencePass(ne, xe, passE);
+			worstDelta = Math.max(passM.maxDelta, passE.maxDelta);
+			for (let i = 0; i < N; i += 1) {
+				xm[i] = nm[i] as number;
+				xe[i] = ne[i] as number;
+			}
+			if (passM.converged && passE.converged && !sm.limited && !se.limited) {
+				converged = true;
+				break;
+			}
+		}
+		restore(hEnd);
+		this.peakIterations = Math.max(this.peakIterations, used);
+		this.totalIterations += used;
+		const held = block.outputNode === null ? 0 : (previous[block.outputNode] ?? 0);
+		this.lobattoMidOut = held;
+		this.lobattoMidVector.set(block.id, xm);
+		const finite = xe.every((v) => Number.isFinite(v)) && xm.every((v) => Number.isFinite(v));
+		if (!finite || (!converged && !(worstDelta < this.lobattoAcceptDelta))) {
+			this.lobattoFallbacks += 1;
+			return this.lobattoSolveHalfStep(block, uMid, uEnd, tStart, T, hStart, track);
+		}
+		for (const stamp of block.stamps) {
+			if (stamp.kind !== "capacitor") continue;
+			const g = stamp.farads / T;
+			const vn = state[stamp.stateIndex] ?? 0;
+			const iN = state[stamp.stateIndex + 1] ?? 0;
+			const vm = (xm[stamp.a] ?? 0) - (xm[stamp.b] ?? 0);
+			const ve = (xe[stamp.a] ?? 0) - (xe[stamp.b] ?? 0);
+			state[stamp.stateIndex] = ve;
+			state[stamp.stateIndex + 1] = g * (-8 * vm + 4 * ve + 4 * vn) + iN;
+		}
+		this.advanceOpAmpRawState(block, xm, T / 2);
+		this.advanceOpAmpRawState(block, xe, T / 2);
+		this.nodeVoltages.set(block.id, xe);
+		if (!converged) {
+			// Iteration-capped, but the last update was below the accept delta: kept as the answer.
+			this.lobattoAccepted += 1;
+		}
+		this.lobattoMidOut = block.outputNode === null ? 0 : (xm[block.outputNode] ?? 0);
+		return block.outputNode === null ? 0 : (xe[block.outputNode] ?? 0);
+	}
+
 	private processBlock(block: Block, input: number): number {
 		if (block.kind === "composed") {
 			this.processComposedBlock(block);
@@ -4659,7 +5102,7 @@ export class ReferenceRuntime {
 			);
 		}
 		this.opampHistory.clear();
-		const dt = 1 / (this.sampleRate as number);
+		const dt = this.mnaDtOverride > 0 ? this.mnaDtOverride : 1 / (this.sampleRate as number);
 		const state = this.capacitorState.get(block.id) as number[];
 		const previous = this.nodeVoltages.get(block.id) as number[];
 
@@ -4895,7 +5338,7 @@ export class ReferenceRuntime {
 				null;
 			return {
 				paramScale: null,
-				tapped: interval === null ? null : interval * sweep.ratio * (this.sampleRate ?? 48000),
+				tapped: interval === null ? null : interval * sweep.ratio * this.composedRate(),
 			};
 		}
 		const port = block.parameter;
@@ -5103,7 +5546,7 @@ export class ReferenceRuntime {
 					capacity: line.lengthCapacity,
 					current: line.currentLengthSamples,
 					target: line.targetLengthSamples,
-					sampleRate: this.sampleRate ?? 48000,
+					sampleRate: this.composedRate(),
 					paramScale,
 					tapped: reading.tapped,
 					modVolts: null,
@@ -5133,7 +5576,7 @@ export class ReferenceRuntime {
 				// when the clock slows. See `DelayLengthSpec`'s `clocked-line`.
 				if (op.length.mode === "clocked-line" && line.clocked !== null) {
 					const state = line.clocked;
-					const sampleRate = this.sampleRate ?? 48000;
+					const sampleRate = this.composedRate();
 					const dsNow = this.clockedDelaySeconds(op.length);
 					if (!state.initialized) {
 						this.initialiseClockedLine(line, state, dsNow, sampleRate);
@@ -5200,7 +5643,7 @@ export class ReferenceRuntime {
 					capacity: line.lengthCapacity,
 					current: line.currentLengthSamples,
 					target: line.targetLengthSamples,
-					sampleRate: this.sampleRate ?? 48000,
+					sampleRate: this.composedRate(),
 					paramScale,
 					modVolts,
 					modEstimate: dc.modDcEstimate,
@@ -5257,7 +5700,7 @@ export class ReferenceRuntime {
 					capacity: line.lengthCapacity,
 					current: line.currentLengthSamples,
 					target: line.targetLengthSamples,
-					sampleRate: this.sampleRate ?? 48000,
+					sampleRate: this.composedRate(),
 					paramScale: reading.paramScale,
 					tapped: reading.tapped,
 					modVolts: null,
@@ -5294,7 +5737,7 @@ export class ReferenceRuntime {
 				// true DC while passing audio, so the buffer stores signal
 				// above the operating point and feedback reinforces audio.
 				const x = read(op.input);
-				const alpha = 1 / (1.0 * (this.sampleRate ?? 48000));
+				const alpha = 1 / (1.0 * this.composedRate());
 				dc.dcEstimate += alpha * (x - dc.dcEstimate);
 				temps[op.out] = x - dc.dcEstimate;
 			} else if (op.op === "delay-push") {
@@ -5317,7 +5760,7 @@ export class ReferenceRuntime {
 					state.writeAbs += 1;
 					const ds = state.pendingSeconds;
 					if (Number.isFinite(ds) && ds > 0) {
-						state.phase += 1 / (ds * (this.sampleRate ?? 48000));
+						state.phase += 1 / (ds * this.composedRate());
 					}
 				}
 				line.writeIndex = (line.writeIndex + 1) % line.capacity;
@@ -5411,7 +5854,7 @@ export class ReferenceRuntime {
 					}
 					st.estimate = trackPitchFundamental(
 						window,
-						this.sampleRate ?? 48000,
+						this.composedRate(),
 					);
 				}
 				temps[op.out] = st.estimate;
@@ -9015,7 +9458,7 @@ export class ReferenceRuntime {
 					: opAmpPoleAlpha(
 							stamp.openLoopGain,
 							opAmpGainBandwidthHz(stamp),
-							dt,
+							this.opampDt ?? dt,
 							this.sampleRate as number,
 						);
 				const effectiveGain = alpha * stamp.openLoopGain;
@@ -9163,6 +9606,7 @@ export class ReferenceRuntime {
 				// `Vdiff == rawDifferential`, so the row reads `Vout = output` exactly, on or beyond
 				// the band; inside the band `rawDifferential == bounded` and nothing changes.
 				const linearisedAt = limited ? differential : rawDifferential;
+				if (this.opampDt !== null) this.opampStage.set(opampKey, { raw, alpha, point: linearisedAt - offset, shape });
 				(matrix[row] as number[])[stamp.output] += 1;
 				(matrix[row] as number[])[stamp.plus] -= slope;
 				(matrix[row] as number[])[stamp.minus] += slope;

@@ -19,6 +19,7 @@ import { compile, emptyRegistry, type Program } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/index";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { wasmBinaryPresent, WASM_SKIP_REASON } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 const SR = 48000;
 const N = 2048;
@@ -231,14 +232,15 @@ async function render(
 	order: Order,
 	volts: number,
 	ohms: number,
+	pin: object,
 ): Promise<Float32Array> {
 	const ts = console_ === "ts" ? new ReferenceRuntime(program) : undefined;
 	const wasm = console_ === "wasm" ? await V2WasmEngine.create(program) : undefined;
 	const live = (ts ?? wasm)!;
 	const addresses = live.getSupplies().map((s) => s.address);
 	const prepare = () => {
-		if (ts) ts.prepare(SR, { maxNewtonIterations: CAP });
-		else wasm!.prepare({ sampleRate: SR, maxNewtonIterations: CAP });
+		if (ts) ts.prepare(SR, { ...pin, maxNewtonIterations: CAP });
+		else wasm!.prepare({ ...pin, sampleRate: SR, maxNewtonIterations: CAP });
 	};
 	const run = (input: Float32Array): Float32Array => {
 		if (ts) return Float32Array.from(ts.process(new Float64Array(input)));
@@ -272,24 +274,41 @@ function agreement(a: Float32Array, b: Float32Array) {
 const suite = wasmBinaryPresent ? describe : describe.skip;
 if (!wasmBinaryPresent) test(`supply cross-console agreement: ${WASM_SKIP_REASON}`, () => {});
 
-suite("supply setter: TypeScript and WASM consoles agree", () => {
-	const program = compileStage();
+// Both integrators, because the setter reaches them differently: the trapezoid bakes the supply into its base
+// matrices at `prepare`, Lobatto applies its own clone of the block's stamps every iteration.
+const INTEGRATORS = [
+	["trapezoid", TRAPEZOID],
+	["default (Lobatto where the program qualifies)", {}],
+] as const;
 
-	for (const order of ["before-prepare", "mid-stream"] as const) {
-		test(`sagged supply, setter ${order}`, async () => {
-			const ts = await render("ts", program, order, 7.5, 150);
-			const wasm = await render("wasm", program, order, 7.5, 150);
-			const v = agreement(ts, wasm);
-			expect(v.rms).toBeGreaterThan(1e-3);
-			expect(v.correlation).toBeGreaterThanOrEqual(0.9999);
-			expect(v.maxDelta).toBeLessThan(1e-4);
+for (const [label, pin] of INTEGRATORS) {
+	suite(`supply setter, ${label}: TypeScript and WASM consoles agree`, () => {
+		const program = compileStage();
+
+		for (const order of ["before-prepare", "mid-stream"] as const) {
+			test(`sagged supply, setter ${order}`, async () => {
+				const ts = await render("ts", program, order, 7.5, 150, pin);
+				const wasm = await render("wasm", program, order, 7.5, 150, pin);
+				const v = agreement(ts, wasm);
+				expect(v.rms).toBeGreaterThan(1e-3);
+				expect(v.correlation).toBeGreaterThanOrEqual(0.9999);
+				expect(v.maxDelta).toBeLessThan(1e-4);
+			});
+		}
+
+		test("control: the sag is audible on the same console, so agreement is not supply-blind", async () => {
+			const plain = await render("ts", program, "none", 9, 0, pin);
+			const sagged = await render("ts", program, "before-prepare", 7.5, 150, pin);
+			const v = agreement(plain, sagged);
+			expect(v.maxDelta).toBeGreaterThan(1e-3);
 		});
-	}
+	});
+}
 
-	test("control: the sag is audible on the same console, so agreement is not supply-blind", async () => {
-		const plain = await render("ts", program, "none", 9, 0);
-		const sagged = await render("ts", program, "before-prepare", 7.5, 150);
-		const v = agreement(plain, sagged);
-		expect(v.maxDelta).toBeGreaterThan(1e-3);
+suite("supply setter: the default integrator on this stage is Lobatto", () => {
+	test("the CE stage qualifies, so the default rows above exercise Lobatto and not the trapezoid", () => {
+		const runtime = new ReferenceRuntime(compileStage());
+		runtime.prepare(SR, { maxNewtonIterations: CAP });
+		expect(runtime.lobattoActive()).toBe(true);
 	});
 });

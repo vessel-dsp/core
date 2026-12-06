@@ -21,6 +21,7 @@ import {
 import type { Program } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
+import { TRAPEZOID } from "./integrator";
 
 const RATE = 48_000;
 const OFFSET_SECONDS = 0.0297;
@@ -52,7 +53,7 @@ function echoOnset(
 ): number {
 	const run = (impulse: boolean) => {
 		const runtime = new ReferenceRuntime(program);
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		for (const [id, position] of Object.entries(controls)) runtime.setControl(id, position);
 		runtime.process(new Float64Array(RATE / 4));
 		const input = new Float64Array(RATE * 2);
@@ -129,7 +130,7 @@ function probePinCurrent(
 	chunk = 4,
 ): { t: number[]; amps: number[] } {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(RATE);
+	runtime.prepare(RATE, TRAPEZOID);
 	for (const [id, position] of Object.entries(controls)) runtime.setControl(id, position);
 	let blockId = "";
 	let sourceIndex = -1;
@@ -201,7 +202,7 @@ function renderedDelay(
 	warmup = 0.6,
 ): { t: number[]; delay: number[] } {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(RATE);
+	runtime.prepare(RATE, TRAPEZOID);
 	for (const [id, position] of Object.entries(controls)) runtime.setControl(id, position);
 	runtime.process(new Float64Array(Math.round(warmup * RATE)));
 	const n = Math.round(seconds * RATE);
@@ -452,14 +453,14 @@ describe("PT2399 pin 6: a held pin whose current sets the delay", () => {
 		);
 		const program = compileOrThrow(source);
 		const runtime = new ReferenceRuntime(program);
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		const input = new Float64Array(RATE);
 		input[100] = 0.1;
 		const output = runtime.process(input);
 		expect(output.every(Number.isFinite)).toBe(true);
 		expect(runtime.telemetry().nonFiniteSamples).toBe(0);
 		const silent = new ReferenceRuntime(program);
-		silent.prepare(RATE);
+		silent.prepare(RATE, TRAPEZOID);
 		const quiet = silent.process(new Float64Array(RATE));
 		let worst = 0;
 		for (let i = 0; i < output.length; i += 1) {
@@ -517,17 +518,24 @@ describe("PT2399 clocked line: the two consoles agree", () => {
 		for (const { source, controls, tolerance } of cases) {
 			const program = compileOrThrow(source);
 			for (const oversample of [1, 4]) {
+				// Both consoles run the engine's default integrator: Lobatto at oversample 1 where the program
+				// qualifies, the trapezoid at 4. Controls move after a short warm-up, the supported mid-stream order:
+				// the two consoles solve the operating point at different moments, so a control moved between
+				// `prepare()` and the first sample starts them from different points (measured on A4 at oversample 1:
+				// 9.8e-5 V at an op-amp node and 9.9e-4 V at the output, against 1.5e-10 and 1.1e-6 mid-stream).
 				const ts = new ReferenceRuntime(program);
 				ts.prepare(RATE, { oversample });
 				const wasm = await V2WasmEngine.create(program);
 				wasm.prepare({ sampleRate: RATE, oversample });
-				for (const [id, position] of Object.entries(controls)) {
-					ts.setControl(id, position);
-					wasm.setControl(id, position);
-				}
 				const samples = oversample === 1 ? 48_000 : 12_000;
 				let worst = 0;
 				for (let i = 0; i < samples; i += 1) {
+					if (i === 10) {
+						for (const [id, position] of Object.entries(controls)) {
+							ts.setControl(id, position);
+							wasm.setControl(id, position);
+						}
+					}
 					const input = i === 100 ? 0.05 : 0.01 * Math.sin((2 * Math.PI * 100 * i) / RATE);
 					const expected = ts.process(new Float64Array([input]))[0] as number;
 					const actual = wasm.processSample(input);
@@ -573,11 +581,11 @@ describe("PT2399 clocked line: the two consoles agree", () => {
 		for (const { source, controls, historyControls } of cases) {
 			const program = compileOrThrow(source);
 			const fresh = await V2WasmEngine.create(program);
-			fresh.prepare({ sampleRate: RATE });
+			fresh.prepare({ ...TRAPEZOID, sampleRate: RATE });
 			for (const [id, position] of Object.entries(controls)) fresh.setControl(id, position);
 
 			const reused = await V2WasmEngine.create(program);
-			reused.prepare({ sampleRate: RATE });
+			reused.prepare({ ...TRAPEZOID, sampleRate: RATE });
 			for (const [id, position] of Object.entries(historyControls)) reused.setControl(id, position);
 			for (let i = 0; i < 18_000; i += 1) {
 				reused.processSample(0.05 * Math.sin((2 * Math.PI * 220 * i) / RATE));

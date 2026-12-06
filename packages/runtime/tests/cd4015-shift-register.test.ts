@@ -22,6 +22,7 @@ import { cd4015ShiftRegister } from "@vessel-dsp/compiler/fixtures/circuits";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { wasmBinaryPresent, WASM_SKIP_REASON } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 const SAMPLE_RATE = 48_000;
 const MAX_NEWTON = 64;
@@ -104,9 +105,9 @@ type Driver = {
 	readonly step: (clockVolts: number) => void;
 };
 
-function tsDriver(fixture: Fixture): Driver {
+function tsDriver(fixture: Fixture, pin: object = TRAPEZOID): Driver {
 	const runtime = new ReferenceRuntime(structuredClone(fixture.program));
-	runtime.prepare(SAMPLE_RATE, { maxNewtonIterations: MAX_NEWTON });
+	runtime.prepare(SAMPLE_RATE, { ...pin, maxNewtonIterations: MAX_NEWTON });
 	const supplies = runtime.getSupplies();
 	const rowOf = (node: number): number => fixture.block.nodeIds.indexOf(node);
 	const addressOf = (node: number) => {
@@ -149,12 +150,12 @@ function tsDriver(fixture: Fixture): Driver {
 	};
 }
 
-async function wasmDriver(fixture: Fixture): Promise<{
+async function wasmDriver(fixture: Fixture, pin: object = TRAPEZOID): Promise<{
 	readonly driver: Driver;
 	readonly destroy: () => void;
 }> {
 	const engine = await V2WasmEngine.create(structuredClone(fixture.program));
-	engine.prepare({ sampleRate: SAMPLE_RATE, maxNewtonIterations: MAX_NEWTON });
+	engine.prepare({ ...pin, sampleRate: SAMPLE_RATE, maxNewtonIterations: MAX_NEWTON });
 	const supplies = engine.getSupplies();
 	const rowOf = (node: number): number => fixture.block.nodeIds.indexOf(node);
 	const addressOf = (node: number) => {
@@ -380,8 +381,9 @@ describe("CD4015BE dual 4-stage shift register", () => {
 		`both consoles give the same Q sequence sample for sample${wasmBinaryPresent ? "" : ` (${WASM_SKIP_REASON})`}`,
 		async () => {
 			const fixture = compileFixture();
-			const ts = tsDriver(fixture);
-			const wasm = await wasmDriver(fixture);
+			// Both consoles at the engine's default integrator, not the trapezoid the single-console rows pin.
+			const ts = tsDriver(fixture, {});
+			const wasm = await wasmDriver(fixture, {});
 			const both = (action: (driver: Driver) => void): void => {
 				action(ts);
 				action(wasm.driver);

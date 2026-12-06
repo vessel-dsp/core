@@ -8,6 +8,7 @@
 import { describe, expect, it } from "bun:test";
 import { compile, emptyRegistry } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
+import { TRAPEZOID } from "./integrator";
 
 const FS = 48_000;
 
@@ -193,8 +194,8 @@ const renderGainDb = (
 	runtime.prepare(
 		rate,
 		oversample > 1
-			? { inputSourceOhms: 0, oversample }
-			: { inputSourceOhms: 0 },
+			? { ...TRAPEZOID, inputSourceOhms: 0, oversample }
+			: { ...TRAPEZOID, inputSourceOhms: 0 },
 	);
 	runtime.process(new Float64Array(Math.round(0.1 * rate)));
 	const n = Math.round(0.4 * rate);

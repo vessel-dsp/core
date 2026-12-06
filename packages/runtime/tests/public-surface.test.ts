@@ -37,6 +37,7 @@ import {
 	taperFraction,
 	V2WasmEngine,
 } from "../src/index";
+import { TRAPEZOID } from "./integrator";
 import { WASM_SKIP_REASON, wasmBinaryPresent } from "./wasm-presence";
 
 const RATE = 48_000;
@@ -69,7 +70,7 @@ function steadyPeak(output: Float64Array): number {
 
 function gainOf(program: Program, hz: number, controls: Readonly<Record<string, number>> = {}): number {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(RATE);
+	runtime.prepare(RATE, TRAPEZOID);
 	for (const [id, position] of Object.entries(controls)) runtime.setControl(id, position);
 	return steadyPeak(runtime.process(sine(hz, 200)));
 }
@@ -144,7 +145,10 @@ describe("settledRender: the settle ladder reports a verdict, never a bare numbe
 		const render = settledRender(programFor(resistorDivider), { sampleRate: RATE, hz: 1000, drive: 1 });
 		expect(render.status).toBe("settled");
 		if (render.status === "settled") {
-			expect(render.peak).toBeCloseTo(dividerGain, 3);
+			// A sampled peak: where the sample grid lands against the tone's crest decides it, and the default
+			// integrator's 19.5-sample latency puts the grid half a sample off (cos(pi / 48) = 0.9979), so the
+			// peak is read to two digits; the RMS above is the level.
+			expect(render.peak).toBeCloseTo(dividerGain, 2);
 			expect(render.rms).toBeCloseTo(dividerGain / Math.SQRT2, 3);
 			expect(render.tail.length).toBeGreaterThan(0);
 		}

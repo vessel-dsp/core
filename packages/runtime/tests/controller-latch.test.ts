@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { compile } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
+import { TRAPEZOID } from "./integrator";
 
 /**
  * A controller latch: a footswitch press flips firmware state, a program reads that state, and a
@@ -185,7 +186,7 @@ describe("a controller latch", () => {
 
 	it("starts engaged when a bypass footswitch toggles it, and a press turns it off and back", () => {
 		const runtime = new ReferenceRuntime(program());
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		const on = rms(runtime.process(tone(4800)));
 		expect(lampVolts(runtime)).toBeGreaterThan(0.1);
 		runtime.setControl("SW1", 1);
@@ -204,7 +205,7 @@ describe("a controller latch", () => {
 
 	it("drives its pin between the chip's own ground and supply", () => {
 		const runtime = new ReferenceRuntime(program(shell("mode")));
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		runtime.process(tone(4800));
 		const low = lampVolts(runtime);
 		runtime.setControl("SW1", 1);
@@ -215,12 +216,12 @@ describe("a controller latch", () => {
 
 	it("returns to its starting state at prepare", () => {
 		const runtime = new ReferenceRuntime(program());
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		runtime.process(tone(480));
 		const start = lampVolts(runtime);
 		runtime.setControl("SW1", 1);
 		runtime.setControl("SW1", 0);
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		runtime.process(tone(480));
 		expect(Math.abs(lampVolts(runtime) - start)).toBeLessThan(1e-3);
 	});
@@ -235,7 +236,7 @@ describe("a controller latch", () => {
 `);
 		const levels = [0, 0.5, 1].map((mode) => {
 			const runtime = new ReferenceRuntime(program(text));
-			runtime.prepare(RATE);
+			runtime.prepare(RATE, TRAPEZOID);
 			runtime.setControl("MODE", mode);
 			runtime.process(tone(4800));
 			for (const snapshot of runtime.nodeVoltageSnapshot()) {

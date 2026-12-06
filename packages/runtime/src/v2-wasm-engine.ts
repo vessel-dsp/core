@@ -1,8 +1,11 @@
 // TypeScript wrapper around the C++/WASM V2 Engine console.
 
 import type { Program } from "@vessel-dsp/compiler";
-import { DEFAULT_NEWTON_MAX_ITERATIONS, RuntimeError } from "./reference-runtime";
+import { DEFAULT_NEWTON_MAX_ITERATIONS, type Integrator, RuntimeError } from "./reference-runtime";
 import type { SupplyAddress, SupplyInfo } from "./supply";
+
+// `v2_engine_set_integrator` modes: 3 resolves per program, 0 is the plain trapezoid, 1 is Lobatto and refuses a program it cannot take.
+const INTEGRATOR_MODES: Readonly<Record<Integrator, number>> = { auto: 3, trapezoid: 0, lobatto: 1 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let v2ModulePromise: Promise<any> | null = null;
@@ -86,8 +89,16 @@ export class V2WasmEngine {
 	}
 
 	public prepare(
-		options: { sampleRate?: number; maxNewtonIterations?: number; inputSourceOhms?: number; oversample?: number } = {},
+		options: { sampleRate?: number; maxNewtonIterations?: number; inputSourceOhms?: number; oversample?: number; integrator?: Integrator } = {},
 	): void {
+		// By default the engine takes Lobatto where the program qualifies at factor 1 and the trapezoid otherwise.
+		// "trapezoid" is the plain trapezoid; "lobatto" is Lobatto and refuses a program it cannot take.
+		const integrator = options.integrator ?? "auto";
+		const mode = INTEGRATOR_MODES[integrator];
+		if (mode === undefined) {
+			throw new RuntimeError(`integrator must be "auto", "trapezoid" or "lobatto", got ${String(integrator)}`);
+		}
+		this.mod._v2_engine_set_integrator?.(this.handle, mode);
 		const sr = options.sampleRate ?? 48000.0;
 		// The product runs DEFAULT_NEWTON_MAX_ITERATIONS (chain.ts:137); a lower default
 		// here made every bun-hosted probe cap-conditioned against the shipping console.
@@ -311,6 +322,11 @@ export class V2WasmEngine {
 
 	public getLastIterationCount(): number {
 		return this.mod._v2_engine_get_last_iteration_count(this.handle);
+	}
+
+	/** Whether the prepared engine runs the Lobatto integrator (the default where the program qualifies at factor 1). */
+	public lobattoActive(): boolean {
+		return (this.mod._v2_engine_get_lobatto_active?.(this.handle) ?? 0) !== 0;
 	}
 
 	public getLastConverged(): boolean {

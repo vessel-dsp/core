@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { compile } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
+import { TRAPEZOID } from "./integrator";
 
 /**
  * `hold-loop`: a manual's hold procedure as an op. Idle until the pedal goes down; record while it
@@ -157,7 +158,7 @@ describe("hold-loop", () => {
 
 	it("is silent until pressed, then loops exactly what was recorded", () => {
 		const runtime = new ReferenceRuntime(program());
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		runtime.setControl("MODE", 0);
 		const { idle, loop } = recordAndLoop(runtime);
 		expect(peak(idle)).toBeLessThan(1e-9);
@@ -172,7 +173,7 @@ describe("hold-loop", () => {
 
 	it("stops and erases on the next press", () => {
 		const runtime = new ReferenceRuntime(program());
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		runtime.setControl("MODE", 0);
 		recordAndLoop(runtime);
 		runtime.setControl("SW1", 1);
@@ -183,7 +184,7 @@ describe("hold-loop", () => {
 
 	it("erases on a mode change", () => {
 		const runtime = new ReferenceRuntime(program());
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		runtime.setControl("MODE", 0);
 		recordAndLoop(runtime);
 		runtime.setControl("MODE", 1);

@@ -166,6 +166,7 @@ import {
 import {
 	fixtureRegistry,
 } from "@vessel-dsp/compiler/fixtures/registry";
+import { TRAPEZOID } from "./integrator";
 
 /**
  * The one program a macro-derived composition runs.
@@ -204,7 +205,7 @@ function measureGain(
 	controls: Readonly<Record<string, number>> = {},
 ): number {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(sampleRate);
+	runtime.prepare(sampleRate, TRAPEZOID);
 	for (const [id, position] of Object.entries(controls)) {
 		runtime.setControl(id, position);
 	}
@@ -291,7 +292,7 @@ describe("end to end: source text to audio", () => {
 		// fails this test, and reverting the convergence bar that ships with it does
 		// not. The bar's evidence is a corpus measurement rather than a fixture.
 		const runtime = new ReferenceRuntime(programFor(railedAmplifier));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const input = new Float64Array(4800);
 		for (let i = 0; i < input.length; i += 1) {
 			input[i] = 5 * Math.sin((2 * Math.PI * 1000 * i) / 48_000);
@@ -538,7 +539,7 @@ describe("decision 2: controls are 0..1 and the taper is in the program", () => 
 
 	it("refuses a position outside 0..1, because units never cross the boundary", () => {
 		const runtime = new ReferenceRuntime(programFor(potDivider));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		expect(() => runtime.setControl("Level", 5000)).toThrow(RuntimeError);
 		expect(() => runtime.setControl("Level", -1)).toThrow(RuntimeError);
 	});
@@ -725,7 +726,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 		const runtime = new ReferenceRuntime(
 			programFor(hybridDelayPedal, fixtureRegistry),
 		);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const impulse = new Float64Array(400);
 		impulse[0] = 1;
 		const output = runtime.process(impulse);
@@ -789,7 +790,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 		const runtime = new ReferenceRuntime(
 			programFor(hybridDelayPedal, fixtureRegistry),
 		);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const impulse = new Float64Array(400);
 		impulse[0] = 1;
 		const output = runtime.process(impulse);
@@ -813,7 +814,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 		// 50 ms = 2400.
 		const echoAt = (source: string): number => {
 			const runtime = new ReferenceRuntime(programFor(source, fixtureRegistry));
-			runtime.prepare(48_000);
+			runtime.prepare(48_000, TRAPEZOID);
 			const impulse = new Float64Array(6000);
 			impulse[0] = 1;
 			return runtime
@@ -985,7 +986,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 				const runtime = new ReferenceRuntime(
 					programFor(source, fixtureRegistry),
 				);
-				runtime.prepare(48_000);
+				runtime.prepare(48_000, TRAPEZOID);
 				const impulse = new Float64Array(length);
 				impulse[0] = 1;
 				return runtime.process(impulse);
@@ -1025,7 +1026,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 				const runtime = new ReferenceRuntime(
 					programFor(source, fixtureRegistry),
 				);
-				runtime.prepare(48_000);
+				runtime.prepare(48_000, TRAPEZOID);
 				const impulse = new Float64Array(600);
 				impulse[0] = 1;
 				return runtime.process(impulse);
@@ -1052,7 +1053,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 			const runtime = new ReferenceRuntime(
 				programFor(hybridDelayPedal, fixtureRegistry),
 			);
-			runtime.prepare(48_000);
+			runtime.prepare(48_000, TRAPEZOID);
 			const impulse = new Float64Array(600);
 			impulse[0] = 1;
 			const out = runtime.process(impulse);
@@ -1068,7 +1069,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 			const runtime = new ReferenceRuntime(
 				programFor(hybridFeedbackDelayPedalUnstableLoop, fixtureRegistry),
 			);
-			runtime.prepare(48_000);
+			runtime.prepare(48_000, TRAPEZOID);
 			const impulse = new Float64Array(600);
 			impulse[0] = 1;
 			const out = runtime.process(impulse);
@@ -1094,7 +1095,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 				const runtime = new ReferenceRuntime(
 					programFor(source, registry),
 				);
-				runtime.prepare(48_000, { maxNewtonIterations: 2000 });
+				runtime.prepare(48_000, { ...TRAPEZOID, maxNewtonIterations: 2000 });
 				const input = new Float64Array(length);
 				for (let i = 0; i < length; i++) {
 					input[i] = 0.1 * Math.sin((2 * Math.PI * 1000 * i) / 48_000);
@@ -1141,7 +1142,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 			const runtime = new ReferenceRuntime(
 				programFor(cd4047BarePinMap, pedalPartCatalog),
 			);
-			runtime.prepare(48_000, { maxNewtonIterations: 2000 });
+			runtime.prepare(48_000, { ...TRAPEZOID, maxNewtonIterations: 2000 });
 			const input = new Float64Array(1920);
 			for (let i = 0; i < input.length; i++) {
 				input[i] = 0.1 * Math.sin((2 * Math.PI * 1000 * i) / 48_000);
@@ -1167,7 +1168,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 			const runtime = new ReferenceRuntime(
 				programFor(hybridDelayPedal, fixtureRegistry),
 			);
-			runtime.prepare(rate);
+			runtime.prepare(rate, TRAPEZOID);
 			const impulse = new Float64Array(Math.round(0.008 * rate));
 			impulse[0] = 1;
 			const output = runtime.process(impulse);
@@ -1213,7 +1214,7 @@ describe("the hybrid path: analog, then a macro, then analog", () => {
 
 		const renderSine = (target: Program): Float64Array => {
 			const runtime = new ReferenceRuntime(target);
-			runtime.prepare(48_000);
+			runtime.prepare(48_000, TRAPEZOID);
 			const cycles = 200;
 			const hz = 1000;
 			const length = Math.round((cycles * 48_000) / hz);
@@ -1658,7 +1659,7 @@ describe("a triode solves the operating point its experiment validated", () => {
 			return;
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		expect(runtime.telemetry().operatingPointFailures).toBe(0);
 		const snapshot = runtime.nodeVoltageSnapshot()[0];
@@ -1749,7 +1750,7 @@ describe("a FET channel conducts both ways", () => {
 			return;
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		const voltages = runtime.nodeVoltageSnapshot()[0]?.voltages ?? [];
 		const drain = voltages[2] ?? Number.NaN;
@@ -1779,7 +1780,7 @@ describe("a FET channel conducts both ways", () => {
 			throw new Error("fixture did not compile");
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		const snapshot = runtime
 			.nodeVoltageSnapshot()
@@ -1833,7 +1834,7 @@ describe("a FET channel conducts both ways", () => {
 		// This is the only place the value exists: an ideal source has no impedance relating
 		// its voltage to its current, so no combination of node voltages yields it.
 		const runtime = new ReferenceRuntime(programFor(diodeProtectingSupply));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 
 		const supplies = runtime
@@ -1858,7 +1859,7 @@ describe("a FET channel conducts both ways", () => {
 		// telemetry counter — measured on a real packet at 193 A. This is the number that says
 		// so.
 		const protecting = new ReferenceRuntime(programFor(diodeProtectingSupply));
-		protecting.prepare(48_000);
+		protecting.prepare(48_000, TRAPEZOID);
 		protecting.process(new Float64Array(1));
 		expect(protecting.telemetry().operatingPointSupplyAmps).toBeCloseTo(
 			9 / 105_000,
@@ -1866,7 +1867,7 @@ describe("a FET channel conducts both ways", () => {
 		);
 
 		const shorting = new ReferenceRuntime(programFor(diodeShortingSupply));
-		shorting.prepare(48_000);
+		shorting.prepare(48_000, TRAPEZOID);
 		shorting.process(new Float64Array(1));
 		const shorted = shorting.telemetry().operatingPointSupplyAmps;
 		// Amps rather than microamps: four orders of magnitude of separation, which is what
@@ -1901,7 +1902,7 @@ describe("a FET channel conducts both ways", () => {
 		};
 
 		const runtime = new ReferenceRuntime(withImpedance);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		const amps =
 			runtime.branchCurrentSnapshot().find((b) => b.kind === "dc-source")
@@ -1923,7 +1924,7 @@ describe("a FET channel conducts both ways", () => {
 		// `-0 * i` and the stamp is the ideal one, so no existing packet moves.
 		const program = programFor(diodeProtectingSupply);
 		const ideal = new ReferenceRuntime(program);
-		ideal.prepare(48_000);
+		ideal.prepare(48_000, TRAPEZOID);
 		ideal.process(new Float64Array(1));
 		expect(
 			ideal.branchCurrentSnapshot().find((b) => b.kind === "dc-source")?.amps ??
@@ -1978,7 +1979,7 @@ describe("an AC supply is a sine EMF, not a battery", () => {
 		// sample has a closed form. A stamp that dropped `sourceOhms` would read `1000/1999`
 		// and miss in the fourth digit; a clock that advanced per buffer would drift.
 		const runtime = new ReferenceRuntime(programFor(acMainsDivider));
-		runtime.prepare(SAMPLE_RATE);
+		runtime.prepare(SAMPLE_RATE, TRAPEZOID);
 		const output = runtime.process(new Float64Array(400));
 		for (const index of [0, 1, 17, 199, 399]) {
 			const expected =
@@ -2001,11 +2002,11 @@ describe("an AC supply is a sine EMF, not a battery", () => {
 		// here it is bit-for-bit.
 		const program = programFor(acMainsDivider);
 		const whole = new ReferenceRuntime(program);
-		whole.prepare(SAMPLE_RATE);
+		whole.prepare(SAMPLE_RATE, TRAPEZOID);
 		const once = [...whole.process(new Float64Array(300))];
 
 		const split = new ReferenceRuntime(program);
-		split.prepare(SAMPLE_RATE);
+		split.prepare(SAMPLE_RATE, TRAPEZOID);
 		const pieces = [
 			...split.process(new Float64Array(128)),
 			...split.process(new Float64Array(1)),
@@ -2020,7 +2021,7 @@ describe("an AC supply is a sine EMF, not a battery", () => {
 		// the `ac-source` law, so a `voltage-source` (DC) law is unaffected -- the declared 10 V
 		// is read directly, not `10 * sqrt(2)`.
 		const runtime = new ReferenceRuntime(programFor(dcMainsDivider));
-		runtime.prepare(SAMPLE_RATE);
+		runtime.prepare(SAMPLE_RATE, TRAPEZOID);
 		const output = runtime.process(new Float64Array(64));
 		for (const sample of output) {
 			expect(sample).toBeCloseTo(DECLARED_RMS_VOLTS * DIVIDER, 8);
@@ -2044,7 +2045,7 @@ describe("a tube rectifier drops a voltage that depends on the current drawn", (
 	 */
 	function solvedNodes(source: string): readonly number[] {
 		const runtime = new ReferenceRuntime(programFor(source));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		expect(runtime.telemetry().operatingPointFailures).toBe(0);
 		expect(runtime.telemetry().nonConvergedSamples).toBe(0);
@@ -2137,7 +2138,7 @@ describe("a transformer winding is generated by another winding of the same tran
 		const runtime = new ReferenceRuntime(
 			programFor(transformerSecondaryWithDeclaredPort),
 		);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(1));
 		expect(runtime.telemetry().operatingPointFailures).toBe(0);
 		// Node 2 as the fixture declares it, found through the block's row map rather than
@@ -2210,7 +2211,7 @@ describe("a rectifier pack rectifies as many halves as it has junctions", () => 
 
 	function railAt(source: string): { positive: number; negative: number } {
 		const runtime = new ReferenceRuntime(programFor(source));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const output = runtime.process(new Float64Array(NEGATIVE_PEAK + 1));
 		expect(runtime.telemetry().nonConvergedSamples).toBe(0);
 		return {
@@ -2484,7 +2485,7 @@ components:
 
 		// Electrically solve and verify the CMOS NAND switching behavior using ReferenceRuntime!
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 		const length = 480; // 10ms at 48kHz
 		const input = new Float64Array(length);
 		for (let i = 0; i < length; i++) {
@@ -2933,7 +2934,7 @@ components:
 		const program = programFor(optocouplerAttenuatorPartial, pedalPartCatalog);
 		const runtime = new ReferenceRuntime(program);
 		const sampleRate = 48_000;
-		runtime.prepare(sampleRate);
+		runtime.prepare(sampleRate, TRAPEZOID);
 		const input = new Float64Array(Math.floor(sampleRate * 0.05));
 		for (let index = 0; index < input.length; index += 1) {
 			input[index] = 0.1 * Math.sin((2 * Math.PI * 1000 * index) / sampleRate);
@@ -3007,7 +3008,7 @@ components:
 		// Electrically verify frequency division (division by 2) at the VDD
 		// rail: the driven high is the 9 V supply, never the old 5 V constant.
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 		// We feed a fast alternating clock (0V, 9V, 0V, 9V...) on the input jack (node 1)
 		const length = 100;
 		const input = new Float64Array(length);
@@ -3031,7 +3032,7 @@ components:
 		const result = compile(cd4013SrLatchSet, { registry: pedalPartCatalog });
 		expect(result.status).toBe("ok");
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 		const output = runtime.process(new Float64Array(100));
 		expect(output[50]).toBeCloseTo(9.0, 1);
 		expect(output[99]).toBeCloseTo(9.0, 1);
@@ -3041,7 +3042,7 @@ components:
 		const result = compile(cd4013SrLatchReset, { registry: pedalPartCatalog });
 		expect(result.status).toBe("ok");
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 		const output = runtime.process(new Float64Array(100));
 		expect(output[50]).toBeCloseTo(0.0, 1);
 		expect(output[99]).toBeCloseTo(0.0, 1);
@@ -3055,7 +3056,7 @@ components:
 		});
 		expect(result.status).toBe("ok");
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 		const length = 100;
 		const input = new Float64Array(length);
 		for (let i = 0; i < length; i++) {
@@ -3423,7 +3424,7 @@ components:
 
 		// Run ReferenceRuntime and electrically check brightness
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 
 		// 1. Silent/off state (input is 0V)
 		const silentIn = new Float64Array(1);
@@ -3560,7 +3561,7 @@ components:
 		expect(result.status).toBe("ok");
 
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 
 		// 1. OFF State: Control Voltage is 0V (default), which is below threshold (2.5V)
 		// Input is a 5V peak sine wave. Output should be heavily attenuated (~0V)
@@ -3574,7 +3575,7 @@ components:
 		expect(resultOn.status).toBe("ok");
 
 		const runtimeOn = new ReferenceRuntime((resultOn as any).program);
-		runtimeOn.prepare(48000);
+		runtimeOn.prepare(48000, TRAPEZOID);
 		let outputOn = runtimeOn.process(input);
 		expect(outputOn[0]).toBeGreaterThan(4.5); // Switch is ON, signal passes through!
 		expect(outputOn[0]).toBeLessThan(5.0);
@@ -3818,7 +3819,7 @@ components:
 		expect(resultOff.status).toBe("ok");
 
 		const runtimeOff = new ReferenceRuntime((resultOff as any).program);
-		runtimeOff.prepare(48000);
+		runtimeOff.prepare(48000, TRAPEZOID);
 		const input = new Float64Array(1).fill(5.0);
 		let outputOff = runtimeOff.process(input);
 		expect(outputOff[0]).toBeCloseTo(0.0, 5); // Completely off/silent!
@@ -3834,7 +3835,7 @@ components:
 		expect(resultOn.status).toBe("ok");
 
 		const runtimeOn = new ReferenceRuntime((resultOn as any).program);
-		runtimeOn.prepare(48000);
+		runtimeOn.prepare(48000, TRAPEZOID);
 		const hotIn = new Float64Array(1).fill(10.0); // Hot +10V input
 		let outputOn = runtimeOn.process(hotIn);
 		expect(outputOn[0]).toBeCloseTo(0.9, 2); // Perfectly clamped to 0.90V Ebers-Moll limit!
@@ -4066,7 +4067,7 @@ components:
 		/** Quiescent output with no input: the operating point, not the audio. */
 		const quiescentVolts = (program: Program, sampleRate = 48_000): number => {
 			const runtime = new ReferenceRuntime(program);
-			runtime.prepare(sampleRate);
+			runtime.prepare(sampleRate, TRAPEZOID);
 			const output = runtime.process(new Float64Array(sampleRate));
 			let sum = 0;
 			const from = Math.floor(output.length * 0.75);
@@ -4083,7 +4084,7 @@ components:
 			sampleRate = 48_000,
 		): number => {
 			const runtime = new ReferenceRuntime(program);
-			runtime.prepare(sampleRate);
+			runtime.prepare(sampleRate, TRAPEZOID);
 			const length = Math.round(sampleRate * 0.4);
 			const input = new Float64Array(length);
 			for (let index = 0; index < length; index += 1) {
@@ -4246,7 +4247,7 @@ components:
 			const program = programFor(ne570Expander, pedalPartCatalog);
 			const runtime = new ReferenceRuntime(program);
 			const sampleRate = 48_000;
-			runtime.prepare(sampleRate);
+			runtime.prepare(sampleRate, TRAPEZOID);
 			const hz = 1000;
 			const input = new Float64Array(sampleRate / 2);
 			for (let index = 0; index < input.length; index += 1) {
@@ -4667,7 +4668,7 @@ components:
 		expect(result.status).toBe("ok");
 
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 
 		// Verify dynamic regulation outputs
 		const input = new Float64Array(1).fill(9.0); // Vin = 9V
@@ -4798,7 +4799,7 @@ components:
 		expect(result.status).toBe("ok");
 
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 
 		const input = new Float64Array(1).fill(24.0);
 		const output = runtime.process(input);
@@ -4956,7 +4957,7 @@ components:
 		expect(result.status).toBe("ok");
 
 		const runtime = new ReferenceRuntime((result as any).program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 
 		// Verify active open-collector comparison outputs!
 		// 1. Vin+ is negative (-5.0V), which is below Vin- (0.0V):
@@ -5253,7 +5254,7 @@ components:
 		expect(allStamps.some((s: any) => s.kind === "ideal-opamp")).toBe(false);
 
 		const runtime = new ReferenceRuntime(program);
-		runtime.prepare(48000);
+		runtime.prepare(48000, TRAPEZOID);
 
 		// Both inputs below the 2.98 V threshold: both collectors conduct, the shared node is
 		// pulled through 10 ohms and reads ~0.
@@ -5557,7 +5558,7 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 	/** A 440 Hz burst, then silence, so the tail is the only thing left to measure. */
 	const renderBurstAndTail = (program: Program): Float64Array => {
 		const runtime = new ReferenceRuntime(program);
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		const length = Math.round(TOTAL_SECONDS * RATE);
 		const input = new Float64Array(length);
 		const burst = Math.round(BURST_SECONDS * RATE);
@@ -5714,7 +5715,7 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		seconds: number,
 	): Float64Array => {
 		const runtime = new ReferenceRuntime(program);
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		const length = Math.round(seconds * RATE);
 		const input = new Float64Array(length);
 		for (let index = 0; index < length; index += 1) {
@@ -5893,7 +5894,7 @@ describe("the MN3101 BBD clock generator, the law the scoreboard found unpinned"
 		ox1: number[];
 	} => {
 		const runtime = new ReferenceRuntime(program);
-		runtime.prepare(RATE);
+		runtime.prepare(RATE, TRAPEZOID);
 		const rows = { cp1: [], cp2: [], vgg: [], vdd: [], ox1: [] } as {
 			cp1: number[];
 			cp2: number[];
@@ -6021,7 +6022,7 @@ describe("coverage fixtures added 2026-09-22: one known-answer control per thin 
 		const result = compile(pentodeGainStage, { registry: emptyRegistry });
 		if (result.status !== "ok") throw new Error(JSON.stringify(result.reasons));
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		runtime.process(new Float64Array(64));
 		expect(runtime.telemetry().operatingPointFailures).toBe(0);
 		const snapshot = runtime.nodeVoltageSnapshot()[0];
@@ -6109,7 +6110,7 @@ describe("clock-derived delay: the length mode 15 corpus blocks use (2026-09-22)
 		if (id === undefined) throw new Error("no clock control");
 		const lengthAt = (position: number): number => {
 			const runtime = new ReferenceRuntime(program);
-			runtime.prepare(48_000);
+			runtime.prepare(48_000, TRAPEZOID);
 			runtime.setControl(id, position);
 			runtime.process(new Float64Array(2048));
 			return runtime.telemetry().samples;

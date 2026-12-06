@@ -15,6 +15,7 @@ import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { nonInvertingStage } from "./non-inverting-stage";
 import { WASM_SKIP_REASON, wasmBinaryPresent } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 const RATE = 48_000;
 const RAIL = 9;
@@ -110,7 +111,7 @@ describe("the output clamps at the stamp's rails, one side at a time", () => {
 	it("sits on railLow + low and railHigh - high on the TS console", () => {
 		for (const [part, low, high] of CASES) {
 			const runtime = new ReferenceRuntime(programFor(part));
-			runtime.prepare(RATE);
+			runtime.prepare(RATE, TRAPEZOID);
 			const [measuredLow, measuredHigh] = extremes(runtime.process(stimulus()));
 			expect(Math.abs(measuredHigh - high)).toBeLessThan(CLAMP_TOLERANCE_VOLTS);
 			expect(Math.abs(measuredLow - low)).toBeLessThan(CLAMP_TOLERANCE_VOLTS);
@@ -123,7 +124,7 @@ describe("the output clamps at the stamp's rails, one side at a time", () => {
 			it("sits on railLow + low and railHigh - high", async () => {
 				for (const [part, low, high] of CASES) {
 					const engine = await V2WasmEngine.create(programFor(part));
-					engine.prepare({ sampleRate: RATE });
+					engine.prepare({ ...TRAPEZOID, sampleRate: RATE });
 					const input = stimulus();
 					const output = new Float64Array(input.length);
 					for (let i = 0; i < input.length; i += 1)

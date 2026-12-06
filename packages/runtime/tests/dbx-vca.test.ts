@@ -69,6 +69,7 @@ import {
 } from "../src/index";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { WASM_SKIP_REASON, wasmBinaryPresent } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 // Engine-measured GC rests at the three SUSTAIN settings (declared
 // defaults; the SUSTAIN 0->1 rest span quoted on the catalog entry).
@@ -298,7 +299,7 @@ describe("dbx-style VCA transfer: session-calibrated rest plus log envelope", ()
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		// 0.3 s settle: release-dominated points (target below the zero
 		// start) converge with the 50 ms release TC, so a 0.1 s window
 		// leaves them measurably unsettled.
@@ -348,7 +349,7 @@ describe("dbx-vca session threshold curves", () => {
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const length = 48000;
 		const input = new Float64Array(length);
 		for (let index = 0; index < length; index += 1) {
@@ -434,7 +435,7 @@ describe("dbx-vca state-dependent release", () => {
 				throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 			}
 			const runtime = new ReferenceRuntime(result.program);
-			runtime.prepare(48_000);
+			runtime.prepare(48_000, TRAPEZOID);
 			const sampleRate = 48000;
 			const historyLength = sampleRate;
 			const probeLength = Math.round(3.2 * sampleRate);
@@ -761,7 +762,7 @@ describe("dbx-style VCA pedal chain: session-coupled control plus LEVEL output",
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const length = 14400;
 		const input = new Float64Array(length).fill(inputVolts);
 		const output = runtime.process(input);
@@ -793,7 +794,7 @@ describe("dbx-style VCA pedal chain: session-coupled control plus LEVEL output",
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const length = 14400;
 		const input = new Float64Array(length).fill(0.01);
 		const output = runtime.process(input);
@@ -832,7 +833,7 @@ describe("dbx-vca session-8 victim shutdown on the pedal program", () => {
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(SR);
+		runtime.prepare(SR, TRAPEZOID);
 		const total = Math.round(
 			segments.reduce((acc, s) => acc + s.secs, 0) * SR,
 		);
@@ -953,7 +954,7 @@ describe("dbx-vca session-6/7 no-regression cells on the pedal program", () => {
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(SR);
+		runtime.prepare(SR, TRAPEZOID);
 		const total = Math.round(
 			segments.reduce((acc, s) => acc + s.secs, 0) * SR,
 		);
@@ -1022,7 +1023,7 @@ describe("dbx-vca v6 pick-attack breathing on the pedal program", () => {
 			throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 		}
 		const runtime = new ReferenceRuntime(result.program);
-		runtime.prepare(SR);
+		runtime.prepare(SR, TRAPEZOID);
 		const total = Math.round(2.2 * SR);
 		const input = new Float64Array(total);
 		const phrase = Math.round(0.6 * SR);
@@ -1113,7 +1114,7 @@ describe.skipIf(!wasmBinaryPresent)(
 				throw new Error(`did not compile: ${JSON.stringify(result.reasons)}`);
 			}
 			const wasm = await V2WasmEngine.create(result.program);
-			wasm.prepare({ sampleRate: SR, maxNewtonIterations: 1024 });
+			wasm.prepare({ ...TRAPEZOID, sampleRate: SR, maxNewtonIterations: 1024 });
 			const total = Math.round(
 				segments.reduce((acc, s) => acc + s.secs, 0) * SR,
 			);

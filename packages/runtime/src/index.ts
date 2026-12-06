@@ -35,6 +35,7 @@ export {
 	dbxVcaGainLinear,
 	dbxVcaEnvelopeK,
 	DEFAULT_NEWTON_MAX_ITERATIONS,
+	type Integrator,
 	ldrTableResistanceOhms,
 	ReferenceRuntime,
 	RuntimeError,

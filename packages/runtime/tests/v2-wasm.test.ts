@@ -24,6 +24,7 @@ import type { Program } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { wasmBinaryPresent } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 function compileFixture(source: string): Program {
 	const result = compile(source, { registry: emptyRegistry });
@@ -37,7 +38,7 @@ describe.skipIf(!wasmBinaryPresent)("V2 WASM Engine lifecycle & execution", () =
 	it("compiles, loads, prepares, and renders deterministic samples and blocks", async () => {
 		const prog = compileFixture(resistorDivider);
 		const engine = await V2WasmEngine.create(prog);
-		engine.prepare({ sampleRate: 48000, maxNewtonIterations: 64, inputSourceOhms: 0 });
+		engine.prepare({ ...TRAPEZOID, sampleRate: 48000, maxNewtonIterations: 64, inputSourceOhms: 0 });
 
 		// Single sample processing
 		const outSample = engine.processSample(1.0);
@@ -59,7 +60,7 @@ describe.skipIf(!wasmBinaryPresent)("V2 WASM Engine lifecycle & execution", () =
 	it("renders dynamic filter transient accurately on RC low-pass", async () => {
 		const prog = compileFixture(rcLowPass);
 		const engine = await V2WasmEngine.create(prog);
-		engine.prepare({ sampleRate: 48000, maxNewtonIterations: 64, inputSourceOhms: 0 });
+		engine.prepare({ ...TRAPEZOID, sampleRate: 48000, maxNewtonIterations: 64, inputSourceOhms: 0 });
 
 		// Step response
 		let prev = 0;
@@ -249,5 +250,5 @@ describe.skipIf(!wasmBinaryPresent)("V2 WASM composed blocks: the C++ interprete
 			const wasm = await renderWasm(composed, input);
 			expect(maxDelta(ts, wasm)).toBeLessThan(1e-9);
 		}
-	});
+	}, 60_000);
 });

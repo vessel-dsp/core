@@ -16,6 +16,7 @@ import {
 	type SupplyAddress,
 	type SupplyInfo,
 } from "../src/index";
+import { TRAPEZOID } from "./integrator";
 
 const RATE = 48000;
 
@@ -597,8 +598,8 @@ describe("runtime supply control", () => {
 			eliminateBlocks: new Set([block.id]),
 		});
 		const dense = new ReferenceRuntime(denseProgram);
-		elim.prepare(RATE);
-		dense.prepare(RATE);
+		elim.prepare(RATE, TRAPEZOID);
+		dense.prepare(RATE, TRAPEZOID);
 
 		const silence = new Float64Array(512);
 		elim.process(silence);

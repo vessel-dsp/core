@@ -16,6 +16,7 @@ import type { Program } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
 import { wasmBinaryPresent } from "./wasm-presence";
+import { TRAPEZOID } from "./integrator";
 
 
 export type PitchMeasurement = {
@@ -237,7 +238,7 @@ describe("pitch-shift primitive: the interval is the claim (row 5)", () => {
 
 	function render(ratio: number, cosine = false): Float64Array {
 		const runtime = new ReferenceRuntime(pitchProgram(ratio));
-		runtime.prepare(48_000);
+		runtime.prepare(48_000, TRAPEZOID);
 		const input = new Float64Array(48_000);
 		for (let index = 0; index < input.length; index += 1) {
 			const phase = (2 * Math.PI * 220 * index) / 48_000;

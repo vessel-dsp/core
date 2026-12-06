@@ -15,6 +15,7 @@ import { describe, expect, it } from "bun:test";
 import { compile, pedalPartCatalog } from "@vessel-dsp/compiler";
 import { floatingSupplyInverter } from "@vessel-dsp/compiler/fixtures/circuits";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
+import { TRAPEZOID } from "./integrator";
 
 const SAMPLE_RATE = 48_000;
 
@@ -27,7 +28,7 @@ async function createEngine(maxNewtonIterations: number): Promise<Engine> {
 		throw new Error(`fixture did not compile: ${JSON.stringify(result.reasons)}`);
 	}
 	const engine = await V2WasmEngine.create(result.program);
-	engine.prepare({ sampleRate: SAMPLE_RATE, maxNewtonIterations });
+	engine.prepare({ ...TRAPEZOID, sampleRate: SAMPLE_RATE, maxNewtonIterations });
 	return engine;
 }
 

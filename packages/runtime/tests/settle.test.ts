@@ -34,6 +34,7 @@ import {
 	settledSweepVerified,
 	sweepMatchesIndependent,
 } from "../src/settle";
+import { TRAPEZOID } from "./integrator";
 
 const SAMPLE_RATE = 48_000;
 

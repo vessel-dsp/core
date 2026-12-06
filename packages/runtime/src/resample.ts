@@ -153,6 +153,15 @@ export class HalfBandStage2x {
 	}
 
 	/**
+	 * Fill the decimating history with a constant, so a stage whose circuit rests at a DC level
+	 * (a rail, a logic output) decimates that level from its first sample instead of ramping up
+	 * from zero over the filter's delay. The interpolating history stays zero: the input is at rest.
+	 */
+	prime(value: number): void {
+		this.histDown.fill(value);
+	}
+
+	/**
 	 * Interpolate one input sample into two: `out[at]` is the delayed input
 	 * itself (bit-exact, coefficient 1), `out[at+1]` the filtered midpoint.
 	 */

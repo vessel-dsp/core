@@ -15,6 +15,7 @@ import { fixtureRegistry } from "@vessel-dsp/compiler/fixtures/registry";
 import { ReferenceRuntime, RuntimeError } from "../src/reference-runtime";
 import { taperFraction, taperTableFraction } from "../src/taper";
 import { getV2WasmModule, V2WasmEngine } from "../src/v2-wasm-engine";
+import { TRAPEZOID } from "./integrator";
 import { wasmBinaryPresent } from "./wasm-presence";
 
 const RATE = 48_000;
@@ -72,14 +73,14 @@ function steadyPeak(output: ArrayLike<number>): number {
 
 function tsGain(program: Program, position: number): number {
 	const runtime = new ReferenceRuntime(program);
-	runtime.prepare(RATE);
+	runtime.prepare(RATE, TRAPEZOID);
 	runtime.setControl(program.controls[0]?.id as string, position);
 	return steadyPeak(runtime.process(sine(1000, 200)));
 }
 
 async function wasmGain(program: Program, position: number): Promise<number> {
 	const engine = await V2WasmEngine.create(program);
-	engine.prepare({ sampleRate: RATE });
+	engine.prepare({ sampleRate: RATE, ...TRAPEZOID });
 	engine.setControl(program.controls[0]?.id as string, position);
 	const input = Float32Array.from(sine(1000, 200));
 	const output = new Float32Array(input.length);

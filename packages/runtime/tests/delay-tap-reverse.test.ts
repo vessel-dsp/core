@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { compile } from "@vessel-dsp/compiler";
 import { ReferenceRuntime } from "../src/reference-runtime";
 import { V2WasmEngine } from "../src/v2-wasm-engine";
+import { TRAPEZOID } from "./integrator";
 
 /**
  * `delay-tap-reverse`: a line's most recent segment, played backwards, two heads crossfaded.
@@ -96,7 +97,7 @@ function programOf(text: string) {
 
 function render(input: Float64Array): Float64Array {
 	const runtime = new ReferenceRuntime(programOf(source(tap("delay-tap-reverse"))));
-	runtime.prepare(RATE);
+	runtime.prepare(RATE, TRAPEZOID);
 	return runtime.process(input);
 }
 
