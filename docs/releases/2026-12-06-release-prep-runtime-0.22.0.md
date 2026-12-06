@@ -1,10 +1,12 @@
 # Release prep: runtime 0.22.0 / chain 0.1.48 / player 0.2.46 (2026-12-06, Lobatto IIIA as the factor-1 default)
 
-**Status: PREPARED, not published.** Four commits on branch `indiejoseph/lobatto-triangular`, base core main `32dda19`
-(local main, origin/main and the branch base are the same commit, so the branch fast-forwards): the engine change
-(`774dec1`), two test follow-ups (`0b4dc3c`, `ac46205`) and this release prep. Not merged to main, not pushed, no tag.
-The owner asked "commit and prepare the publish" on 2026-12-06; the publish itself (merge, push, three tags) waits for
-their word.
+**Status: PUBLISHED 2026-12-06.** The four commits (the engine change `774dec1`, two test follow-ups `0b4dc3c` and
+`ac46205`, and this release prep) were fast-forwarded onto core main, which is `3906d34` on origin. Tags
+`runtime-v0.22.0`, `chain-v0.1.48` and `player-v0.2.46` were pushed one at a time on that commit; the three "Publish to
+npm" runs succeeded (runtime 47650480016, chain 47652029560, player 47652491974) and npm `latest` is 0.22.0 / 0.1.48 /
+0.2.46, each with `gitHead` `3906d34`. The owner asked "commit and prepare the publish" on 2026-12-06 and then to publish
+(the publish itself was done by an Orca worker with a blocking check before each tag). The sections below were written
+before the publish and are kept as the plan that was followed; "How it was published" carries what actually happened.
 
 ## What ships
 
@@ -107,20 +109,21 @@ stay on the trapezoid (pre-eliminated blocks, inductors, spring tanks); `boss-tr
 (`RESULT.md` 11b); the control-timing divergence between the consoles (a control moved between `prepare()` and the
 first sample reads 9.9e-4 V apart on an op-amp LFO fixture, 1e-6 mid-stream; cause not isolated).
 
-## To publish (owner's word first), one step at a time
+## How it was published (the plan above, as run)
 
-1. Fast-forward local main to this branch, push main, confirm `git rev-parse HEAD == origin/main` and the three
-   package versions. The release-prep commit must be on main before any tag (a tag at an older commit fails the
-   "tag matches package version" gate).
-2. Tags `runtime-v0.22.0`, then `chain-v0.1.48`, then `player-v0.2.46`, annotated, one at a time: `gh run watch`, then
-   poll `npm view` until the version prints before the next tag.
-3. From an empty directory install the three, `npm ls --all` clean.
-4. Run the engine-shift gate again with the published packages as the candidate (`dir:` of that install): the CI wasm
-   differs from the local build, so the verdict must be read on the published bytes.
-5. Workbench: pin runtime 0.22.0 (compiler stays 0.24.0), `bun install --frozen-lockfile`, `bun run generate:catalogs`,
-   `bun run build:v2-worklet`.
-6. The website pin and deploy are separate and are gated: the player's Auto ladder and the `ChainRuntime` cost model come
-   first, then the deploy skill's gate against production's own engine, a worklet scoreboard reading, and the owner's word.
+1. Main fast-forwarded to `3906d34` and pushed (`origin/main` = `3906d34`); the three package versions read 0.22.0,
+   0.1.48, 0.2.46 before any tag.
+2. Tags `runtime-v0.22.0`, `chain-v0.1.48`, `player-v0.2.46`, annotated, one at a time, each waited on its run and on
+   `npm view` before the next (runs above, all success).
+3. An empty-directory install of the three was clean (`npm ls --all` exit 0).
+4. The engine-shift gate was run on the PUBLISHED packages (the CI wasm `0d16d12e2e69cab3bf58655cc229340649f82f00f5b61e45e0f85b1f9177610b`
+   is a different file from the local build's): 103 IDENTICAL, 2 WITHIN-BOUND, 113 SHIFTED, 0 DEGRADED of 218 documents
+   (167 rendered), every row equal to the gate on the local build; record in workbench
+   `thoughts/shared/2026-12-03-oc2-divider-slips/raw/engine-shift-published.*`.
+5. Workbench pin: runtime 0.22.0 only (compiler stays 0.24.0, so `generate:catalogs` was not run), wasm and worklet copies
+   rebuilt from the published package; typecheck, the workbench suite and the wasm parity script were re-run on that tree.
+6. The website pin and deploy were separate and gated, as written above. Not run on the published bytes: the browser
+   player proof, the worklet scoreboard, a guitar take on the WASM console.
 
 Roll-back: a published version cannot be reused. A consumer that needs the old behaviour passes
 `prepare({ integrator: "trapezoid" })`; a release that changes the default back would be runtime 0.22.1.
