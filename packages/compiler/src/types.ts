@@ -8,6 +8,8 @@
 // be recognised by. Only stage 2 (identify) may read it; it is nested rather than
 // inline so that "who is allowed to look at this" is visible at a glance.
 
+import type { JunctionMaterial } from "./registry-data/schema";
+
 /** Electrical node. 0 is always ground. */
 export type NodeId = number;
 
@@ -198,9 +200,16 @@ export type DeclaredWindingImpedance = Readonly<{
  * values that replace registry values for this device (`kind: "measured"`), or the full
  * parameter set for a part the registry does not have (`kind: "custom"`). Parameter names
  * are the part's own class-schema names (`CLASS_PARAM_SCHEMAS`), values are plain SI numbers
- * with one value per parameter. Parsed and validated by `readDeviceOverride` in `netlist.ts`;
- * this type is the validated shape that `device.parameters` merging and the
- * `registry-override-applied` notice both read.
+ * with one value per parameter.
+ *
+ * An optional `material` key (`JunctionMaterial`: `"silicon" | "germanium" | "schottky"`)
+ * states the semiconductor junction material for the ambient-temperature fold on classes
+ * whose law `foldAmbientTemperature` scales (`bjt`, `diode`, `zener`; refused on `led` and
+ * non-junction classes). When present it takes precedence over the registry entry's material
+ * and suppresses `material-default-silicon` for that device. Parsed and validated by
+ * `readDeviceOverride` in `netlist.ts`; this type is the validated shape that
+ * `device.parameters` merging, the ambient-temperature fold, and the
+ * `registry-override-applied` notice read.
  */
 export type DeviceOverrideParameter = Readonly<{
 	/** A class-schema parameter name (checked against the part's class schema). */
@@ -227,6 +236,8 @@ export type DeviceOverrideProvenance = Readonly<{
 
 export type DeviceOverride = Readonly<{
 	readonly provenance: DeviceOverrideProvenance;
+	/** Optional junction material for the ambient-temperature fold (`bjt`, `diode`, `zener` only). */
+	readonly material?: JunctionMaterial;
 	/** A list (not a mapping) so a duplicate name stays detectable. */
 	readonly parameters: readonly DeviceOverrideParameter[];
 }>;

@@ -588,6 +588,7 @@ function findMaterialDefaultSilicon(
 		}
 		const device = byId.get(resolution.device) ?? byId.get(id);
 		if (
+			device?.deviceOverride?.material !== undefined ||
 			registryMaterialFor(registry, device?.identity.partNumber ?? null) !== null
 		) {
 			continue;

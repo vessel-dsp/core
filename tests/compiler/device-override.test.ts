@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	compile,
 	emit,
+	pedalPartCatalog,
 	readNetlist,
 	type PartRegistry,
 } from "../../packages/compiler/src/index";
@@ -1017,5 +1018,302 @@ ${params}
 			{ parameter: "openLoopGain", overrideValue: 250000, registryValue: null },
 			{ parameter: "gainBandwidthHz", overrideValue: 4000000, registryValue: 3000000 },
 		]);
+	});
+
+	test("custom germanium BJT folds saturation current at 22 C by the germanium bandgap formula and matches AC128", () => {
+		const findBjtStamp = (program: { readonly blocks: readonly { readonly kind: string; readonly stamps?: readonly { readonly kind: string; [key: string]: unknown }[] }[] }) =>
+			program.blocks
+				.flatMap((block) => (block.kind === "mna" && block.stamps ? block.stamps : []))
+				.find((stamp) => stamp.kind === "bjt");
+		const T = 22 + 273.15;
+		const Tnom = 300;
+		const XTI = 3;
+		const N = 1;
+		const q = 1.602176634e-19;
+		const k = 1.380649e-23;
+		const is0 = 17e-6;
+		const expectedGeRatio =
+			(T / Tnom) ** (XTI / N) * Math.exp(((0.67 * q) / (N * k)) * (1 / Tnom - 1 / T));
+		const expectedSiRatio =
+			(T / Tnom) ** (XTI / N) * Math.exp(((1.11 * q) / (N * k)) * (1 / Tnom - 1 / T));
+		const expectedGeIs = is0 * expectedGeRatio;
+		const expectedSiIs = is0 * expectedSiRatio;
+
+		const customDoc = (materialLine: string): string =>
+			bjtDoc(`      Type: PNP
+      PartNumber: "CUSTOM_GE_PNP"
+      DeviceOverride:
+        kind: custom
+        ${materialLine}
+        source: "owner curve tracer"
+        method: "unregistered germanium specimen"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: saturationCurrent
+            value: 17e-6
+          - name: forwardBeta
+            value: 90
+`);
+
+		const geResult = compile(customDoc("material: germanium"), {
+			registry: pedalPartCatalog,
+			ambientTemperatureC: 22,
+		});
+		expect(geResult.status).toBe("ok");
+		if (geResult.status !== "ok") return;
+		const geStamp = findBjtStamp(geResult.program);
+		expect(geStamp?.kind).toBe("bjt");
+		if (geStamp?.kind !== "bjt") return;
+		expect(geStamp.saturationCurrent).toBeCloseTo(expectedGeIs, 15);
+		expect(geStamp.saturationCurrent).toBeGreaterThan(10.5e-6);
+		expect(geStamp.saturationCurrent).toBeLessThan(10.6e-6);
+		expect(
+			geResult.warnings.some((w) => w.code === "material-default-silicon"),
+		).toBe(false);
+
+		// Matches registry AC128 BJT stamp at the same 22 C ambient.
+		const ac128Result = compile(
+			bjtDoc(`      Type: PNP
+      PartNumber: "AC128"
+`),
+			{ registry: pedalPartCatalog, ambientTemperatureC: 22 },
+		);
+		expect(ac128Result.status).toBe("ok");
+		if (ac128Result.status !== "ok") return;
+		const ac128Stamp = findBjtStamp(ac128Result.program);
+		expect(geStamp).toEqual(ac128Stamp);
+
+		// Positive control: silicon vs germanium differ by the expected bandgap ratio.
+		const siStatedResult = compile(customDoc("material: silicon"), {
+			registry: pedalPartCatalog,
+			ambientTemperatureC: 22,
+		});
+		expect(siStatedResult.status).toBe("ok");
+		if (siStatedResult.status !== "ok") return;
+		const siStatedStamp = findBjtStamp(siStatedResult.program);
+		expect(siStatedStamp?.kind).toBe("bjt");
+		if (siStatedStamp?.kind !== "bjt") return;
+		expect(siStatedStamp.saturationCurrent).toBeCloseTo(expectedSiIs, 15);
+		expect(geStamp.saturationCurrent / siStatedStamp.saturationCurrent).toBeCloseTo(
+			expectedGeRatio / expectedSiRatio,
+			12,
+		);
+		expect(
+			siStatedResult.warnings.some((w) => w.code === "material-default-silicon"),
+		).toBe(false);
+
+		// Omitting material still folds as silicon and emits material-default-silicon.
+		const omittedResult = compile(customDoc(""), {
+			registry: pedalPartCatalog,
+			ambientTemperatureC: 22,
+		});
+		expect(omittedResult.status).toBe("ok");
+		if (omittedResult.status !== "ok") return;
+		const omittedStamp = findBjtStamp(omittedResult.program);
+		expect(omittedStamp).toEqual(siStatedStamp);
+		const omittedNotice = omittedResult.warnings.find(
+			(w) => w.code === "material-default-silicon",
+		);
+		expect(omittedNotice).toBeDefined();
+		expect(omittedNotice?.devices).toEqual(["Q1"]);
+	});
+
+	test("material-default-silicon still names an unstated device alongside one with DeviceOverride.material", () => {
+		const docWithTwoDevices = `${bjtDoc(`      PartNumber: "CUSTOM_GE_PNP"
+      DeviceOverride:
+        kind: custom
+        material: germanium
+        source: "bench"
+        method: "unregistered"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: saturationCurrent
+            value: 17e-6
+          - name: forwardBeta
+            value: 90
+`).replace(
+			"nodes:",
+			`  - id: D1
+    kind: diode
+    name: D1
+    sourceTypeName: Circuit.Diode
+    origin:
+      x: 50
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        node: 3
+        position:
+          x: 50
+          y: -10
+      - name: cathode
+        node: 0
+        position:
+          x: 50
+          y: 10
+    properties:
+      PartNumber: "CUSTOM_UNSTATED_DIODE"
+nodes:`,
+		)}`;
+		const result = compile(docWithTwoDevices, {
+			registry: pedalPartCatalog,
+			ambientTemperatureC: 22,
+		});
+		expect(result.status).toBe("ok");
+		if (result.status !== "ok") return;
+		const notice = result.warnings.find(
+			(w) => w.code === "material-default-silicon",
+		);
+		expect(notice).toBeDefined();
+		expect(notice?.devices).toEqual(["D1"]);
+		expect(notice?.devices).not.toContain("Q1");
+	});
+
+	test("measured override material wins over the registry entry material", () => {
+		const doc = bjtDoc(`      PartNumber: "2N3904"
+      DeviceOverride:
+        kind: measured
+        material: germanium
+        source: "bench"
+        method: "override material check"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: saturationCurrent
+            value: 17e-6
+`);
+		const result = compile(doc, {
+			registry: DIY_BJT_REGISTRY,
+			ambientTemperatureC: 22,
+		});
+		expect(result.status).toBe("ok");
+		if (result.status !== "ok") return;
+		const stamp = result.program.blocks
+			.flatMap((block) => (block.kind === "mna" ? block.stamps : []))
+			.find((s) => s.kind === "bjt");
+		expect(stamp?.kind).toBe("bjt");
+		if (stamp?.kind !== "bjt") return;
+		expect(stamp.saturationCurrent).toBeGreaterThan(10.5e-6);
+		expect(stamp.saturationCurrent).toBeLessThan(10.6e-6);
+		expect(
+			result.warnings.some((w) => w.code === "material-default-silicon"),
+		).toBe(false);
+	});
+
+	test("refuses invalid DeviceOverride.material values and unsupported device classes", () => {
+		const unknownValue = unsupportedReason(
+			bjtDoc(`      PartNumber: "CUSTOM_BJT"
+      DeviceOverride:
+        kind: custom
+        material: gallium-arsenide
+        source: "bench"
+        method: "unregistered"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: saturationCurrent
+            value: 1e-14
+          - name: forwardBeta
+            value: 100
+`),
+		);
+		expect(unknownValue).toContain("DeviceOverride.material");
+		expect(unknownValue).toContain("silicon, germanium, schottky");
+
+		const wrongCase = unsupportedReason(
+			bjtDoc(`      PartNumber: "CUSTOM_BJT"
+      DeviceOverride:
+        kind: custom
+        material: Germanium
+        source: "bench"
+        method: "unregistered"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: saturationCurrent
+            value: 1e-14
+          - name: forwardBeta
+            value: 100
+`),
+		);
+		expect(wrongCase).toContain("DeviceOverride.material");
+		expect(wrongCase).toContain('"Germanium"');
+
+		const onLed = unsupportedReason(
+			threeTerminalDoc(
+				"led",
+				["anode", "cathode", "end"],
+				["anode", "cathode", "extra"],
+				`      PartNumber: "CUSTOM_LED"
+      DeviceOverride:
+        kind: custom
+        material: germanium
+        source: "bench"
+        method: "unregistered"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: saturationCurrent
+            value: 1e-18
+          - name: emissionCoefficient
+            value: 1.8
+          - name: thermalVoltage
+            value: 0.025852
+          - name: seriesResistance
+            value: 2
+`,
+			),
+		);
+		expect(onLed).toContain("DeviceOverride.material");
+		expect(onLed).toContain("led");
+
+		const onOpamp = unsupportedReason(
+			threeTerminalDoc(
+				"opamp",
+				["output", "nonInverting", "inverting"],
+				["out", "plus", "minus"],
+				`      PartNumber: "CUSTOM_OP"
+      DeviceOverride:
+        kind: custom
+        material: silicon
+        source: "bench"
+        method: "unregistered"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: openLoopGain
+            value: 200000
+          - name: gainBandwidthHz
+            value: 3000000
+`,
+			),
+		);
+		expect(onOpamp).toContain("DeviceOverride.material");
+		expect(onOpamp).toContain("opamp");
+
+		const onResistor = unsupportedReason(
+			threeTerminalDoc(
+				"resistor",
+				["anode", "cathode", "end"],
+				["anode", "cathode", "extra"],
+				`      Resistance: "10k"
+      DeviceOverride:
+        kind: custom
+        material: silicon
+        source: "bench"
+        method: "n/a"
+        date: "2026-12-06"
+        by: "Override Tests"
+        parameters:
+          - name: saturationCurrent
+            value: 1e-14
+`,
+			),
+		);
+		expect(onResistor).toContain("DeviceOverride is not supported for resistor");
 	});
 });

@@ -1127,8 +1127,10 @@ function foldAmbientTemperature(
 		if (law.kind !== "diode" && law.kind !== "bjt" && law.kind !== "ota") {
 			return resolution;
 		}
+		const device = byId.get(resolution.device);
 		const material =
-			registryMaterialFor(registry, byId.get(resolution.device)?.identity.partNumber ?? null) ??
+			device?.deviceOverride?.material ??
+			registryMaterialFor(registry, device?.identity.partNumber ?? null) ??
 			"silicon";
 		if (law.kind === "diode") {
 			return { ...resolution, law: diodeLawAtAmbientTemperature(law, material, kelvin) };

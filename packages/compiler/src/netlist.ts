@@ -34,6 +34,7 @@ import { emptyRegistry, foldToken, registryEntryFor, type PartRegistry } from ".
 import {
 	classParamNames,
 	requiredClassParams,
+	type JunctionMaterial,
 } from "./registry-data";
 import { findBistableLatches, findLatchLedDisagreements, ledTerminalNode } from "./latch-seed";
 import { speakerOnePort } from "./speaker-load";
@@ -2864,6 +2865,19 @@ export function parseQuantity(raw: string): number {
  */
 const DEVICE_OVERRIDE_KEY = "DeviceOverride";
 
+const JUNCTION_MATERIALS: readonly JunctionMaterial[] = [
+	"silicon",
+	"germanium",
+	"schottky",
+];
+
+/** Override target classes whose law `foldAmbientTemperature` scales by material. */
+const MATERIAL_OVERRIDE_CLASSES: ReadonlySet<OverrideTargetClass> = new Set([
+	"bjt",
+	"diode",
+	"zener",
+]);
+
 /** The registry classes an override block may target, by device kind. */
 type OverrideTargetClass =
 	| "bjt"
@@ -3225,6 +3239,26 @@ function readDeviceOverride(
 			componentId,
 		);
 	}
+	const rawMaterial = block.material;
+	let material: JunctionMaterial | undefined;
+	if (rawMaterial !== undefined) {
+		if (!MATERIAL_OVERRIDE_CLASSES.has(target)) {
+			throw new NetlistError(
+				`component ${componentId}: DeviceOverride.material is not supported for ${target} devices (bjt, diode and zener only; an LED junction runs silicon by construction)`,
+				componentId,
+			);
+		}
+		if (
+			typeof rawMaterial !== "string" ||
+			!(JUNCTION_MATERIALS as readonly string[]).includes(rawMaterial)
+		) {
+			throw new NetlistError(
+				`component ${componentId}: DeviceOverride.material ${JSON.stringify(rawMaterial)} is not a valid junction material (accepted: ${JUNCTION_MATERIALS.join(", ")})`,
+				componentId,
+			);
+		}
+		material = rawMaterial as JunctionMaterial;
+	}
 	const list = block.parameters;
 	if (!Array.isArray(list) || list.length === 0) {
 		throw new NetlistError(
@@ -3296,7 +3330,14 @@ function readDeviceOverride(
 		by,
 		...(conditions === undefined ? {} : { conditions }),
 	};
-	return { override: { provenance, parameters }, target };
+	return {
+		override: {
+			provenance,
+			...(material === undefined ? {} : { material }),
+			parameters,
+		},
+		target,
+	};
 }
 
 type DeviceOverrideApplication = {
