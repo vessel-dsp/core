@@ -8,7 +8,7 @@
 // document binds correctly (the entry its pad-sorted order would miswire), and a mutant
 // entry with one stamped pin number moved fails the tone match.
 
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { compile } from "../src/compile";
 import { pedalPartCatalog } from "../src/part-catalog";
 import {
@@ -18,6 +18,11 @@ import {
 } from "../src/registry";
 import { ReferenceRuntime } from "../../runtime/src/reference-runtime";
 import type { Program } from "../src/types";
+
+// Each table case renders one second of audio per `tone()` call, two or three calls a test, on the default
+// engine. Alone the slowest case takes 2.3 s; inside the full-suite run five took 5.7 to 6.7 s and hit bun's
+// 5 s default. The timeout is a ceiling for a loaded machine, not a budget: bun scopes it to this file.
+setDefaultTimeout(60_000);
 
 type Term = { name: string; node: number };
 

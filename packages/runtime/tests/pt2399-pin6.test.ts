@@ -293,7 +293,7 @@ describe("PT2399 pin 6: a held pin whose current sets the delay", () => {
 			const expected = period(amps) * RATE;
 			expect(Math.abs(echoOnset(program, {}) - expected)).toBeLessThanOrEqual(1);
 		}
-	});
+	}, 120_000);
 
 	it("A3: the delay follows the clocked line, not the movable tap", () => {
 		const tolerances = { formula: 0.02, integration: 0.02, movableTap: 0.02 };
