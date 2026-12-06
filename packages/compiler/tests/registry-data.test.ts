@@ -944,19 +944,22 @@ describe("wave-4 fill inventory", () => {
 		// Part-rows task (2026-12-01): one op-amp row (MC33172: GBW TYP 1.8 MHz and the printed
 		// input figures from the vendored onsemi MC33171/D Rev. 14 sheet; its swing pair stays
 		// absent under D4), taking the table to 34.
+		// Germanium typed-material work (2026-12-06): four BJT rows from primary sheets, AC187K and AC188K
+		// (germanium: IS from the printed VBE midpoint, BF geomean, a printed ICBO), BC140 (BF only) and
+		// BC177 (IS from the printed TYP VBE, BF 140), taking the BJT table from 125 to 129.
 		expect(opampRegistryRecords).toHaveLength(34);
 		expect(zenerRegistryRecords).toHaveLength(36);
 		expect(jfetRegistryRecords).toHaveLength(29);
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
-		expect(bjtRegistryRecords).toHaveLength(125);
+		expect(bjtRegistryRecords).toHaveLength(129);
 		expect(diodeRegistryRecords).toHaveLength(25);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(34 + 125 + 25 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
+		expect(partRegistryData).toHaveLength(34 + 129 + 25 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
@@ -1113,7 +1116,7 @@ describe("cross-source corroboration census (2026-11-03)", () => {
 	);
 
 	it("carries a KiCad-Spice-Library corroboration on every parameter a card agreed with (within 2x)", () => {
-		expect(withCorroboration).toHaveLength(113);
+		expect(withCorroboration).toHaveLength(114);
 		for (const { param } of withCorroboration) {
 			expect(param.corroboration).toContain(KSL);
 			expect(param.corroboration).toContain("/blob/a8688952bcaab19f567bc4db237b60bde03ef310/Models/");

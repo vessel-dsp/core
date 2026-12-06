@@ -17,9 +17,9 @@
 //   midpoint, never aliases of the unbinned part -- a rank is a different gain, not another
 //   spelling. `MPS-A18` needs no alias: it folds to the same id as `MPSA18`.
 // - `reverseBeta`, `leakageAmps`: reverseBeta is omitted for every part below (no BJT sheet
-//   prints it) and the stamp keeps 1. `leakageAmps` is stated for AC176 alone, a printed TYP
-//   at UCBO = 10 V transcribed with its page and conditions; every other leakage row below is
-//   MAX-only (a limit, not a value), so it stays out and the stamp keeps 0.
+//   prints it) and the stamp keeps 1. `leakageAmps` is stated for AC176, AC187K and AC188K
+//   alone, each a printed TYP at UCBO = 10 V transcribed with its page and conditions; every other
+//   leakage row below is MAX-only (a limit, not a value), so it stays out and the stamp keeps 0.
 // - `thermalVoltage`: omitted for every part below. It is kT/q at room temperature, not a
 //   per-part datasheet figure; no datasheet basis exists, so the class default stands.
 
@@ -3891,6 +3891,159 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 					"Printed hFE bin 100-300 at VCE = 2 V, IC = 50 mA; geometric midpoint " +
 					"(form 2, gains): sqrt(100 * 300) = 173.2050808. IC = 50 mA is off a pedal " +
 					"stage's ~1 mA point, disclosed (PN2222A precedent).",
+			},
+		},
+	},
+	{
+		// Germanium NPN complementary audio output transistor (paired with AC188K).
+		// Polarity is structural (NPN).
+		partIds: ["AC187K"],
+		class: "bjt",
+		material: "germanium",
+		params: {
+			saturationCurrent: {
+				value: 3.2739055e-5,
+				basis: "derived",
+				source:
+					"Siemens AC187K Datasheet (Databook 1970/71, Rev. 1.1 10/17 reprint at " +
+					"https://stargates.ch/q_tools/daten/transistoren/AC187K.pdf, scan read visually " +
+					"2026-12-06) p2, Paarungsbedingungen / Statische Kenndaten (TU = 25°C): " +
+					"'Basis-Emitter-Spannung (IC = 5 mA; UCE = 10 V): UBE = 115 bis 145 mV' " +
+					"(the 50/300/1000 mA UBE rows are single-sided <0.3 / <0.65 / <1 V limits)",
+				derivation:
+					"Printed UBE range 115-145 mV at IC = 5 mA, UCE = 10 V (within the form-1 " +
+					"IC <= 20 mA gate); arithmetic midpoint 0.130 V (form 2); IS = IC * exp(-Vbe / Vt) " +
+					"with n = 1 (form 1): 0.005 * exp(-0.130 / 0.025852) = 3.2739055e-5.",
+			},
+			forwardBeta: {
+				value: 223.6067977,
+				basis: "derived",
+				source:
+					"Same Siemens AC187K Datasheet p2, Statische Kenndaten (TU = 25°C): " +
+					"'UCB = 0 V, IC = 300 mA: B = 200 (100 bis 500)' (the 50 mA row prints 165 " +
+					"with no range and the 1000 mA row prints > 65)",
+				derivation:
+					"Printed B bin 100-500 at IC = 300 mA, UCB = 0 V; geometric midpoint " +
+					"(form 2, gains): sqrt(100 * 500) = 223.6067977.",
+			},
+			leakageAmps: {
+				value: 7e-6,
+				basis: "datasheet",
+				source:
+					"Same Siemens AC187K Datasheet p3, Statische Kenndaten (TU = 25°C column): " +
+					"'Kollektor-Basis-Reststrom (UCBO = 10 V): ICBO = 7 (< 35) uA' (the UCBO = 25 V " +
+					"row prints 25 (< 200) uA)",
+				derivation:
+					"Printed ICBO TYP 7 uA (MAX 35 uA) at UCBO = 10 V, TU = 25°C, transcribed " +
+					"(constant-leakage law holds the 10 V figure, matching AC176).",
+			},
+		},
+	},
+	{
+		// Germanium PNP complementary audio output transistor (paired with AC187K).
+		// Polarity is structural (PNP).
+		partIds: ["AC188K"],
+		class: "bjt",
+		material: "germanium",
+		params: {
+			saturationCurrent: {
+				value: 3.2739055e-5,
+				basis: "derived",
+				source:
+					"Telefunken AC188K Datasheet (Databook 1972/73, Rev. 1.3 12/18 reprint at " +
+					"https://www.patstec.fr/MEDIAS/009-000004299/AC188K.pdf, scan read visually " +
+					"2026-12-06) p4, Statische Kenngrößen (tamb = 25°C): 'Basis-Emitterspannung " +
+					"(-UCE = 10 V, -IC = 5 mA): -UBE Min. 115, Max. 145 mV' (the 50/300/1000 mA " +
+					"rows are MAX-only limits 0.28 / 0.45 / 0.7 V)",
+				derivation:
+					"Printed -UBE range 115-145 mV at -IC = 5 mA, -UCE = 10 V (within the form-1 " +
+					"IC <= 20 mA gate); arithmetic midpoint 0.130 V (form 2); IS = IC * exp(-Vbe / Vt) " +
+					"with n = 1 (form 1): 0.005 * exp(-0.130 / 0.025852) = 3.2739055e-5.",
+			},
+			forwardBeta: {
+				value: 203.482186,
+				basis: "derived",
+				source:
+					"Same Telefunken AC188K Datasheet p4, Statische Kenngrößen (tamb = 25°C): " +
+					"'Kollektor-Basis-Gleichstromverhältnis (-UCB = 0 V, -IC = 50 mA): hFE Min. 91, " +
+					"Max. 455' (the pulsed -IC = 300 mA row prints 100-500)",
+				derivation:
+					"Printed hFE bin 91-455 at -IC = 50 mA, -UCB = 0 V; geometric midpoint " +
+					"(form 2, gains): sqrt(91 * 455) = 203.482186.",
+			},
+			leakageAmps: {
+				value: 5e-6,
+				basis: "datasheet",
+				source:
+					"Same Telefunken AC188K Datasheet p3, Statische Kenngrößen (tamb = 25°C): " +
+					"'Kollektorreststrom (-UCB = 10 V): -ICBO Typ. 5, Max. 15 uA' (the -UCB = 25 V " +
+					"row prints Typ. 20, Max. 200 uA)",
+				derivation:
+					"Printed -ICBO TYP 5 uA (MAX 15 uA) at -UCB = 10 V, tamb = 25°C, transcribed " +
+					"(constant-leakage law holds the 10 V figure, matching AC176).",
+			},
+		},
+	},
+	{
+		// Silicon NPN medium-power transistor. The sheet's only VBE row is at IC = 1 A
+		// (above the form-1 IC <= 20 mA gate), so saturationCurrent is omitted.
+		partIds: ["BC140"],
+		class: "bjt",
+		material: "silicon",
+		params: {
+			forwardBeta: {
+				value: 125.499004,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC140; BC141 Product specification (M3D110, 1997 May 12, " +
+					"http://frankshospitalworkshop.com/electronics/data_sheets/b/BC140.pdf) p4, " +
+					"CHARACTERISTICS (Tamb = 25°C): 'DC current gain hFE, IC = 100 mA; VCE = 1 V: " +
+					"BC140-10 MIN 63 TYP 100 MAX 160; BC140-16 MIN 100 TYP 160 MAX 250' (the " +
+					"100 uA and 1 A rows print TYP-only without MIN/MAX bounds)",
+				derivation:
+					"Overall printed hFE span across the two BC140 gain groups (63-250 at " +
+					"IC = 100 mA, VCE = 1 V); geometric midpoint (form 2, gains): " +
+					"sqrt(63 * 250) = 125.499004.",
+			},
+		},
+	},
+	{
+		// Silicon PNP general-purpose transistor.
+		partIds: ["BC177"],
+		class: "bjt",
+		material: "silicon",
+		note:
+			"saturationCurrent disagrees with KiCad-Spice-Library (Models/Transistor/BJT/BJT.lib line " +
+			"528, card '.model BC177 PNP': 'Is=336.7f' = 3.367e-13, ltwiki Standard.* mirror): this " +
+			"record's 2.407e-14 is 14x below it; not corroborated, kept as cited because the two are " +
+			"different fits with their own emission coefficients, flagged for a bench check.",
+		params: {
+			saturationCurrent: {
+				value: 2.4071917e-14,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC177 Product specification (M3D125, 1997 Jun 04, " +
+					"http://frankshospitalworkshop.com/electronics/data_sheets/b/BC177.pdf) p4, " +
+					"CHARACTERISTICS (Tj = 25°C): 'base-emitter voltage VBE, IC = -2 mA; VCE = -5 V: " +
+					"MIN -600 TYP -650 MAX -750 mV'",
+				derivation:
+					"Printed VBE TYP 0.650 V at IC = -2 mA, VCE = -5 V (within the form-1 " +
+					"IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.650 / 0.025852) = 2.4071917e-14.",
+			},
+			forwardBeta: {
+				value: 140,
+				basis: "datasheet",
+				corroboration:
+					"KiCad-Spice-Library (github.com/kicad-spice-library/KiCad-Spice-Library, user-collected " +
+					"mirror of published SPICE cards; pinned commit a8688952, read 2026-12-08): ltwiki " +
+					"Standard.* mirror, Models/Transistor/BJT/BJT.lib line 528, card '.model BC177 PNP': " +
+					"'Bf=154.4' = 154.4 against this record's 140 (independent published fit, registry/card " +
+					"ratio 0.91); " +
+					"https://github.com/kicad-spice-library/KiCad-Spice-Library/blob/a8688952bcaab19f567bc4db237b60bde03ef310/Models/Transistor/BJT/BJT.lib#L528",
+				source:
+					"Same Philips Semiconductors BC177 Product specification p4, CHARACTERISTICS " +
+					"(Tj = 25°C): 'DC current gain hFE, IC = -2 mA; VCE = -5 V: MIN 125 TYP 140 MAX 500'",
 			},
 		},
 	},
