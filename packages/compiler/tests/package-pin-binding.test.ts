@@ -218,6 +218,9 @@ function tone(program: Program): { gain: number; phase: number } {
 	const output = (runtime as unknown as { process: (i: Float64Array) => Float64Array }).process(
 		input,
 	);
+	// The output is the circuit delayed by the integrator's latency (19.5 host samples under Lobatto, 0 under the
+	// trapezoid); the phase reported is the circuit's, so the delay is added back.
+	const latency = runtime.oversampleLatency() ?? 0;
 	const start = n - 4800;
 	const m = n - start;
 	let ys = 0;
@@ -229,7 +232,8 @@ function tone(program: Program): { gain: number; phase: number } {
 		yc += (output[i] ?? 0) * c;
 	}
 	const gain = Math.hypot((2 * ys) / m, (2 * yc) / m) / 0.5;
-	const phase = (Math.atan2((2 * yc) / m, (2 * ys) / m) * 180) / Math.PI;
+	const phase =
+		(Math.atan2((2 * yc) / m, (2 * ys) / m) * 180) / Math.PI + (360 * freq * latency) / 48000;
 	return { gain, phase };
 }
 

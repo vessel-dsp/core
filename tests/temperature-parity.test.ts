@@ -98,7 +98,7 @@ function interpolate(rows: Array<{ time: number; volts: number }>, time: number)
 	return before.volts + fraction * (after.volts - before.volts);
 }
 
-function renderRuntime(tempC: number): Float64Array {
+function renderRuntime(tempC: number): { output: Float64Array; latencySamples: number } {
 	const result = compile(thermalFuzzFacePair, {
 		registry: pedalPartCatalog,
 		ambientTemperatureC: tempC,
@@ -112,7 +112,7 @@ function renderRuntime(tempC: number): Float64Array {
 	for (let index = 0; index < CYCLES; index += 1) {
 		input[index] = DRIVE_VOLTS * Math.sin((2 * Math.PI * DRIVE_HZ * index) / SAMPLE_RATE);
 	}
-	return runtime.process(input);
+	return { output: runtime.process(input), latencySamples: runtime.oversampleLatency() ?? 0 };
 }
 
 function parity(tempC: 19 | 25, deck: string): { correlation: number; maxDelta: number; dcDelta: number } {
@@ -128,13 +128,15 @@ function parity(tempC: 19 | 25, deck: string): { correlation: number; maxDelta: 
 	}
 	const rows = parseNgspiceTran(readFileSync(outPath, "utf8"));
 	expect(rows.length).toBeGreaterThan(400);
-	const runtime = renderRuntime(tempC);
-	// The settled last cycle only: samples 432..479 (t = 9..10 ms).
+	const { output: runtime, latencySamples } = renderRuntime(tempC);
+	// The settled last cycle only: samples 432..479 (t = 9..10 ms). The runtime's sample `index` is the circuit
+	// delayed by the integrator's latency (19.5 host samples under Lobatto, 0 under the trapezoid), so it is
+	// compared with the oracle at the time it shows.
 	const start = CYCLES - 48;
 	const ng: number[] = [];
 	const rt: number[] = [];
 	for (let index = start; index < CYCLES; index += 1) {
-		ng.push(interpolate(rows, index / SAMPLE_RATE));
+		ng.push(interpolate(rows, (index - latencySamples) / SAMPLE_RATE));
 		rt.push(runtime[index] ?? 0);
 	}
 	const meanNg = ng.reduce((sum, value) => sum + value, 0) / ng.length;

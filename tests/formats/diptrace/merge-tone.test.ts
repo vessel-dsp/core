@@ -134,6 +134,9 @@ function renderTone(program: unknown): { gain: number; phase: number } {
 		input[index] = 0.5 * Math.sin((2 * Math.PI * frequency * index) / 48000);
 	}
 	const output = runtime.process(input) as Float64Array;
+	// The output is the circuit delayed by the integrator's latency (19.5 host samples under Lobatto, 0 under the
+	// trapezoid); the phase reported is the circuit's, so the delay is added back.
+	const latency = runtime.oversampleLatency() ?? 0;
 	const start = count - 4800;
 	const window = count - start;
 	let sine = 0;
@@ -145,7 +148,9 @@ function renderTone(program: unknown): { gain: number; phase: number } {
 		cosine += (output[index] ?? 0) * c;
 	}
 	const gain = Math.hypot((2 * sine) / window, (2 * cosine) / window) / 0.5;
-	const phase = (Math.atan2((2 * cosine) / window, (2 * sine) / window) * 180) / Math.PI;
+	const phase =
+		(Math.atan2((2 * cosine) / window, (2 * sine) / window) * 180) / Math.PI +
+		(360 * frequency * latency) / 48000;
 	return { gain, phase };
 }
 

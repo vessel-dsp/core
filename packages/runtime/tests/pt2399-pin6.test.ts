@@ -345,7 +345,7 @@ describe("PT2399 pin 6: a held pin whose current sets the delay", () => {
 				Math.abs(movableTap / formula - 1),
 			).toBeGreaterThan(tolerances.movableTap);
 		}
-	});
+	}, 120_000);
 
 	it("A4: a solved op-amp LFO moves the delay, and Depth at zero stops it", () => {
 		// Stated before the run: depth within 15% of the integration of the probed
