@@ -47,6 +47,7 @@ import type {
 import { GROUND } from "./types";
 import { foldToken } from "./registry";
 import { cd4046Nodes } from "./cd4046";
+import { resolveNe555Pins } from "./ne555";
 import { LoweringError } from "./errors";
 import {
 	nodeOccurrenceCounts,
@@ -1582,6 +1583,50 @@ export function lowerRegion(
 				// made exact by the consoles' first-sample reset and quantisation, not by
 				// the parity of stateIndex (the DC perturbation walks absolute slots).
 				stateCount += 6;
+				break;
+			}
+			case "timer-555": {
+				// The pins by role or package position, and whether a source holds CONT, both
+				// read from the packet at stage 3. A null here means a caller lowered the
+				// registry's unresolved law without stage 3 having filled it, which is a
+				// compiler defect rather than a circuit fact: refuse by name.
+				if (law.controlDriven === null) {
+					throw new LoweringError(
+						`timer-555 ${device.id} reached lowering without its CONT wiring resolved`,
+						device.id,
+					);
+				}
+				const pins = resolveNe555Pins(device, lawed.netlist);
+				if (pins.outcome !== "resolved") {
+					throw new LoweringError(
+						`timer-555 ${device.id} has an unresolvable pin: ${pins.reason}`,
+						device.id,
+					);
+				}
+				stamps.push({
+					kind: "timer-555",
+					trigNode: pins.nodes.trig,
+					thresNode: pins.nodes.thres,
+					controlNode: pins.nodes.control,
+					resetNode: pins.nodes.reset,
+					outNode: pins.nodes.out,
+					dischNode: pins.nodes.disch,
+					vddNode: pins.nodes.vcc,
+					vssNode: pins.nodes.gnd,
+					thresholdFraction: law.thresholdFraction,
+					triggerFraction: law.triggerFraction,
+					resetThresholdVolts: law.resetThresholdVolts,
+					outputHighDropVolts: law.outputHighDropVolts,
+					outputHighOhms: law.outputHighOhms,
+					outputLowOffsetVolts: law.outputLowOffsetVolts,
+					outputLowOhms: law.outputLowOhms,
+					dischargeOnOhms: law.dischargeOnOhms,
+					controlDriven: law.controlDriven ? 1 : 0,
+					stateIndex: stateCount,
+				});
+				// One slot: the latch. Every read quantises, so the operating-point perturbation
+				// of even slots cannot move it.
+				stateCount += 1;
 				break;
 			}
 			case "port-engage": {

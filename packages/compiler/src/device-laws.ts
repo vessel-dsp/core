@@ -17,6 +17,7 @@
 // `src/runtime/taper.ts` and no stage here can fold it into a coefficient by accident.
 
 import { resolveCd4046Timing } from "./cd4046";
+import { resolveNe555Pins } from "./ne555";
 import { checkDeclaredProgram } from "./declared-program";
 import {
 	bjtPartRegisteredAsSections,
@@ -3619,6 +3620,27 @@ function resolveDevice(
 					outcome: "law",
 					device: device.id,
 					law: { ...model.law, ...timing.timing },
+				};
+			}
+			// The 555's pins and the wiring of its CONT pin are per circuit, like the CD4046B's
+			// timing network: which terminal is which, and whether a source holds CONT, are read
+			// from the packet here, and a chip that cannot be read compiles open by name rather
+			// than being wired to a guessed pin. The registry's law is not mutated.
+			if (model.law.kind === "timer-555") {
+				const pins = resolveNe555Pins(device, netlist);
+				if (pins.outcome !== "resolved") {
+					return {
+						outcome: "law",
+						device: device.id,
+						law: { kind: "open" },
+						openReason: "per-circuit-model-value-unresolved",
+						insteadOfRefusal: pins.reason,
+					};
+				}
+				return {
+					outcome: "law",
+					device: device.id,
+					law: { ...model.law, controlDriven: pins.controlDriven },
 				};
 			}
 			return { outcome: "law", device: device.id, law: model.law };

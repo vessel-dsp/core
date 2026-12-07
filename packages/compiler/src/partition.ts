@@ -124,6 +124,11 @@ const NEWTON_BY_LAW_KIND: Readonly<
 	// internal zener is a piecewise-linear branch read from the iterate, so the stamp is
 	// nonlinear across the pass for the same reason a diode is.
 	"phase-locked-loop": true,
+	// The latch is committed once per sample from the previous sample's solved pin voltages, so
+	// within a pass every branch is a fixed conductance and a fixed Norton source -- but the
+	// stamp reads live node voltages, and calling it linear would run one pass from a zero start
+	// and emit that as the answer. The same reason the flip-flop's stamp is in the Newton set.
+	"timer-555": true,
 };
 
 function lawNeedsNewton(law: DeviceLaw): boolean {

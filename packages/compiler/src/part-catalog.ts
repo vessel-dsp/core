@@ -4920,6 +4920,116 @@ const entries: readonly PartEntry[] = [
 		}
 	},
 
+// --- TI NE555 bipolar precision timer (NE555 and its TI orderable package variants) -----------------------------------------
+	//
+	// Every fact below is from TI `NA555, NE555, SA555, SE555` **SLFS022K (Rev K, SEPTEMBER 1973 - REVISED
+	// MARCH 2026)**, fetched 2026-12-07. Page numbers are that revision's.
+	//
+	// Pin table: Table 4-1 "Pin Functions", p.3, for the D, P, PS, PW and JG packages: 1 GND, 2 TRIG,
+	// 3 OUT, 4 RESET, 5 CONT, 6 THRES, 7 DISCH, 8 VCC. The pin map in `ne555.ts` reads each terminal's
+	// whole role token or its package pin number; identification here is by exact part id, the strongest
+	// rung, so `terminalRoleGroups` stays empty.
+	//
+	// Part ids: the NE555 orderable names in the datasheet's "PACKAGING INFORMATION" addendum at the end of the document, all
+	// listed under the one "NE555" device with the same marking: NE555D, NE555DR, NE555DR1G4, NE555DRG4
+	// (SOIC), NE555P, NE555PE4 (PDIP), NE555PS, NE555PSR (SO), NE555PW, NE555PWR (TSSOP). **Not
+	// registered, on purpose:** NA555, SA555 and SE555 (other temperature and test grades of the same
+	// document, not asked for); every CMOS 555 (TLC555, LMC555, ICM7555 and the like), whose output swing
+	// and threshold currents differ and which this datasheet itself calls a different part ("consider the
+	// TLC555 CMOS Timer instead", section 6.3.2); and non-TI suffixes such as NE555N, which SLFS022 does
+	// not list. A missed match is a named refusal, which is the safe direction.
+	//
+	// Behaviour: Table 6-1 "Function Table", p.13, and the Figure 6-1 note, p.10 ("RESET can override
+	// TRIG, which can override THRES"). The comparator levels are stated against CONT in Table 4-1:
+	// "THRES > CONT sets output low and discharge low", "TRIG < 1/2 CONT sets output high and discharge
+	// open". Section 6.2 "Functional Block Diagram", p.10, labels the divider taps 1/3 VCC and 2/3 VCC,
+	// and Table 5.5 "CONT voltage (open circuit)", p.6, gives 10 V typ at VCC = 15 V and 3.3 V typ at
+	// 5 V, so `thresholdFraction` is 2/3 and `triggerFraction` is 1/2 (of the THRES level). **The divider's
+	// resistance is not stated**: Figure 6-1 draws three unlabelled resistors, as does the same figure in
+	// Rev I (SLFS022I, Sept 2014, section 8.2 "Functional Block Diagram") and TI's LM555 (SNAS548D, section 7.2). Nothing here assumes
+	// "5 k", which is why a CONT pin loaded by anything but a source or a capacitor is a named refusal.
+	//
+	// Numbers, all Table 5.5 "Electrical Characteristics" (pp.5-6), typical column, NA555/NE555/SA555 rows:
+	//   resetThresholdVolts 0.7      "RESET voltage level" 0.3 min / 0.7 typ / 1 max (absolute volts, not a
+	//                                 fraction of VCC: the table states it that way).
+	//   outputHigh*                  "High-level output voltage": VCC = 15 V, IOH = -100 mA, 13.3 V typ
+	//                                 (drop 1.7 V); VCC = 15 V, IOH = -200 mA, 12.5 V typ (drop 2.5 V). The
+	//                                 same drop at VCC = 5 V, IOH = -100 mA (3.3 V typ), so the drop does not
+	//                                 depend on VCC. The unique Thevenin through those two rows is a 0.9 V drop
+	//                                 behind 8 ohm ((2.5 - 1.7) V / 0.1 A). **Interpolation between 100 mA and
+	//                                 200 mA only**: below 100 mA the table has no row and Figure 5-4 (a plot)
+	//                                 shows a larger drop than 0.9 V, so at the milliamp loads a pedal draws
+	//                                 the model's high level is above the part's by a few tenths of a volt.
+	//                                 **Direction:** these are SOURCE rows. The model's high state carries no
+	//                                 current into the pin (a 1 pS floor at or above the level), because the
+	//                                 bipolar part's upper output device is an emitter follower. SLFS022K does
+	//                                 not show that (Figure 6-1 draws OUT as a buffer symbol); it is cited from
+	//                                 TI's LM555, SNAS548D (Rev D, Jan 2015) page 1 "Schematic Diagram", Q27/Q28
+	//                                 with Q26 as the sink. LM555 is a sibling 555 its datasheet calls a direct
+	//                                 replacement (section 7.3.1), NOT the NE555 die; the NE555's own internal
+	//                                 schematic was not reachable, so for the NE555 this is a topology
+	//                                 assumption, adopted on that evidence.
+	//   outputLow*                   "Low-level output voltage": VCC = 15 V, IOL = 10 mA, 0.1 V typ; IOL = 50 mA,
+	//                                 0.4 V typ. The line through them is 7.5 ohm ((0.4 - 0.1) V / 0.04 A) with a
+	//                                 0.025 V offset. These are the 15 V rows; the 5 V rows (5 mA 0.1 V, 8 mA
+	//                                 0.15 V) are not interpolated in, so a 5 V pedal sees a lower resistance
+	//                                 than the table's own 5 V rows give. Above 50 mA the table leaves the line
+	//                                 (100 mA: 2 V typ) and the model does not follow it.
+	//   dischargeOnOhms 18.75        "DISCH switch on-state voltage": VCC = 5 V, IO = 8 mA, 0.15 V typ -> 0.15 V /
+	//                                 8 mA. The only DISCH row; used at every supply, not interpolated.
+	//   timingFloorSeconds 1e-5      Not a Table 5.5 row: section 6.1 "Overview", p.10, "timing applications
+	//                                 from 10 us to hours or from < 1 mHz to 100 kHz", and section 6.3.1,
+	//                                 p.11, "the comparator storage time can be as long as 10 us, which limits
+	//                                 the minimum monostable pulse width to 10 us".
+	//
+	// **Not modelled, by the table's own silence:** THRES current (30 nA typ), TRIG current (0.5 uA typ at
+	// 0 V), RESET current (0.1 mA at VCC; -0.4 mA at 0 V) and the DISCH off-state current (20 nA typ, no
+	// test voltage) are input and leakage loads this law does not stamp. They matter for timing resistors
+	// near the datasheet's own footnote limit (RA + RB about 3.4 Mohm at 5 V, 10 Mohm at 15 V); the CONT
+	// pin's source resistance is not stated at all. The output rise and fall times (100 ns typ, CL = 15 pF)
+	// (section 5.6 "Switching Characteristics", p.7) are far below a solver step and are not modelled: OUT is a step edge. The 555's own comparator
+	// storage time (up to 10 us, section 6.3.1) is not modelled either.
+	{
+		"partIds": [
+			"NE555",
+			"NE555D",
+			"NE555DR",
+			"NE555DR1G4",
+			"NE555DRG4",
+			"NE555P",
+			"NE555PE4",
+			"NE555PS",
+			"NE555PSR",
+			"NE555PW",
+			"NE555PWR"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [],
+		"firmware": {
+			"firmwareClass": "fixed-function",
+			"basis": [
+				"TI NE555 (SLFS022K): a bipolar precision timer -- a resistor divider, two comparators, an SR latch, a discharge transistor and an output stage, all fixed analog and logic blocks.",
+				"No instruction stream in the datasheet; the die holds comparators and a latch, not a program"
+			]
+		},
+		"model": {
+			"kind": "law",
+			"law": {
+				"kind": "timer-555",
+				"thresholdFraction": 0.6666666666666666,
+				"triggerFraction": 0.5,
+				"resetThresholdVolts": 0.7,
+				"outputHighDropVolts": 0.9,
+				"outputHighOhms": 8,
+				"outputLowOffsetVolts": 0.025,
+				"outputLowOhms": 7.5,
+				"dischargeOnOhms": 18.75,
+				"timingFloorSeconds": 1e-5,
+				"controlDriven": null
+			}
+		}
+	},
+
 // --- Active Physical Dynamics Compandors (NE570, NE571, SA571) --------------------------------------------------------------
 	//
 	// Pin table verified against `parts/vca-ota/NE570/datasheets/onsemi-ne570-d.pdf` (onsemi

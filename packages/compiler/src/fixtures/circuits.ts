@@ -17323,6 +17323,274 @@ ${components.join("")}wires: []
 `;
 }
 
+// --- xx555 timer fixtures ---------------------------------------------------------------------
+//
+// The chip is one 8-terminal package whose terminal names are the datasheet's own function names
+// prefixed by pin number (TI SLFS022K Table 4-1), which is what `resolveNe555Pins` reads. The
+// timing network is real components in the datasheet's Figure 6-5 arrangement: RA from VCC to
+// DISCH, RB from DISCH to the node TRIG and THRES share, and C from that node to GND.
+
+export type Ne555FixtureOptions = {
+	readonly name: string;
+	readonly supplyVolts: number;
+	/** RA, VCC to DISCH. */
+	readonly raOhms: number;
+	/** RB, DISCH to the TRIG/THRES node. */
+	readonly rbOhms: number;
+	/** C, the TRIG/THRES node to GND. */
+	readonly cFarads: number;
+	/**
+	 * RESET: `"vcc"` ties it high (the datasheet's "short the RESET pin directly to VCC"), `"input"`
+	 * connects it to the input jack so a test drives it, or a number holds it at that many volts.
+	 */
+	readonly reset?: "vcc" | "input" | number;
+	/**
+	 * CONT: `"open"` leaves it unconnected, `{ capacitor }` decouples it to GND (the datasheet's
+	 * Figure 6-5 note A), `{ volts }` holds it with a voltage source, `{ resistorToGround }` loads
+	 * it with a resistor, `{ shorted }` wires it to the TRIG/THRES node.
+	 */
+	readonly control?:
+		| "open"
+		| { readonly capacitor: number }
+		| { readonly volts: number }
+		| { readonly resistorToGround: number }
+		| "shared-with-trig";
+	/** Which node the output jack reads: the OUT pin or the TRIG/THRES (capacitor) node. */
+	readonly observe: "out" | "timing";
+	/**
+	 * Whole terminal names to use instead of `pinN_<function>` for the given pins (1 to 8), so a
+	 * test can leave a pin with neither a role token nor a package pin number.
+	 */
+	readonly renamePins?: Readonly<Record<number, string>>;
+	readonly partNumber?: string;
+	/**
+	 * A load from OUT to VCC: a resistor, or with `viaDiode` that resistor in series with a diode
+	 * whose anode is on VCC. It can pull the pin above its own high level, which is what a
+	 * source-only output must tolerate.
+	 */
+	readonly outPullUp?: { readonly ohms: number; readonly viaDiode?: boolean };
+};
+
+const NE555_PIN_NAMES: readonly string[] = [
+	"gnd",
+	"trig",
+	"out",
+	"reset",
+	"ctrl",
+	"thres",
+	"disch",
+	"vcc",
+];
+
+/**
+ * One xx555 astable fixture. Node map: 0 ground, 1 input jack, 2 output jack, 20..27 the chip's
+ * pins 1..8 before wiring, 30 the TRIG/THRES (capacitor) node.
+ */
+export function ne555Timer(options: Ne555FixtureOptions): string {
+	const pinNode = (pin: number): number => 20 + pin - 1;
+	const timingNode = 30;
+	const pinNodes = NE555_PIN_NAMES.map((_, index) => pinNode(index + 1));
+	pinNodes[0] = 0; // pin 1 is GND: circuit ground in this fixture
+	pinNodes[1] = timingNode; // TRIG
+	pinNodes[5] = timingNode; // THRES
+	const reset = options.reset ?? "vcc";
+	if (reset === "vcc") {
+		pinNodes[3] = pinNode(8);
+	} else if (reset === "input") {
+		pinNodes[3] = 1;
+	}
+	if (options.observe === "out") {
+		pinNodes[2] = 2;
+	}
+	if (options.control === "shared-with-trig") {
+		pinNodes[4] = timingNode;
+	}
+	const observedNode = options.observe === "out" ? 2 : timingNode;
+	const terminals = NE555_PIN_NAMES.map((functionName, index) => ({
+		name: options.renamePins?.[index + 1] ?? `pin${index + 1}_${functionName}`,
+		node: pinNodes[index] as number,
+	}));
+
+	const components: string[] = [
+		fixtureComponent({
+			id: "JIN",
+			kind: "jack",
+			name: "INPUT_JACK",
+			sourceTypeName: "Circuit.Input",
+			terminals: [{ name: "tip", node: 1 }],
+			properties: [["Description", "Signal input."]],
+		}),
+		fixtureComponent({
+			id: "JOUT",
+			kind: "jack",
+			name: "OUTPUT_JACK",
+			sourceTypeName: "Circuit.Output",
+			terminals: [{ name: "tip", node: observedNode }],
+			properties: [["Description", "Observed node."]],
+		}),
+		fixtureComponent({
+			id: "GND",
+			kind: "ground",
+			name: "GROUND",
+			sourceTypeName: "Circuit.Ground",
+			terminals: [{ name: "terminal", node: 0 }],
+			properties: [],
+		}),
+		fixtureComponent({
+			id: "VCC",
+			kind: "voltage-source",
+			name: "SUPPLY",
+			sourceTypeName: "Circuit.VoltageSource",
+			terminals: [
+				{ name: "plus", node: pinNode(8), role: "positive" },
+				{ name: "minus", node: 0, role: "negative" },
+			],
+			properties: [["Voltage", `${options.supplyVolts}`]],
+		}),
+		fixtureComponent({
+			id: "U1",
+			kind: "ic",
+			name: "TIMER",
+			sourceTypeName: "Circuit.IC",
+			terminals,
+			properties: [["PartNumber", options.partNumber ?? "NE555"]],
+		}),
+		fixtureComponent({
+			id: "RA",
+			kind: "resistor",
+			name: "RA",
+			sourceTypeName: "Circuit.Resistor",
+			terminals: [
+				{ name: "a", node: pinNode(8) },
+				{ name: "b", node: pinNodes[6] as number },
+			],
+			properties: [["Resistance", `${options.raOhms}`]],
+		}),
+		fixtureComponent({
+			id: "RB",
+			kind: "resistor",
+			name: "RB",
+			sourceTypeName: "Circuit.Resistor",
+			terminals: [
+				{ name: "a", node: pinNodes[6] as number },
+				{ name: "b", node: timingNode },
+			],
+			properties: [["Resistance", `${options.rbOhms}`]],
+		}),
+		fixtureComponent({
+			id: "C1",
+			kind: "capacitor",
+			name: "TIMING_CAP",
+			sourceTypeName: "Circuit.Capacitor",
+			terminals: [
+				{ name: "a", node: timingNode },
+				{ name: "b", node: 0 },
+			],
+			properties: [["Capacitance", `${options.cFarads}`]],
+		}),
+	];
+
+	if (typeof reset === "number") {
+		components.push(
+			fixtureComponent({
+				id: "VRESET",
+				kind: "voltage-source",
+				name: "RESET_DRIVE",
+				sourceTypeName: "Circuit.VoltageSource",
+				terminals: [
+					{ name: "plus", node: pinNodes[3] as number, role: "positive" },
+					{ name: "minus", node: 0, role: "negative" },
+				],
+				properties: [["Voltage", `${reset}`]],
+			}),
+		);
+	}
+
+	if (options.outPullUp !== undefined) {
+		const diodeNode = 31;
+		const outNode = pinNodes[2] as number;
+		if (options.outPullUp.viaDiode === true) {
+			components.push(
+				fixtureComponent({
+					id: "DPU",
+					kind: "diode",
+					name: "PULLUP_DIODE",
+					sourceTypeName: "Circuit.Diode",
+					terminals: [
+						{ name: "anode", node: pinNode(8) },
+						{ name: "cathode", node: diodeNode },
+					],
+					properties: [["PartNumber", "1N4148"]],
+				}),
+			);
+		}
+		components.push(
+			fixtureComponent({
+				id: "RPU",
+				kind: "resistor",
+				name: "PULLUP",
+				sourceTypeName: "Circuit.Resistor",
+				terminals: [
+					{ name: "a", node: options.outPullUp.viaDiode === true ? diodeNode : pinNode(8) },
+					{ name: "b", node: outNode },
+				],
+				properties: [["Resistance", `${options.outPullUp.ohms}`]],
+			}),
+		);
+	}
+
+	const control = options.control ?? "open";
+	if (typeof control === "object") {
+		if ("capacitor" in control) {
+			components.push(
+				fixtureComponent({
+					id: "CCONT",
+					kind: "capacitor",
+					name: "CONT_BYPASS",
+					sourceTypeName: "Circuit.Capacitor",
+					terminals: [
+						{ name: "a", node: pinNodes[4] as number },
+						{ name: "b", node: 0 },
+					],
+					properties: [["Capacitance", `${control.capacitor}`]],
+				}),
+			);
+		} else if ("volts" in control) {
+			components.push(
+				fixtureComponent({
+					id: "VCONT",
+					kind: "voltage-source",
+					name: "CONT_DRIVE",
+					sourceTypeName: "Circuit.VoltageSource",
+					terminals: [
+						{ name: "plus", node: pinNodes[4] as number, role: "positive" },
+						{ name: "minus", node: 0, role: "negative" },
+					],
+					properties: [["Voltage", `${control.volts}`]],
+				}),
+			);
+		} else {
+			components.push(
+				fixtureComponent({
+					id: "RCONT",
+					kind: "resistor",
+					name: "CONT_LOAD",
+					sourceTypeName: "Circuit.Resistor",
+					terminals: [
+						{ name: "a", node: pinNodes[4] as number },
+						{ name: "b", node: 0 },
+					],
+					properties: [["Resistance", `${control.resistorToGround}`]],
+				}),
+			);
+		}
+	}
+
+	return `${header(options.name)}components:
+${components.join("")}wires: []
+`;
+}
+
 /**
  * A DIP switch of `ways` ways (1 to 12) as a signal mixer: the input jack reaches way k's first pin, and
  * way k's second pin goes through its own 10k resistor to the output node. Closed, each way

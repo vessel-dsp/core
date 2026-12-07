@@ -211,6 +211,13 @@ export function stampPatternCells(
 			}
 			break;
 		}
+		case "timer-555": {
+			// OUT and DISCH are each a conductance between the pin and the GND pin, with a
+			// value that changes with the latch but a shape that never does.
+			addSquare2(stamp.outNode, stamp.vssNode);
+			addSquare2(stamp.dischNode, stamp.vssNode);
+			break;
+		}
 		case "vccs": {
 			// One-directional couplings only; both consoles skip ground terminals.
 			if (stamp.outP !== 0) {
@@ -573,6 +580,15 @@ export function provablyNonzeroEntries(
 				]) {
 					pair(node, vss);
 				}
+				break;
+			}
+			case "timer-555": {
+				// OUT is a conductance to the GND pin of 1/8 S or 1/7.5 S, never zero. DISCH is
+				// the on-conductance while the latch is low and a 1 pS floor while it is high,
+				// also never zero, so the stamp writes all four cells of both branches at every
+				// iterate and each pair is provable.
+				pair(stamp.outNode, stamp.vssNode);
+				pair(stamp.dischNode, stamp.vssNode);
 				break;
 			}
 			case "analog-switch": {

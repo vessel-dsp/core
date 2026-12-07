@@ -43,6 +43,7 @@ import {
 	findDanglingActiveTerminals,
 	synthesizeOpampImplicitBias,
 } from "./dangling-active-terminal";
+import { findTimerDwellBelowFloor } from "./ne555";
 import { findOverDrivenNodes } from "./over-driven-node";
 import { findSupplyShorts } from "./supply-short";
 import { findUnreachableOutput } from "./unreachable-output";
@@ -261,6 +262,7 @@ function run(source: string, options: CompileOptions): CompileResult {
 			),
 			...findUnimplementedControlRoles(program.controls ?? []),
 			...findElectricallyIsolatedIcs(netlist),
+			...findTimerDwellBelowFloor(lawed),
 			...findIcsNotExecuted(
 				lawed,
 				netlist,

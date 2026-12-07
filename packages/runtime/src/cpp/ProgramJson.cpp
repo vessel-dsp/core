@@ -345,6 +345,7 @@ StampKind parseStampKind(const std::string& s) {
     if (s == "spring-reverb") return StampKind::SpringReverb;
     if (s == "macro-audio-source") return StampKind::MacroAudioSource;
     if (s == "phase-locked-loop") return StampKind::PhaseLockedLoop;
+    if (s == "timer-555") return StampKind::Timer555;
     return StampKind::Unknown;
 }
 
@@ -461,6 +462,11 @@ Stamp parseStamp(const JsonValue& obj) {
     st.demodOut = obj.getInt("demodOut", -1);
     st.inhibit = obj.getInt("inhibit", -1);
     st.zener = obj.getInt("zener", -1);
+    st.trigNode = obj.getInt("trigNode", -1);
+    st.thresNode = obj.getInt("thresNode", -1);
+    st.outNode = obj.getInt("outNode", -1);
+    st.dischNode = obj.getInt("dischNode", -1);
+    st.controlDriven = obj.getInt("controlDriven", 0);
 
     st.sourceIndex = obj.getInt("sourceIndex", -1);
     st.sourceIndex2 = obj.getInt("sourceIndex2", -1);
@@ -505,6 +511,14 @@ Stamp parseStamp(const JsonValue& obj) {
     st.demodOffsetVolts = obj.getDouble("demodOffsetVolts", 1.8);
     st.zenerVolts = obj.getDouble("zenerVolts", 5.2);
     st.zenerOhms = obj.getDouble("zenerOhms", 40.0);
+    st.thresholdFraction = obj.getDouble("thresholdFraction", 0.0);
+    st.triggerFraction = obj.getDouble("triggerFraction", 0.0);
+    st.resetThresholdVolts = obj.getDouble("resetThresholdVolts", 0.0);
+    st.outputHighDropVolts = obj.getDouble("outputHighDropVolts", 0.0);
+    st.outputHighOhms = obj.getDouble("outputHighOhms", 0.0);
+    st.outputLowOffsetVolts = obj.getDouble("outputLowOffsetVolts", 0.0);
+    st.outputLowOhms = obj.getDouble("outputLowOhms", 0.0);
+    st.dischargeOnOhms = obj.getDouble("dischargeOnOhms", 0.0);
     st.transconductance = obj.getDouble("transconductance", 0.001);
     st.channelLengthModulation = obj.getDouble("channelLengthModulation", 0.0);
     st.subthresholdVolts = obj.getDouble("subthresholdVolts", 0.0);

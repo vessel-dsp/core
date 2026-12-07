@@ -60,6 +60,7 @@ enum class StampKind {
     SpringReverb,
     MacroAudioSource,
     PhaseLockedLoop,
+    Timer555,
     Unknown
 };
 
@@ -160,6 +161,15 @@ struct Stamp {
     NodeId demodOut = -1;
     NodeId inhibit = -1;
     NodeId zener = -1;
+    // xx555 precision timer. The supply pins ride vddNode/vssNode, RESET rides resetNode and
+    // CONT rides controlNode; OUT and DISCH are conductances to vssNode, so the stamp needs no
+    // auxiliary row. `controlDriven` is 1 when a source holds the CONT node (the comparator
+    // reference is that node) and 0 when the internal divider's tap sets it.
+    NodeId trigNode = -1;
+    NodeId thresNode = -1;
+    NodeId outNode = -1;
+    NodeId dischNode = -1;
+    int32_t controlDriven = 0;
 
     // Auxiliary / State Indices
     int32_t sourceIndex = -1;
@@ -268,6 +278,15 @@ struct Stamp {
     double demodOffsetVolts = 1.8;
     double zenerVolts = 5.2;
     double zenerOhms = 40.0;
+    // xx555 precision timer (compiler `timer-555` stamp; values come from the registry entry).
+    double thresholdFraction = 0.0;
+    double triggerFraction = 0.0;
+    double resetThresholdVolts = 0.0;
+    double outputHighDropVolts = 0.0;
+    double outputHighOhms = 0.0;
+    double outputLowOffsetVolts = 0.0;
+    double outputLowOhms = 0.0;
+    double dischargeOnOhms = 0.0;
     double ledThresholdVolts = 1.8;
     double ledTransconductance = 0.01;
     double ldrMinOhms = 100.0;

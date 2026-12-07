@@ -1460,6 +1460,9 @@ const IMPLEMENTED_OPERATORS: Readonly<Record<OperatorKind, true>> = {
 			// The whole CD4046B phase-locked loop (VCO, both comparators, demodulator,
 			// supply zener). See the applyStamp case.
 			"phase-locked-loop": true,
+			// The whole xx555 timer (latch, both comparators, discharge switch, output stage).
+			// See the applyStamp case.
+			"timer-555": true,
 };
 
 /**
@@ -8425,6 +8428,92 @@ export class ReferenceRuntime {
 				rhs[stamp.zener] = (rhs[stamp.zener] ?? 0) - zenerEquivalent;
 				rhs[stamp.vssNode] =
 					(rhs[stamp.vssNode] ?? 0) + zenerEquivalent;
+				break;
+			}
+			case "timer-555": {
+				// The whole xx555 precision timer (TI SLFS022K Rev K, Table 6-1 p.13 and the
+				// Figure 6-1 note p.10: RESET overrides TRIG, which overrides THRES). Mirrors the
+				// compiler's `timer-555` stamp and Engine.cpp's `StampKind::Timer555`; any change
+				// here must be made there too.
+				//
+				// State, one slot: the latch (1 = OUT high). The DC operating-point solve perturbs
+				// every EVEN absolute slot, wherever this stamp's `stateIndex` lands, so the read
+				// quantises (`>= 0.5`). The once-per-sample guard is the runtime's per-sample map,
+				// not a state slot, for the same reason the flip-flop's is.
+				const stateIdx = stamp.stateIndex;
+				const gnd = solution[stamp.vssNode] ?? 0.0;
+				const supply = (solution[stamp.vddNode] ?? 0.0) - gnd;
+				const timerKey = `${block.id}_t555_${stateIdx}`;
+				// Committed once per solver step from the previous step's converged pin voltages,
+				// and held for the whole step: the discharge switch and the OUT level cannot change
+				// inside it. A phase shorter than one step is therefore not resolved -- it is held
+				// for the whole step. A DC operating-point pass never commits: the latch is
+				// circuit memory.
+				if (
+					!dc &&
+					this.elapsedSamples !== (this.lastShiftedSample.get(timerKey) ?? -1)
+				) {
+					this.lastShiftedSample.set(timerKey, this.elapsedSamples);
+					// The comparators' reference is the CONT node when a source holds it, else the
+					// divider's tap: a fraction of the solved VCC-to-GND voltage (Table 4-1, Table
+					// 5.5 "CONT voltage (open circuit)"). TRIG compares against half of it.
+					const reference =
+						stamp.controlDriven === 1
+							? (solution[stamp.controlNode] ?? 0.0) - gnd
+							: stamp.thresholdFraction * supply;
+					const resetLow =
+						(solution[stamp.resetNode] ?? 0.0) - gnd <
+						stamp.resetThresholdVolts;
+					const trigLow =
+						(solution[stamp.trigNode] ?? 0.0) - gnd <
+						stamp.triggerFraction * reference;
+					const thresHigh =
+						(solution[stamp.thresNode] ?? 0.0) - gnd > reference;
+					let latch = (state[stateIdx] ?? 0) >= 0.5 ? 1 : 0;
+					if (resetLow) {
+						latch = 0;
+					} else if (trigLow) {
+						latch = 1;
+					} else if (thresHigh) {
+						latch = 0;
+					}
+					state[stateIdx] = latch;
+				}
+
+				const high = (state[stateIdx] ?? 0) >= 0.5;
+				// A sign test on the solved supply, no magnitude: the datasheet states no level
+				// below which the part stops driving, and an unpowered chip drives nothing.
+				const powered = supply > 0;
+				// OUT: a Norton source between the pin and GND. High is VCC minus the fitted
+				// drop; low is GND plus the fitted offset (Table 5.5 rows, see the registry).
+				//
+				// The low state sinks. The high state SOURCES ONLY: the bipolar part's upper output
+				// device is an emitter follower (TI LM555 SNAS548D page 1 "Schematic Diagram",
+				// Q27/Q28), so nothing carries current into a high pin. When the pin is at or above
+				// the high level the stamp is the 1 pS floor with no current, so an external source
+				// that pulls the pin higher simply moves it there: no clamp or diode is added, since
+				// no datasheet shows one. The test reads the previous iterate's pin voltage, so this
+				// is a piecewise switch inside the Newton loop (a known cost, see the law's doc).
+				const outOhms = high ? stamp.outputHighOhms : stamp.outputLowOhms;
+				const outLevel = high
+					? Math.max(0, supply - stamp.outputHighDropVolts)
+					: stamp.outputLowOffsetVolts;
+				const pinAboveHigh =
+					high && (solution[stamp.outNode] ?? 0.0) - gnd >= outLevel;
+				const outConductance = powered && !pinAboveHigh ? 1 / outOhms : 1e-12;
+				const outCurrent =
+					powered && !pinAboveHigh ? outConductance * outLevel : 0.0;
+				stampConductance(matrix, stamp.outNode, stamp.vssNode, outConductance);
+				rhs[stamp.outNode] = (rhs[stamp.outNode] ?? 0) + outCurrent;
+				rhs[stamp.vssNode] = (rhs[stamp.vssNode] ?? 0) - outCurrent;
+				// DISCH: the discharge transistor to GND while the latch is low; a 1 pS floor while
+				// it is high, which is numerical (the table's off-state current has no test voltage).
+				stampConductance(
+					matrix,
+					stamp.dischNode,
+					stamp.vssNode,
+					!high && powered ? 1 / stamp.dischargeOnOhms : 1e-12,
+				);
 				break;
 			}
 			case "analog-switch": {

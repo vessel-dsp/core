@@ -502,7 +502,8 @@ static const std::unordered_set<std::string> SUPPORTED_OPERATORS = {
     "dbx-vca",
     "clock-driver",
     "comparator",
-    "phase-locked-loop"
+    "phase-locked-loop",
+    "timer-555"
 };
 
 static const std::unordered_set<std::string> SUPPORTED_MODELS = {
@@ -1218,6 +1219,18 @@ inline void collectTouchedCells(const Block& block, int32_t size, const std::vec
                 const int32_t branches[6] = {
                     s.vcoOut, s.pc1Out, s.pc2Out, s.phasePulses, s.demodOut, s.zener
                 };
+                for (int32_t node : branches) {
+                    addMat(node, node); addMat(node, s.vssNode);
+                    addMat(s.vssNode, node); addMat(s.vssNode, s.vssNode);
+                    addRhs(node); addRhs(s.vssNode);
+                }
+                break;
+            }
+            case StampKind::Timer555: {
+                // Mirrors reference-runtime.ts `case "timer-555"`: OUT and DISCH are each a
+                // conductance to GND (the stamp's vssNode), so each writes the full square and
+                // both RHS rows. The off-state floors use the same cells, so the set is exact.
+                const int32_t branches[2] = { s.outNode, s.dischNode };
                 for (int32_t node : branches) {
                     addMat(node, node); addMat(node, s.vssNode);
                     addMat(s.vssNode, node); addMat(s.vssNode, s.vssNode);
@@ -6296,6 +6309,65 @@ void Engine::applyStamp(
             stampConductance(matrix, size, stamp.zener, stamp.vssNode, zenerConductance);
             rhs[stamp.zener] -= zenerEquivalent;
             rhs[stamp.vssNode] += zenerEquivalent;
+            break;
+        }
+
+        case StampKind::Timer555: {
+            // The whole xx555 precision timer (TI SLFS022K Rev K, Table 6-1 p.13 and the
+            // Figure 6-1 note p.10: RESET overrides TRIG, which overrides THRES). Mirrors
+            // reference-runtime.ts `case "timer-555"`; any change here must be made there too.
+            //
+            // State, one slot: the latch (1 = OUT high). The DC operating-point solve perturbs
+            // every EVEN absolute slot, wherever this stamp's stateIndex lands, so the read
+            // quantises (>= 0.5). The once-per-sample guard is `shiftGuard[stampIdx]`.
+            const int32_t stateIdx = stamp.stateIndex;
+            const double gnd = solution[stamp.vssNode];
+            const double supply = solution[stamp.vddNode] - gnd;
+            int64_t& guard = scratch.shiftGuard[static_cast<size_t>(stampIdx)];
+            // Committed once per solver step from the previous step's converged pin voltages
+            // and held for the whole step. A DC operating-point pass never commits.
+            if (!dc && guard != static_cast<int64_t>(elapsedSamples_)) {
+                guard = static_cast<int64_t>(elapsedSamples_);
+                const double reference = (stamp.controlDriven == 1)
+                    ? solution[stamp.controlNode] - gnd
+                    : stamp.thresholdFraction * supply;
+                const bool resetLow = solution[stamp.resetNode] - gnd < stamp.resetThresholdVolts;
+                const bool trigLow =
+                    solution[stamp.trigNode] - gnd < stamp.triggerFraction * reference;
+                const bool thresHigh = solution[stamp.thresNode] - gnd > reference;
+                int latch = (state[static_cast<size_t>(stateIdx)] >= 0.5) ? 1 : 0;
+                if (resetLow) {
+                    latch = 0;
+                } else if (trigLow) {
+                    latch = 1;
+                } else if (thresHigh) {
+                    latch = 0;
+                }
+                state[static_cast<size_t>(stateIdx)] = static_cast<double>(latch);
+            }
+
+            const bool high = state[static_cast<size_t>(stateIdx)] >= 0.5;
+            // A sign test on the solved supply, no magnitude: an unpowered chip drives nothing.
+            const bool powered = supply > 0.0;
+            // OUT: a Norton source between the pin and GND (Table 5.5 rows, see the registry).
+            // The low state sinks. The high state SOURCES ONLY (TI LM555 SNAS548D page 1
+            // "Schematic Diagram", Q27/Q28: an emitter follower): at or above the high level the
+            // stamp is the 1 pS floor with no current. A piecewise switch on the previous
+            // iterate's pin voltage, mirroring reference-runtime.ts.
+            const double outOhms = high ? stamp.outputHighOhms : stamp.outputLowOhms;
+            const double outLevel = high ? std::max(0.0, supply - stamp.outputHighDropVolts)
+                                         : stamp.outputLowOffsetVolts;
+            const bool pinAboveHigh = high && (solution[stamp.outNode] - gnd) >= outLevel;
+            const double outConductance = (powered && !pinAboveHigh) ? 1.0 / outOhms : 1e-12;
+            const double outCurrent =
+                (powered && !pinAboveHigh) ? outConductance * outLevel : 0.0;
+            stampConductance(matrix, size, stamp.outNode, stamp.vssNode, outConductance);
+            rhs[stamp.outNode] += outCurrent;
+            rhs[stamp.vssNode] -= outCurrent;
+            // DISCH: the discharge transistor to GND while the latch is low; a 1 pS floor while
+            // it is high (numerical, the table's off-state current has no test voltage).
+            stampConductance(matrix, size, stamp.dischNode, stamp.vssNode,
+                             (!high && powered) ? 1.0 / stamp.dischargeOnOhms : 1e-12);
             break;
         }
 

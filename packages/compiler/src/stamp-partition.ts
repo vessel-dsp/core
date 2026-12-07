@@ -269,6 +269,27 @@ export const STAMP_SHAPES = {
 		newton: true,
 		dynamic: true,
 	},
+	// The whole xx555 timer. OUT and DISCH are Norton branches to the GND pin (no auxiliary
+	// rows); the other four pins and both supply pins are read. State (the latch) advances
+	// once per sample, and the stamp reads live node voltages, so like the
+	// flip-flop it must stay in the Newton set: one pass from a zero start would commit the
+	// latch against zeros.
+	"timer-555": {
+		nodes: [
+			"trigNode",
+			"thresNode",
+			"controlNode",
+			"resetNode",
+			"outNode",
+			"dischNode",
+			"vddNode",
+			"vssNode",
+		],
+		aux: 0,
+		ports: "nodes",
+		newton: true,
+		dynamic: true,
+	},
 	"linear-vca": {
 		nodes: ["plus", "minus", "output", "control"],
 		aux: 0,

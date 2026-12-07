@@ -1079,6 +1079,84 @@ export type DeviceLaw =
 			/** Internal zener dynamic resistance, 40 ohm, SCHS043B p.3-128. */
 			readonly zenerOhms: number;
 	  }
+	| {
+			/**
+			 * The bipolar xx555 precision timer, as TI SLFS022K (Rev K, March 2026) draws it:
+			 * a three-resistor divider, a THRES comparator and a TRIG comparator, an SR latch
+			 * with an active-low RESET, a discharge transistor and an output stage (Figure 6-1
+			 * "Simplified Schematic" and section 6.2 "Functional Block Diagram", p.10; pin
+			 * table Table 4-1, p.3). Nothing about the timing network is in this law: the
+			 * resistors and capacitor a circuit hangs on TRIG, THRES and DISCH are the
+			 * packet's own components, solved by the MNA like any others.
+			 *
+			 * **The behaviour is Table 6-1 (p.13) and nothing else.** RESET below its level
+			 * forces OUT low and turns the discharge switch on; otherwise TRIG below its level
+			 * sets OUT high and opens the discharge switch; otherwise THRES above its level
+			 * resets OUT low and closes the discharge switch; otherwise the latch holds
+			 * ("RESET can override TRIG, which can override THRES", Figure 6-1 note, p.10).
+			 * Table 4-1 states the two levels in terms of the CONT pin: THRES > CONT resets,
+			 * TRIG < 1/2 CONT sets.
+			 *
+			 * **CONT is a node, not a constant.** With CONT not driven, its voltage is the
+			 * divider's tap, 2/3 of VCC (section 6.2 labels the taps 1/3 and 2/3 VCC; Table
+			 * 5.5 "CONT voltage (open circuit)" is 10 V at VCC = 15 V and 3.3 V at 5 V,
+			 * typical); the fraction multiplies the *solved* VCC-to-GND voltage every sample.
+			 * With CONT held by a voltage source, the node's solved voltage is the reference.
+			 * The divider's own resistance is not stated by SLFS022 (Figure 6-1 draws three
+			 * unlabelled resistors), so a CONT pin loaded by anything other than a source or a
+			 * capacitor is a named refusal, never an assumed 5 k.
+			 *
+			 * **Every number below is a row of Table 5.5 (pp.5-6), typical column.** None is
+			 * fitted beyond the rows it names; see the registry entry for which row each is.
+			 *
+			 * **The output stage is asymmetric, and that is topology, not a table row.** The low
+			 * state sinks current through the VOL rows. The high state sources through the VOH
+			 * rows and carries no current into the pin: the bipolar part's upper output device
+			 * is an emitter follower. SLFS022K draws OUT only as a buffer symbol (Figure 6-1)
+			 * and an "Output Drive Stage" block (section 6.2), so it does not show this. The
+			 * topology is cited from TI's LM555 (SNAS548D, Rev D, January 2015), page 1
+			 * "Schematic Diagram", transistors Q27 and Q28 (an NPN Darlington emitter follower
+			 * from VCC to pin 3) with Q26 as the sink, a sibling bipolar 555 that its datasheet
+			 * calls a direct replacement for the SE555/NE555 (section 7.3.1), NOT the NE555 die:
+			 * the NE555's own internal schematic was not reachable. When the pin is at or above
+			 * the high level the stamp is a 1 pS floor with no current, so an external source
+			 * that pulls the pin higher simply moves it there. No clamp or diode is added: no
+			 * datasheet reached shows one. **Known cost:** that is a piecewise switch on the
+			 * previous Newton iterate's pin voltage, and it raises the Newton iteration count of
+			 * a circuit that loads the high pin (measured in the report, not smoothed).
+			 */
+			readonly kind: "timer-555";
+			/** THRES comparator level as a fraction of VCC-to-GND when CONT is not driven: 2/3. */
+			readonly thresholdFraction: number;
+			/** TRIG comparator level as a fraction of the THRES level: 1/2 (Table 4-1). */
+			readonly triggerFraction: number;
+			/** RESET input level, volts above GND, 0.7 (Table 5.5 "RESET voltage level"). */
+			readonly resetThresholdVolts: number;
+			/** OUT high is VCC minus this at zero current, volts. Line through the 100 mA and 200 mA rows. */
+			readonly outputHighDropVolts: number;
+			/** OUT high output resistance, ohms. Slope of the same two rows. */
+			readonly outputHighOhms: number;
+			/** OUT low is GND plus this at zero current, volts. Line through the 10 mA and 50 mA rows. */
+			readonly outputLowOffsetVolts: number;
+			/** OUT low output resistance, ohms. Slope of the same two rows. */
+			readonly outputLowOhms: number;
+			/** DISCH on-resistance to GND, ohms: the "DISCH switch on-state voltage" row, 0.15 V at 8 mA. */
+			readonly dischargeOnOhms: number;
+			/**
+			 * The shortest timing interval the datasheet states the part for, seconds: "timing
+			 * applications from 10 us to hours" (section 6.1, p.10), and "the comparator storage
+			 * time can be as long as 10 us, which limits the minimum monostable pulse width to
+			 * 10 us" (section 6.3.1, p.11). Read only by the compile-time dwell warning; the
+			 * lowered stamp does not carry it.
+			 */
+			readonly timingFloorSeconds: number;
+			/**
+			 * Whether the CONT pin's node is read as the threshold reference (a voltage source
+			 * holds it) rather than replaced by the divider's tap. `null` in the registry; stage
+			 * 3 fills it from the packet's own connectivity (`resolveNe555Pins`).
+			 */
+			readonly controlDriven: boolean | null;
+	  }
 	| { readonly kind: "open" }
 	| {
 			/**
@@ -2584,6 +2662,53 @@ export type Stamp =
 			readonly demodOffsetVolts: number;
 			readonly zenerVolts: number;
 			readonly zenerOhms: number;
+			readonly stateIndex: number;
+	  }
+	| {
+			/**
+			 * The `timer-555` law lowered: one latch, committed once per solver step from the
+			 * previous step's solved pin voltages and held for the whole step.
+			 *
+			 * **What is held is the latch, and so the discharge switch and the OUT level.** A flip
+			 * the comparators see during step n takes effect at the start of step n + 1, so an
+			 * event is quantised to the solver step and a phase shorter than one step is not
+			 * resolved: the model keeps the discharge switch closed for a whole step even if the
+			 * real transistor would have opened it after a fraction of one. There is no sub-step
+			 * reconstruction, and a phase between the datasheet's timing floor and one step is
+			 * quantised without a diagnostic (the compile-time warning is against the floor).
+			 *
+			 * **Outputs are Norton sources between the pin and the chip's GND pin, no auxiliary
+			 * rows.** OUT is a conductance of `1/outputOhms` carrying the level for the current
+			 * latch state, relative to the solved VCC-to-GND voltage, except that a high pin at
+			 * or above its level is the 1 pS floor with no current (the high state sources only,
+			 * see the law); DISCH is the discharge
+			 * conductance to GND while the latch is low, and a 1 pS numerical floor while it is
+			 * high (not a part fact: the table's off-state current has no test voltage).
+			 *
+			 * **State, one slot at `stateIndex`:** the latch (1 = OUT high). The DC operating-point
+			 * solve perturbs every even absolute slot, so every read quantises (`>= 0.5`).
+			 */
+			readonly kind: "timer-555";
+			readonly trigNode: NodeId;
+			readonly thresNode: NodeId;
+			readonly controlNode: NodeId;
+			readonly resetNode: NodeId;
+			readonly outNode: NodeId;
+			readonly dischNode: NodeId;
+			/** The VCC pin. Named like the flip-flop's and the PLL's supply pins, which the consoles share. */
+			readonly vddNode: NodeId;
+			/** The GND pin, which is the return every driven level and every threshold is read against. */
+			readonly vssNode: NodeId;
+			readonly thresholdFraction: number;
+			readonly triggerFraction: number;
+			readonly resetThresholdVolts: number;
+			readonly outputHighDropVolts: number;
+			readonly outputHighOhms: number;
+			readonly outputLowOffsetVolts: number;
+			readonly outputLowOhms: number;
+			readonly dischargeOnOhms: number;
+			/** 1 when the CONT node is the reference (a source holds it), 0 for the divider tap. */
+			readonly controlDriven: 0 | 1;
 			readonly stateIndex: number;
 	  };
 
@@ -4402,7 +4527,32 @@ export type PowerDomainControlWarning = {
 	readonly detail: string;
 };
 
+/**
+ * A 555 whose own astable network puts the discharge phase below the shortest interval its
+ * datasheet states the part for.
+ *
+ * **What it says and what it does not.** `dwellSeconds` is the datasheet's own low-time
+ * equation (SLFS022K section 6.3.2, equation 2: tL = 0.693 x RB x C) read off the circuit's
+ * RB (the resistor between DISCH and the TRIG/THRES node) and C (the capacitor from that node
+ * to GND). Below `floorSeconds` two things are outside what is modelled: the real part's own
+ * comparator storage time (up to 10 us, section 6.3.1) is not in the ideal equation, and this
+ * model commits its latch once per solver step, so a phase shorter than one step is held for
+ * the whole step and is not resolved. A program has no sample rate, so the step is not
+ * compared here; the floor is the datasheet's, which is a lower bound on how short a phase
+ * can be and still be what the equation says. A phase between the floor and one solver step
+ * (20.8 us at 48 kHz, factor 1) is quantised to whole steps WITHOUT this warning, because the
+ * compiler cannot know the step: that window has no diagnostic, only the measured error.
+ */
+export type TimerDwellBelowFloorWarning = {
+	readonly code: "timer-dwell-below-datasheet-floor";
+	readonly device: DeviceId;
+	readonly dwellSeconds: number;
+	readonly floorSeconds: number;
+	readonly detail: string;
+};
+
 export type CompileWarning =
+	| TimerDwellBelowFloorWarning
 	| UnroutableThrowWarning
 	| GenericSpeakerProfileWarning
 	| LedgerDivergenceWarning
