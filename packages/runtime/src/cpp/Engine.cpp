@@ -951,6 +951,41 @@ inline void solveLU(const double* factored, int32_t size, const int32_t* permuta
     }
 }
 
+inline bool runSparseSchedulePreGathered(
+    const SparseSchedule& schedule,
+    double* __restrict values,
+    double* __restrict scratchRhs,
+    double* __restrict factors,
+    double* __restrict out
+) {
+    const int32_t* __restrict updA = schedule.updateA.data();
+    const int32_t* __restrict updC = schedule.updateC.data();
+    const int32_t* __restrict termSlot = schedule.backTermSlot.data();
+    const int32_t* __restrict termOut = schedule.backTermOut.data();
+    for (const SparsePivotCheck& pivot : schedule.forwardPivots) {
+        if (__builtin_expect(std::abs(values[pivot.checkSlot]) < SCHEDULE_PIVOT_FLOOR, 0)) {
+            return false;
+        }
+        for (int32_t r = pivot.rowBegin; r < pivot.rowEnd; ++r) {
+            const SparsePivotRow& row = schedule.pivotRows[static_cast<size_t>(r)];
+            const double f = values[row.numSlot] / values[row.denSlot];
+            factors[row.factorSlot] = f;
+            for (int32_t u = row.updateBegin; u < row.updateEnd; ++u) {
+                values[updA[u]] -= f * values[updC[u]];
+            }
+            scratchRhs[row.rhsRow] -= f * scratchRhs[row.pivotRhsRow];
+        }
+    }
+    for (const SparseBackRow& row : schedule.backRows) {
+        double accumulator = scratchRhs[row.rhsRow];
+        for (int32_t t = row.termBegin; t < row.termEnd; ++t) {
+            accumulator -= values[termSlot[t]] * out[termOut[t]];
+        }
+        out[row.outRow] = accumulator / values[row.divSlot];
+    }
+    return true;
+}
+
 inline bool runSparseSchedule(
     const SparseSchedule& schedule,
     const double* __restrict matrix,
@@ -1507,7 +1542,6 @@ void Engine::prepareResolved(const EngineOptions& options) {
         }
         // (`ptcX_`/`ptcNext_` are sized at their use site, not here: `blockScratch_` is built
         // later in this function, so anything sized from it here is sized against nothing.)
-        attemptSnapshots_.assign(blocks, BlockSnapshot{});
         directSnapshots_.assign(blocks, BlockSnapshot{});
         rescueSnapshots_.assign(static_cast<size_t>(kTimeStepCutMaxDepth) + 2, BlockSnapshot{});
     }
@@ -2034,6 +2068,168 @@ void Engine::prepareResolved(const EngineOptions& options) {
         scratch.sampleMatrix = scratch.baseMatrix;
         scratch.sampleRhs = scratch.baseRhs;
         scratch.cachedControlGen = 0;
+        scratch.cachedSampleDt = -1.0;
+
+        // Compact hot tables for per-sample and per-iteration paths (bit-identical).
+        scratch.timeStepCutEligible = !block.linear && options_.maxNewtonIterations > 0;
+        for (const auto& stamp : block.stamps) {
+            if (stamp.kind == StampKind::SpringReverb) {
+                scratch.timeStepCutEligible = false;
+                break;
+            }
+        }
+        scratch.fastSampleCaps.clear();
+        scratch.fastSampleInds.clear();
+        scratch.fastSampleInputRows.clear();
+        scratch.fastSampleEligible = !scratch.sampleLinearStampIndices.empty();
+        for (int32_t sIdx : scratch.sampleLinearStampIndices) {
+            const auto& st = block.stamps[static_cast<size_t>(sIdx)];
+            if (st.kind == StampKind::Capacitor) {
+                scratch.fastSampleCaps.push_back({st.a, st.b, st.stateIndex, st.farads, (2.0 * st.farads) / dt});
+            } else if (st.kind == StampKind::Inductor) {
+                scratch.fastSampleInds.push_back({st.a, st.b, st.stateIndex, st.henries, dt / (2.0 * st.henries)});
+            } else if (st.kind == StampKind::InputSource) {
+                scratch.fastSampleInputRows.push_back(block.nodeCount + st.sourceIndex);
+            } else {
+                scratch.fastSampleEligible = false;
+            }
+        }
+        scratch.fastOpAmpAdv.clear();
+        scratch.fastOpAmpDamp.clear();
+        scratch.fastReactiveOnly = true;
+        size_t statefulCapCount = 0;
+        size_t statefulIndCount = 0;
+        for (int32_t sIdx : scratch.statefulStampIndices) {
+            const auto& st = block.stamps[static_cast<size_t>(sIdx)];
+            if (st.kind == StampKind::Capacitor) {
+                statefulCapCount++;
+            } else if (st.kind == StampKind::Inductor) {
+                statefulIndCount++;
+            } else if (st.kind == StampKind::IdealOpAmp && st.railHigh.has_value() && st.railLow.has_value()) {
+                double halfSwing = opAmpHalfSwing(*st.railHigh, *st.railLow);
+                double alpha = scratch.opampAlpha[static_cast<size_t>(sIdx)];
+                double offset = opAmpOffsetVolts(st);
+                scratch.fastOpAmpAdv.push_back({sIdx, st.plus, st.minus, st.openLoopGain, alpha, halfSwing, offset});
+            } else {
+                scratch.fastReactiveOnly = false;
+            }
+        }
+        if (!scratch.fastSampleEligible ||
+            statefulCapCount != scratch.fastSampleCaps.size() ||
+            statefulIndCount != scratch.fastSampleInds.size()) {
+            scratch.fastReactiveOnly = false;
+        }
+        for (int32_t sIdx : scratch.opampStampIndices) {
+            const auto& st = block.stamps[static_cast<size_t>(sIdx)];
+            double halfSwing = opAmpHalfSwing(*st.railHigh, *st.railLow);
+            double alpha = scratch.opampAlpha[static_cast<size_t>(sIdx)];
+            double linearWidth = scratch.opampLinearWidth[static_cast<size_t>(sIdx)];
+            double offset = opAmpOffsetVolts(st);
+            scratch.fastOpAmpDamp.push_back({sIdx, st.plus, st.minus, st.output, st.openLoopGain, halfSwing, alpha, linearWidth, offset});
+        }
+        scratch.fastBjtCapChecks.clear();
+        for (size_t sIdx = 0; sIdx < block.stamps.size(); ++sIdx) {
+            const auto& st = block.stamps[sIdx];
+            if (st.kind == StampKind::Bjt) {
+                scratch.fastBjtCapChecks.push_back({
+                    st.base, st.collector, st.emitter,
+                    st.polarity == "pnp" ? -1.0 : 1.0,
+                    JUNCTION_EXPONENT_LIMIT * st.thermalVoltage
+                });
+            }
+        }
+        scratch.hotDiodes.clear();
+        scratch.hotOpAmps.clear();
+        scratch.hotBjts.clear();
+        scratch.hotFets.clear();
+        scratch.hotDffs.clear();
+        scratch.hotNlPlan.clear();
+        for (int32_t sIdx : scratch.nonlinearStampIndices) {
+            const auto& st = block.stamps[static_cast<size_t>(sIdx)];
+            switch (st.kind) {
+                case StampKind::Diode: {
+                    int32_t idx = static_cast<int32_t>(scratch.hotDiodes.size());
+                    scratch.hotDiodes.push_back({
+                        sIdx, st.anode, st.cathode,
+                        0, 0, 0, 0,
+                        st.emissionCoefficient * st.thermalVoltage,
+                        st.saturationCurrent, st.seriesResistance, st.breakdownVolts,
+                        scratch.nlCritical[static_cast<size_t>(sIdx)],
+                        scratch.diodeLogXplusX[static_cast<size_t>(sIdx)],
+                        scratch.diodeLogZx[static_cast<size_t>(sIdx)]
+                    });
+                    scratch.hotNlPlan.push_back({0, idx});
+                    break;
+                }
+                case StampKind::IdealOpAmp: {
+                    int32_t idx = static_cast<int32_t>(scratch.hotOpAmps.size());
+                    bool hasRails = st.railHigh.has_value() && st.railLow.has_value();
+                    double vcc = hasRails ? *st.railHigh : 0.0;
+                    double vee = hasRails ? *st.railLow : 0.0;
+                    scratch.hotOpAmps.push_back({
+                        sIdx, st.plus, st.minus, st.output, block.nodeCount + st.sourceIndex,
+                        0, 0, 0, 0,
+                        hasRails, vcc, vee, (vcc + vee) / 2.0,
+                        hasRails ? opAmpHalfSwing(vcc, vee) : 0.0,
+                        st.openLoopGain,
+                        hasRails ? scratch.opampAlpha[static_cast<size_t>(sIdx)] : 1.0,
+                        hasRails ? scratch.opampLinearWidth[static_cast<size_t>(sIdx)] : 0.0,
+                        opAmpOffsetVolts(st), st.inputBiasPlusAmps, st.inputBiasMinusAmps
+                    });
+                    scratch.hotNlPlan.push_back({1, idx});
+                    break;
+                }
+                case StampKind::Bjt: {
+                    int32_t idx = static_cast<int32_t>(scratch.hotBjts.size());
+                    scratch.hotBjts.push_back({
+                        sIdx, st.base, st.collector, st.emitter,
+                        scratch.nlSign[static_cast<size_t>(sIdx)],
+                        0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        st.thermalVoltage, st.saturationCurrent,
+                        st.forwardBeta, st.reverseBeta, st.leakageAmps,
+                        scratch.nlCritical[static_cast<size_t>(sIdx)]
+                    });
+                    scratch.hotNlPlan.push_back({2, idx});
+                    break;
+                }
+                case StampKind::Fet: {
+                    int32_t idx = static_cast<int32_t>(scratch.hotFets.size());
+                    double bodyScale = st.bodyEmissionCoefficient * 0.025852;
+                    scratch.hotFets.push_back({
+                        sIdx, st.gate, st.drain, st.source,
+                        scratch.nlSign[static_cast<size_t>(sIdx)],
+                        0, 0, 0, 0, 0, 0, 0, 0, 0,
+                        st.thresholdVolts, st.transconductance, st.channelLengthModulation, st.subthresholdVolts,
+                        st.gateSaturationCurrent, st.gateOnsetVolts, st.gateScaleVolts,
+                        st.bodySaturationCurrent, bodyScale,
+                        scratch.nlCritical[static_cast<size_t>(sIdx)]
+                    });
+                    scratch.hotNlPlan.push_back({3, idx});
+                    break;
+                }
+                case StampKind::DFlipFlop: {
+                    int32_t idx = static_cast<int32_t>(scratch.hotDffs.size());
+                    scratch.hotDffs.push_back({
+                        sIdx, st.clockNode, st.dNode, st.setNode, st.resetNode,
+                        st.qNode, st.qBarNode, st.vddNode, st.vssNode,
+                        block.nodeCount + st.sourceIndex, block.nodeCount + st.sourceIndex2,
+                        st.stateIndex,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                    });
+                    scratch.hotNlPlan.push_back({4, idx});
+                    break;
+                }
+                default:
+                    scratch.hotNlPlan.push_back({255, sIdx});
+                    break;
+            }
+        }
+        scratch.touchedNonlinearRow0Cols.clear();
+        for (int32_t off : scratch.touchedNonlinearMatrixOffsets) {
+            if (off >= 0 && off < size) {
+                scratch.touchedNonlinearRow0Cols.push_back(off);
+            }
+        }
 
         if (block.sparseSchedule.has_value()) {
             const auto& ss = *block.sparseSchedule;
@@ -2041,7 +2237,7 @@ void Engine::prepareResolved(const EngineOptions& options) {
             double cost = static_cast<double>(ss.sparseOps + ss.slots + size);
             double saving = static_cast<double>(ss.denseOps) / std::max(cost, 1.0);
             if (saving >= 4.0) {
-                scratch.sparseValues.assign(ss.slots, 0.0);
+                scratch.sparseValues.assign(static_cast<size_t>(ss.slots) + 1, 0.0);
                 scratch.sparseScratchRhs.assign(ss.size, 0.0);
                 scratch.sparseFactors.assign(ss.factorCount, 0.0);
                 scratch.consecutiveFallbacks = 0;
@@ -2050,10 +2246,12 @@ void Engine::prepareResolved(const EngineOptions& options) {
                 scratch.sparseDropped = false;
                 scratch.scheduleAdmitted = true;
                 scratch.generatedKernel = findGeneratedKernel(ss);
+                bindDirectSlots(bIdx);
             } else {
                 scratch.sparseAbandoned = true;
                 scratch.scheduleAdmitted = false;
                 scratch.generatedKernel = nullptr;
+                scratch.directSlotEligible = false;
             }
         }
         scratch.canUseSelectiveMatrixCopy = (block.sparseSchedule.has_value() && !scratch.sparseAbandoned);
@@ -2356,7 +2554,7 @@ bool Engine::adoptMidRunRepivot(
 
 void Engine::adoptRepivotedSchedule(size_t blockIdx, SparseSchedule candidate) {    auto& scratch = blockScratch_[blockIdx];
     int32_t size = scratch.size;
-    scratch.sparseValues.assign(static_cast<size_t>(candidate.slots), 0.0);
+    scratch.sparseValues.assign(static_cast<size_t>(candidate.slots) + 1, 0.0);
     scratch.sparseScratchRhs.assign(static_cast<size_t>(size), 0.0);
     scratch.sparseFactors.assign(static_cast<size_t>(candidate.factorCount), 0.0);
     scratch.repivotedSchedule = std::move(candidate);
@@ -2364,11 +2562,12 @@ void Engine::adoptRepivotedSchedule(size_t blockIdx, SparseSchedule candidate) {
     scratch.sparseDropped = false;
     scratch.consecutiveFallbacks = 0;
     scratch.repivotAttempted = false;
-    // The generated table is keyed to the compiler's schedule; a
-    // re-pivoted order is not in it, so this block runs the
-    // interpreter. That is still the sparse path, not dense.
     scratch.generatedKernel = nullptr;
     scratch.canUseSelectiveMatrixCopy = true;
+    scratch.matrixNeedsFullCopy = true;
+    scratch.cachedSampleDt = -1.0;
+    if (blockIdx < lobatto_.size()) lobatto_[blockIdx].matrixBuilt = false;
+    bindDirectSlots(blockIdx);
     repivotedScheduleBlocks_ += 1;
 }
 
@@ -2558,6 +2757,7 @@ void Engine::reset() {
             stage->needFull = true;
         }
         lob.controlGen = 0;
+        lob.matrixBuilt = false;
     }
     for (auto& s : blockStates_) {
         std::fill(s.begin(), s.end(), 0.0);
@@ -2565,6 +2765,7 @@ void Engine::reset() {
     for (size_t blockIndex = 0; blockIndex < blockScratch_.size(); ++blockIndex) {
         auto& scratch = blockScratch_[blockIndex];
         scratch.cachedControlGeneration = -1;
+        scratch.cachedSampleDt = -1.0;
         scratch.matrix = scratch.baseMatrix;
         scratch.rhs = scratch.baseRhs;
         // Board-p2 row 16: reset restores the base matrix (and the pivot
@@ -2602,7 +2803,7 @@ void Engine::reset() {
                 scratch.repivotedSchedule.reset();
                 if (block.sparseSchedule.has_value()) {
                     scratch.sparseValues.assign(
-                        static_cast<size_t>(block.sparseSchedule->slots), 0.0);
+                        static_cast<size_t>(block.sparseSchedule->slots) + 1, 0.0);
                     scratch.sparseScratchRhs.assign(
                         static_cast<size_t>(block.sparseSchedule->size), 0.0);
                     scratch.sparseFactors.assign(
@@ -2612,6 +2813,7 @@ void Engine::reset() {
             scratch.generatedKernel = block.sparseSchedule.has_value()
                 ? findGeneratedKernel(*block.sparseSchedule)
                 : nullptr;
+            bindDirectSlots(blockIndex);
         }
         std::fill(scratch.diodeHistory.begin(), scratch.diodeHistory.end(), 0.0);
         std::fill(scratch.bjtHistory.begin(), scratch.bjtHistory.end(), std::make_pair(0.0, 0.0));
@@ -3038,34 +3240,22 @@ void Engine::solveOperatingPoint() {
 // node moves further than one full swing, or 1. Reads the history the stamps wrote this iteration, in
 // stamp order, with the stamp's own arithmetic for the band; the two consoles must agree to the operation.
 double Engine::opAmpStepDamping(size_t blockIdx, const double* current, const double* next, double dt, bool dc) {
-    const auto& block = program_.blocks[blockIdx];
     const auto& scratch = blockScratch_[blockIdx];
     double damping = 1.0;
-    // Board-p2 row 20 (stamp-hoists), candidate A: scan the prepare-built
-    // railed-op-amp index list instead of every stamp of the block, and read
-    // the hoisted pole alpha and linear width. The visited set is the same
-    // stamps in the same ascending order, and damping is a min over them, so
-    // the result is identical.
-    for (int32_t sIdx : scratch.opampStampIndices) {
-        const auto& stamp = block.stamps[static_cast<size_t>(sIdx)];
-        if (static_cast<size_t>(sIdx) >= scratch.opampHistory.size()) continue;
-        const auto& h = scratch.opampHistory[static_cast<size_t>(sIdx)];
+    for (const auto& oa : scratch.fastOpAmpDamp) {
+        const auto& h = scratch.opampHistory[static_cast<size_t>(oa.sIdx)];
         if (!(h.cap > 0.0)) continue;
-        double halfSwing = opAmpHalfSwing(*stamp.railHigh, *stamp.railLow);
-        double alpha = dc ? 1.0 : scratch.opampAlpha[static_cast<size_t>(sIdx)];
-        double effectiveGain = alpha * stamp.openLoopGain;
-        double linearWidth = dc ? (halfSwing / effectiveGain)
-                                : scratch.opampLinearWidth[static_cast<size_t>(sIdx)];
+        double halfSwing = oa.halfSwing;
+        double linearWidth = dc ? (halfSwing / oa.openLoopGain) : oa.linearWidth;
         double band = OPAMP_DIFFERENTIAL_BAND * linearWidth;
-        double nextPinDifferential = next[stamp.plus] - next[stamp.minus];
-        double nextOffset = opAmpOffsetVolts(stamp);
-        double nextDifferential = clamp(nextOffset == 0.0 ? nextPinDifferential : nextPinDifferential + nextOffset, -band, band);
+        double nextPinDifferential = next[oa.plus] - next[oa.minus];
+        double nextDifferential = clamp(oa.offset == 0.0 ? nextPinDifferential : nextPinDifferential + oa.offset, -band, band);
         double magnitude = std::abs(nextDifferential - h.differential);
         if (magnitude > h.cap) {
             damping = std::min(damping, h.cap / magnitude);
         }
         double swing = 2.0 * halfSwing;
-        double outputStep = std::abs(next[stamp.output] - current[stamp.output]);
+        double outputStep = std::abs(next[oa.output] - current[oa.output]);
         if (outputStep > swing) {
             damping = std::min(damping, swing / outputStep);
         }
@@ -3129,61 +3319,73 @@ Engine::SolveResult Engine::iterate(
         auto t_assemble_start = std::chrono::high_resolution_clock::now();
 #endif
 
+        bool usedDirectSlot = false;
         if (isStandardAudioPass) {
-            if (iter == 0) {
-                // Board-p2 row 16: iteration 0 restores only the cells that
-                // can differ (the prepare-computed union of nonlinear and
-                // per-sample-linear cells) instead of the whole dense matrix.
-                // Valid only once every outside-union cell already holds its
-                // sampleMatrix value, tracked by matrixNeedsFullCopy: after
-                // prepare()/reset() the matrix is the base matrix, after a
-                // control rebuild the control cells are stale, and after a DC
-                // pass or a dense fallback (which reads the whole matrix) any
-                // outside-union cell can hold a stale value -- so all of those
-                // paths keep the full copy and the flag re-arms it. Guarded by
-                // canUseSelectiveMatrixCopy like the existing iterations->=1
-                // selective path, so blocks without a schedule, abandoned
-                // schedules, eliminated blocks and every non-standard pass
-                // keep the full copy. The Newton-start predictor needs no
-                // guard: it changes only the seed vector, never which cells
-                // differ, and the iterations->=1 selective copy already runs
-                // under it.
-                bool useUnionCopy = scratch.canUseSelectiveMatrixCopy && !scratch.matrixNeedsFullCopy;
-                if (useUnionCopy) {
-                    for (int32_t offset : scratch.touchedUnionMatrixOffsets) {
-                        scratch.matrix[offset] = scratch.sampleMatrix[offset];
-                    }
-                    for (int32_t row : scratch.touchedUnionRhsRows) {
-                        scratch.rhs[row] = scratch.sampleRhs[row];
-                    }
-                } else {
-                    std::memcpy(scratch.matrix.data(), scratch.sampleMatrix.data(), size * size * sizeof(double));
-                    std::memcpy(scratch.rhs.data(), scratch.sampleRhs.data(), size * sizeof(double));
-                    scratch.matrixNeedsFullCopy = false;
-                }
+            const bool canDirectSlot = !dc && block.sparseSchedule.has_value() && !scratch.sparseAbandoned &&
+                                       scratch.directSlotEligible && scratch.sampleSparseValuesValid;
+            if (canDirectSlot) {
+                usedDirectSlot = true;
+                const SparseSchedule& activeSchedule = scratch.repivotedSchedule.has_value()
+                    ? *scratch.repivotedSchedule
+                    : *block.sparseSchedule;
+                std::memcpy(scratch.sparseValues.data(), scratch.sampleSparseValues.data(),
+                            static_cast<size_t>(activeSchedule.slots) * sizeof(double));
+                std::memcpy(scratch.sparseScratchRhs.data(), scratch.sampleRhs.data(),
+                            static_cast<size_t>(size) * sizeof(double));
+                applyHotNonlinearStampsDirectSlot(
+                    blockIdx,
+                    scratch.sparseValues.data(),
+                    scratch.sparseScratchRhs.data(),
+                    state,
+                    current
+                );
+                scratch.sparseScratchRhs[0] = 0.0;
             } else {
-                if (scratch.canUseSelectiveMatrixCopy && !scratch.touchedNonlinearMatrixOffsets.empty()) {
-                    for (int32_t offset : scratch.touchedNonlinearMatrixOffsets) {
-                        scratch.matrix[offset] = scratch.sampleMatrix[offset];
-                    }
-                    for (int32_t row : scratch.touchedNonlinearRhsRows) {
-                        scratch.rhs[row] = scratch.sampleRhs[row];
+                if (iter == 0) {
+                    bool useUnionCopy = scratch.canUseSelectiveMatrixCopy && !scratch.matrixNeedsFullCopy;
+                    if (useUnionCopy) {
+                        const auto& offsets = (scratch.fastSampleEligible && dt == scratch.cachedSampleDt)
+                            ? scratch.touchedNonlinearMatrixOffsets
+                            : scratch.touchedUnionMatrixOffsets;
+                        for (int32_t offset : offsets) {
+                            scratch.matrix[offset] = scratch.sampleMatrix[offset];
+                        }
+                        for (int32_t row : scratch.touchedUnionRhsRows) {
+                            scratch.rhs[row] = scratch.sampleRhs[row];
+                        }
+                    } else {
+                        std::memcpy(scratch.matrix.data(), scratch.sampleMatrix.data(), size * size * sizeof(double));
+                        std::memcpy(scratch.rhs.data(), scratch.sampleRhs.data(), size * sizeof(double));
+                        scratch.matrixNeedsFullCopy = false;
                     }
                 } else {
-                    std::memcpy(scratch.matrix.data(), scratch.sampleMatrix.data(), size * size * sizeof(double));
-                    std::memcpy(scratch.rhs.data(), scratch.sampleRhs.data(), size * sizeof(double));
+                    if (scratch.canUseSelectiveMatrixCopy && !scratch.touchedNonlinearMatrixOffsets.empty()) {
+                        for (int32_t offset : scratch.touchedNonlinearMatrixOffsets) {
+                            scratch.matrix[offset] = scratch.sampleMatrix[offset];
+                        }
+                        for (int32_t row : scratch.touchedNonlinearRhsRows) {
+                            scratch.rhs[row] = scratch.sampleRhs[row];
+                        }
+                    } else {
+                        std::memcpy(scratch.matrix.data(), scratch.sampleMatrix.data(), size * size * sizeof(double));
+                        std::memcpy(scratch.rhs.data(), scratch.sampleRhs.data(), size * sizeof(double));
+                    }
                 }
-            }
 
-            for (int32_t stampIdx : scratch.nonlinearStampIndices) {
-                applyStamp(block.stamps[stampIdx], scratch.matrix.data(), scratch.rhs.data(), size, block, dt, state, current, input, false, 1.0, static_cast<int32_t>(blockIdx), stampIdx);
-            }
+                applyHotNonlinearStamps(blockIdx, scratch.matrix.data(), scratch.rhs.data(), size, dt, state, current, input);
 
-            for (int32_t col = 0; col < size; ++col) {
-                scratch.matrix[0 * size + col] = 0.0;
+                if (scratch.canUseSelectiveMatrixCopy) {
+                    for (int32_t col : scratch.touchedNonlinearRow0Cols) {
+                        scratch.matrix[col] = 0.0;
+                    }
+                } else {
+                    for (int32_t col = 0; col < size; ++col) {
+                        scratch.matrix[col] = 0.0;
+                    }
+                }
+                scratch.matrix[0] = 1.0;
+                scratch.rhs[0] = 0.0;
             }
-            scratch.matrix[0] = 1.0;
-            scratch.rhs[0] = 0.0;
         } else {
             std::fill(scratch.matrix.begin(), scratch.matrix.end(), 0.0);
             std::fill(scratch.rhs.begin(), scratch.rhs.end(), 0.0);
@@ -3237,15 +3439,39 @@ Engine::SolveResult Engine::iterate(
                 ? *scratch.repivotedSchedule
                 : *block.sparseSchedule;
             bool ok = false;
-            if (scratch.generatedKernel != nullptr) {
-                // The generated kernel is the same op stream with constant slot
-                // indices; the gather and rhs copy it expects are the interpreter's
-                // own prologue. A false return (pivot floor) leaves `ok` false and
-                // takes the identical dense fallback the interpreter's false does.
-                // The floor passed is the absolute pivot floor: the pivot guard
-                // stays absolute (see `ReferenceRuntime.SCHEDULE_PIVOT_FLOOR`
-                // for the measured reason), and the parameter exists so the
-                // caller's fallback semantics stay identical between the two.
+            if (usedDirectSlot) {
+                if (scratch.generatedKernel != nullptr) {
+                    ok = scratch.generatedKernel(
+                        scratch.sparseValues.data(),
+                        scratch.sparseScratchRhs.data(),
+                        scratch.sparseFactors.data(),
+                        next,
+                        SCHEDULE_PIVOT_FLOOR
+                    );
+                    if (ok) kernelSolves_++;
+                } else {
+                    ok = runSparseSchedulePreGathered(
+                        activeSchedule,
+                        scratch.sparseValues.data(),
+                        scratch.sparseScratchRhs.data(),
+                        scratch.sparseFactors.data(),
+                        next
+                    );
+                }
+                if (!ok) {
+                    // Rare pivot fallback: rebuild dense matrix & rhs cleanly from sampleMatrix
+                    // by replaying the exact post-limiting operating point already stored in
+                    // history (never re-running pnjlim/opamp limiting a second time on the same
+                    // Newton iteration).
+                    std::memcpy(scratch.matrix.data(), scratch.sampleMatrix.data(), size * size * sizeof(double));
+                    std::memcpy(scratch.rhs.data(), scratch.sampleRhs.data(), size * sizeof(double));
+                    replayHotNonlinearStampsToDense(blockIdx, scratch.matrix.data(), scratch.rhs.data(), size, state, current);
+                    for (int32_t col = 0; col < size; ++col) scratch.matrix[col] = 0.0;
+                    scratch.matrix[0] = 1.0;
+                    scratch.rhs[0] = 0.0;
+                    scratch.matrixNeedsFullCopy = true;
+                }
+            } else if (scratch.generatedKernel != nullptr) {
                 const int32_t* __restrict offsets = activeSchedule.gatherOffsets.data();
                 double* __restrict values = scratch.sparseValues.data();
                 for (int32_t slot = 0; slot < activeSchedule.slots; ++slot) {
@@ -3877,6 +4103,940 @@ Engine::SolveResult Engine::iterateEliminated(
 
     std::memcpy(outSolution, current, size * sizeof(double));
     return res;
+}
+
+void Engine::bindDirectSlots(size_t blockIdx) {
+    const auto& block = program_.blocks[blockIdx];
+    auto& scratch = blockScratch_[blockIdx];
+    scratch.directSlotEligible = false;
+    scratch.sampleSparseValuesValid = false;
+    if (!block.sparseSchedule.has_value() || scratch.sparseAbandoned || scratch.eliminate) return;
+    for (const auto& entry : scratch.hotNlPlan) {
+        if (entry.kind == 255) return;
+    }
+    const SparseSchedule& sched = scratch.repivotedSchedule.has_value()
+        ? *scratch.repivotedSchedule
+        : *block.sparseSchedule;
+    const int32_t size = scratch.size;
+    const int32_t dummy = sched.slots;
+    std::unordered_map<int32_t, int32_t> offToSlot;
+    offToSlot.reserve(static_cast<size_t>(sched.slots) * 2);
+    for (int32_t s = 0; s < sched.slots; ++s) {
+        offToSlot[sched.gatherOffsets[static_cast<size_t>(s)]] = s;
+    }
+    auto slotOf = [&](int32_t r, int32_t c) -> int32_t {
+        if (r == 0) return dummy;
+        auto it = offToSlot.find(r * size + c);
+        return it != offToSlot.end() ? it->second : dummy;
+    };
+    for (auto& d : scratch.hotDiodes) {
+        d.slotAA = slotOf(d.anode, d.anode);
+        d.slotBB = slotOf(d.cathode, d.cathode);
+        d.slotAB = slotOf(d.anode, d.cathode);
+        d.slotBA = slotOf(d.cathode, d.anode);
+    }
+    for (auto& oa : scratch.hotOpAmps) {
+        oa.slotOutRow = slotOf(oa.output, oa.row);
+        oa.slotRowOut = slotOf(oa.row, oa.output);
+        oa.slotRowPlus = slotOf(oa.row, oa.plus);
+        oa.slotRowMinus = slotOf(oa.row, oa.minus);
+    }
+    for (auto& q : scratch.hotBjts) {
+        q.slotBB = slotOf(q.base, q.base);
+        q.slotBC = slotOf(q.base, q.collector);
+        q.slotBE = slotOf(q.base, q.emitter);
+        q.slotCB = slotOf(q.collector, q.base);
+        q.slotCC = slotOf(q.collector, q.collector);
+        q.slotCE = slotOf(q.collector, q.emitter);
+        q.slotEB = slotOf(q.emitter, q.base);
+        q.slotEC = slotOf(q.emitter, q.collector);
+        q.slotEE = slotOf(q.emitter, q.emitter);
+    }
+    for (auto& f : scratch.hotFets) {
+        f.slotDG = slotOf(f.drain, f.gate);
+        f.slotDD = slotOf(f.drain, f.drain);
+        f.slotDS = slotOf(f.drain, f.source);
+        f.slotSG = slotOf(f.source, f.gate);
+        f.slotSD = slotOf(f.source, f.drain);
+        f.slotSS = slotOf(f.source, f.source);
+        f.slotGG = slotOf(f.gate, f.gate);
+        f.slotGD = slotOf(f.gate, f.drain);
+        f.slotGS = slotOf(f.gate, f.source);
+    }
+    for (auto& ff : scratch.hotDffs) {
+        ff.slotRQ_Q = slotOf(ff.rowQ, ff.qNode);
+        ff.slotQ_RQ = slotOf(ff.qNode, ff.rowQ);
+        ff.slotRQ_Vss = slotOf(ff.rowQ, ff.vssNode);
+        ff.slotVss_RQ = slotOf(ff.vssNode, ff.rowQ);
+        ff.slotRQ_RQ = slotOf(ff.rowQ, ff.rowQ);
+        ff.slotRQb_Qb = slotOf(ff.rowQbar, ff.qBarNode);
+        ff.slotQb_RQb = slotOf(ff.qBarNode, ff.rowQbar);
+        ff.slotRQb_Vss = slotOf(ff.rowQbar, ff.vssNode);
+        ff.slotVss_RQb = slotOf(ff.vssNode, ff.rowQbar);
+        ff.slotRQb_RQb = slotOf(ff.rowQbar, ff.rowQbar);
+    }
+    scratch.sampleSparseValues.assign(static_cast<size_t>(sched.slots), 0.0);
+    scratch.directSlotEligible = true;
+}
+
+void Engine::applyHotNonlinearStampsDirectSlot(
+    size_t blockIdx,
+    double* __restrict values,
+    double* __restrict rhs,
+    std::vector<double>& state,
+    const double* __restrict solution
+) {
+    auto& scratch = blockScratch_[blockIdx];
+    const int32_t blockIndex = static_cast<int32_t>(blockIdx);
+
+    for (const auto& entry : scratch.hotNlPlan) {
+        switch (entry.kind) {
+            case 0: { // Diode
+                const auto& d = scratch.hotDiodes[static_cast<size_t>(entry.idx)];
+                double raw = solution[d.anode] - solution[d.cathode];
+                double prevAcross = scratch.diodeHistory[static_cast<size_t>(d.sIdx)];
+                double across = limitJunctionCore(raw, prevAcross, d.scale, d.is, d.critical, d.rs);
+                if (across != raw) limitedIterate_ = true;
+                scratch.diodeHistory[static_cast<size_t>(d.sIdx)] = across;
+
+                double forwardCurrent = 0.0;
+                double forwardConductance = 0.0;
+                if (d.rs > 1e-6) {
+                    double logZ = d.logXplusX + across / d.scale;
+                    double w = lambertW0FromLogZ(logZ);
+                    forwardCurrent = (d.scale / d.rs) * w - d.is;
+                    forwardConductance = w / (d.rs * (1.0 + w));
+                } else {
+                    double expVal = std::exp(std::min(across / d.scale, JUNCTION_EXPONENT_LIMIT));
+                    forwardCurrent = d.is * (expVal - 1.0);
+                    forwardConductance = (d.is * expVal) / d.scale;
+                }
+
+                double bdCurrent = 0.0;
+                double bdConductance = 0.0;
+                if (d.bdVolts > 0.0) {
+                    double beyond = -(across + d.bdVolts);
+                    if (d.rs > 1e-6) {
+                        double zw = lambertW0FromLogZ(d.logZx + beyond / d.scale);
+                        bdCurrent = -(d.scale / d.rs) * zw;
+                        bdConductance = zw / (d.rs * (1.0 + zw));
+                    } else {
+                        double rev = std::exp(std::min(beyond / d.scale, JUNCTION_EXPONENT_LIMIT));
+                        bdCurrent = -ZENER_TEST_CURRENT_AMPS * rev;
+                        bdConductance = (ZENER_TEST_CURRENT_AMPS * rev) / d.scale;
+                    }
+                }
+
+                double current = forwardCurrent + bdCurrent;
+                double rawG = forwardConductance + bdConductance;
+                double g = rawG + 1e-12;
+                double eq = current - rawG * across;
+                values[d.slotAA] += g;
+                values[d.slotBB] += g;
+                values[d.slotAB] -= g;
+                values[d.slotBA] -= g;
+                rhs[d.anode] -= eq;
+                rhs[d.cathode] += eq;
+                break;
+            }
+            case 1: { // IdealOpAmp
+                const auto& oa = scratch.hotOpAmps[static_cast<size_t>(entry.idx)];
+                if (oa.biasPlus != 0.0 && oa.plus != 0) rhs[oa.plus] -= oa.biasPlus;
+                if (oa.biasMinus != 0.0 && oa.minus != 0) rhs[oa.minus] -= oa.biasMinus;
+                values[oa.slotOutRow] += 1.0;
+                if (!oa.hasRails) {
+                    values[oa.slotRowPlus] += 1.0;
+                    values[oa.slotRowMinus] -= 1.0;
+                    rhs[oa.row] = oa.offset == 0.0 ? 0.0 : -oa.offset;
+                    break;
+                }
+                double effectiveGain = oa.alpha * oa.openLoopGain;
+                double linearWidth = oa.linearWidth;
+                const auto& h = scratch.opampHistory[static_cast<size_t>(oa.sIdx)];
+                double prevDiff = h.differential;
+                double prevStep = h.step;
+                double maxStep = OPAMP_MAX_DIFFERENTIAL_STEP * linearWidth;
+                double prevCap = (h.cap > 0.0) ? h.cap : maxStep;
+                bool hasPrev = (h.cap > 0.0);
+
+                double pinDiff = solution[oa.plus] - solution[oa.minus];
+                double rawDiff = oa.offset == 0.0 ? pinDiff : pinDiff + oa.offset;
+                double band = OPAMP_DIFFERENTIAL_BAND * linearWidth;
+                double bounded = clamp(rawDiff, -band, band);
+                if (!hasPrev) prevDiff = bounded;
+                double step = bounded - prevDiff;
+
+                bool reversing = hasPrev && prevStep != 0.0 && step != 0.0 && ((step > 0.0) != (prevStep > 0.0));
+                double cap = reversing ? std::max(prevCap / 2.0, linearWidth / 64.0) : std::min(maxStep, prevCap * 1.2);
+                bool limited = std::abs(step) > cap;
+                bool folded = cap <= linearWidth / 8.0 && std::abs(step) >= linearWidth / 256.0;
+                if (limited) limitedIterate_ = true;
+                if (limited || folded) {
+                    limitedOpamp_ = LimitedOpamp{
+                        blockIndex, oa.sIdx, oa.output, oa.centre, oa.vcc, oa.vee, band, maxStep, folded
+                    };
+                    limitedOpampValid_ = true;
+                }
+                double diff = limited ? (prevDiff + (step > 0.0 ? 1.0 : -1.0) * cap) : bounded;
+                scratch.opampHistory[static_cast<size_t>(oa.sIdx)] = OpAmpHistory{ diff, step, cap };
+
+                double rawPrev = scratch.opampRawState[static_cast<size_t>(oa.sIdx)];
+                double raw = boundOpAmpRaw(oa.alpha * oa.openLoopGain * diff + (1.0 - oa.alpha) * rawPrev, oa.halfSwing);
+                double scaled = raw / oa.halfSwing;
+                double shape = tanhOneExp(scaled);
+                double outVal = oa.centre + oa.halfSwing * shape;
+                double slope = effectiveGain * (1.0 - shape * shape);
+
+                double linearisedAt = limited ? diff : rawDiff;
+                values[oa.slotRowOut] += 1.0;
+                values[oa.slotRowPlus] -= slope;
+                values[oa.slotRowMinus] += slope;
+                rhs[oa.row] = outVal - slope * (oa.offset == 0.0 ? linearisedAt : linearisedAt - oa.offset);
+                break;
+            }
+            case 2: { // Bjt
+                const auto& q = scratch.hotBjts[static_cast<size_t>(entry.idx)];
+                double prevVbe = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].first;
+                double prevVbc = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].second;
+                double rawVbe = q.sign * (solution[q.base] - solution[q.emitter]);
+                double rawVbc = q.sign * (solution[q.base] - solution[q.collector]);
+                double vbe = limitJunctionCore(rawVbe, prevVbe, q.vt, q.is, q.critical);
+                double vbc = limitJunctionCore(rawVbc, prevVbc, q.vt, q.is, q.critical);
+                if (vbe != rawVbe || vbc != rawVbc) limitedIterate_ = true;
+                scratch.bjtHistory[static_cast<size_t>(q.sIdx)] = {vbe, vbc};
+
+                double expBe = std::exp(std::min(vbe / q.vt, JUNCTION_EXPONENT_LIMIT));
+                double expBc = std::exp(std::min(vbc / q.vt, JUNCTION_EXPONENT_LIMIT));
+                if (vbe >= JUNCTION_EXPONENT_LIMIT * q.vt || vbc >= JUNCTION_EXPONENT_LIMIT * q.vt) {
+                    limitedIterate_ = true;
+                }
+                double ift = q.is * (expBe - 1.0);
+                double irt = q.is * (expBc - 1.0);
+                double ileak = q.leak * (expBc - 1.0);
+                double gleak = (q.leak / q.vt) * expBc;
+
+                double ic = ift - irt * (1.0 + 1.0 / q.br) - ileak;
+                double ib = ift / q.bf + irt / q.br + ileak;
+                double gif = (q.is / q.vt) * expBe;
+                double gir = (q.is / q.vt) * expBc;
+                double gm = gif;
+                double gmu = -gir * (1.0 + 1.0 / q.br) - gleak;
+                double gpi = gif / q.bf;
+                double gx = gir / q.br + gleak;
+
+                values[q.slotBB] += gpi + gx;
+                values[q.slotBC] += -gx;
+                values[q.slotBE] += -gpi;
+                values[q.slotCB] += gm + gmu;
+                values[q.slotCC] += -gmu;
+                values[q.slotCE] += -gm;
+                values[q.slotEB] += -(gpi + gx + gm + gmu);
+                values[q.slotEC] += gx + gmu;
+                values[q.slotEE] += gpi + gm;
+
+                double ibEq = ib - (gpi * vbe + gx * vbc);
+                double icEq = ic - (gm * vbe + gmu * vbc);
+                rhs[q.base] -= q.sign * ibEq;
+                rhs[q.collector] -= q.sign * icEq;
+                rhs[q.emitter] += q.sign * (ibEq + icEq);
+                break;
+            }
+            case 3: { // Fet
+                const auto& f = scratch.hotFets[static_cast<size_t>(entry.idx)];
+                double sign = static_cast<double>(f.sign);
+                double rawVgs = sign * (solution[f.gate] - solution[f.source]);
+                double rawVds = sign * (solution[f.drain] - solution[f.source]);
+                const auto& fh = scratch.fetHistory[static_cast<size_t>(f.sIdx)];
+                double vgs = (freeNewton_ && kFreeGate) ? rawVgs : limitFetGate(rawVgs, fh.vgs, f.threshold);
+                bool conducting = (vgs - f.threshold > 0.0) && (rawVds >= 0.0);
+                double vds = (conducting && !(freeNewton_ && kFreeDrain)) ? limitFetDrain(rawVds, fh.vds) : rawVds;
+                if (vgs != rawVgs || vds != rawVds) limitedIterate_ = true;
+                double vsd = fh.vsd;
+
+                auto forward = [&](double gateSource, double drainSource) {
+                    double driveRaw = gateSource - f.threshold;
+                    double drive = driveRaw;
+                    if (f.subVolts > 0.0) {
+                        double x = driveRaw / f.subVolts;
+                        drive = x > 40.0 ? driveRaw : (x < -40.0 ? f.subVolts * std::exp(x) : f.subVolts * std::log1p(std::exp(x)));
+                    } else if (driveRaw <= 0.0) {
+                        return std::make_tuple(0.0, 0.0, 0.0);
+                    }
+                    if (drainSource < drive) {
+                        double current = f.beta * drainSource * (2.0 * drive - drainSource) * (1.0 + f.lambda * drainSource);
+                        double gm = 2.0 * f.beta * drainSource * (1.0 + f.lambda * drainSource);
+                        double gds = 2.0 * f.beta * (drive - drainSource) * (1.0 + f.lambda * drainSource) +
+                                     f.beta * drainSource * (2.0 * drive - drainSource) * f.lambda;
+                        return std::make_tuple(current, gm, gds);
+                    }
+                    double current = f.beta * drive * drive * (1.0 + f.lambda * drainSource);
+                    double gm = 2.0 * f.beta * drive * (1.0 + f.lambda * drainSource);
+                    double gds = f.beta * drive * drive * f.lambda;
+                    return std::make_tuple(current, gm, gds);
+                };
+
+                double drainCurrent = 0.0, gm = 0.0, gds = 0.0;
+                if (vds >= 0.0) {
+                    auto [c, m, d] = forward(vgs, vds);
+                    drainCurrent = c; gm = m; gds = d;
+                } else {
+                    auto [c, m, d] = forward(vgs - vds, -vds);
+                    drainCurrent = -c; gm = -m; gds = m + d;
+                }
+
+                values[f.slotDG] += gm;
+                values[f.slotDD] += gds;
+                values[f.slotDS] -= gm + gds;
+                values[f.slotSG] -= gm;
+                values[f.slotSD] -= gds;
+                values[f.slotSS] += gm + gds;
+                double equivalent = drainCurrent - (gm * vgs + gds * vds);
+                rhs[f.drain] -= sign * equivalent;
+                rhs[f.source] += sign * equivalent;
+
+                if (f.gateIs > 0.0) {
+                    double gateCutoff = -40.0 * f.gateScale;
+                    double gateRatio = f.gateIs / f.gateScale;
+                    auto stampJunction = [&](int32_t other, int32_t slotGO, int32_t slotOG, int32_t slotOO, double across) {
+                        double current = 0.0, conductance = 0.0;
+                        double over = across - f.gateOnset;
+                        if (over > gateCutoff) {
+                            double x = over / f.gateScale;
+                            double softened = x > 40.0 ? x : (x < -40.0 ? std::exp(x) : std::log1p(std::exp(x)));
+                            double sigmoid = x > 40.0 ? 1.0 : (x < -40.0 ? std::exp(x) : 1.0 / (1.0 + std::exp(-x)));
+                            current = f.gateIs * softened;
+                            conductance = gateRatio * sigmoid;
+                        }
+                        values[f.slotGG] += conductance;
+                        values[slotGO] -= conductance;
+                        values[slotOG] -= conductance;
+                        values[slotOO] += conductance;
+                        double eqGate = current - conductance * across;
+                        rhs[f.gate] -= sign * eqGate;
+                        rhs[other] += sign * eqGate;
+                    };
+                    stampJunction(f.source, f.slotGS, f.slotSG, f.slotSS, vgs);
+                    stampJunction(f.drain, f.slotGD, f.slotDG, f.slotDD, vgs - vds);
+                }
+
+                if (f.bodyIs > 0.0 && f.bodyScale > 0.0) {
+                    int32_t bodyAnode = (f.sign > 0) ? f.source : f.drain;
+                    int32_t bodyCathode = (f.sign > 0) ? f.drain : f.source;
+                    double rawBody = solution[bodyAnode] - solution[bodyCathode];
+                    double acrossBody = limitJunctionCore(rawBody, vsd, f.bodyScale, f.bodyIs, f.bodyCritical);
+                    if (acrossBody != rawBody) limitedIterate_ = true;
+                    vsd = acrossBody;
+                    double exponential = std::exp(std::min(acrossBody / f.bodyScale, JUNCTION_EXPONENT_LIMIT));
+                    double bodyCurrent = f.bodyIs * (exponential - 1.0);
+                    double bodyConductance = (f.bodyIs * exponential) / f.bodyScale;
+                    double bodyEq = bodyCurrent - bodyConductance * acrossBody;
+                    values[f.slotSS] += bodyConductance;
+                    values[f.slotDD] += bodyConductance;
+                    values[f.slotSD] -= bodyConductance;
+                    values[f.slotDS] -= bodyConductance;
+                    rhs[bodyAnode] -= bodyEq;
+                    rhs[bodyCathode] += bodyEq;
+                }
+                scratch.fetHistory[static_cast<size_t>(f.sIdx)] = FetHistory{ vgs, vds, vsd };
+                break;
+            }
+            case 4: { // DFlipFlop
+                const auto& ff = scratch.hotDffs[static_cast<size_t>(entry.idx)];
+                int64_t& guard = scratch.shiftGuard[static_cast<size_t>(ff.sIdx)];
+                if (static_cast<int64_t>(elapsedSamples_) != guard) {
+                    guard = static_cast<int64_t>(elapsedSamples_);
+                    double vSup = solution[ff.vddNode] - solution[ff.vssNode];
+                    double vThr = solution[ff.vssNode] + vSup / 2.0;
+                    double vClkPrev = state[ff.stateIdx + 2];
+                    double vClk = solution[ff.clockNode] - solution[ff.vssNode];
+                    double vD = solution[ff.dNode] - solution[ff.vssNode];
+                    double vSet = solution[ff.setNode] - solution[ff.vssNode];
+                    double vReset = solution[ff.resetNode] - solution[ff.vssNode];
+                    bool setHigh = vSet >= vThr;
+                    bool resetHigh = vReset >= vThr;
+                    if (setHigh && resetHigh) {
+                        state[ff.stateIdx] = 1.0; state[ff.stateIdx + 1] = 1.0;
+                    } else if (setHigh) {
+                        state[ff.stateIdx] = 1.0; state[ff.stateIdx + 1] = 0.0;
+                    } else if (resetHigh) {
+                        state[ff.stateIdx] = 0.0; state[ff.stateIdx + 1] = 1.0;
+                    } else if (vClkPrev < vThr && vClk >= vThr) {
+                        double q = (vD >= vThr) ? 1.0 : 0.0;
+                        state[ff.stateIdx] = q; state[ff.stateIdx + 1] = 1.0 - q;
+                    }
+                    state[ff.stateIdx + 2] = vClk;
+                }
+                double Q = state[ff.stateIdx];
+                double Qbar = state[ff.stateIdx + 1];
+                double vSupOut = solution[ff.vddNode] - solution[ff.vssNode];
+                double vSsOut = solution[ff.vssNode];
+                values[ff.slotRQ_Q] += 1.0;
+                values[ff.slotQ_RQ] += 1.0;
+                values[ff.slotRQ_Vss] -= 1.0;
+                values[ff.slotVss_RQ] -= 1.0;
+                values[ff.slotRQ_RQ] -= 1.0;
+                rhs[ff.rowQ] = vSsOut + Q * vSupOut;
+                values[ff.slotRQb_Qb] += 1.0;
+                values[ff.slotQb_RQb] += 1.0;
+                values[ff.slotRQb_Vss] -= 1.0;
+                values[ff.slotVss_RQb] -= 1.0;
+                values[ff.slotRQb_RQb] -= 1.0;
+                rhs[ff.rowQbar] = vSsOut + Qbar * vSupOut;
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+void Engine::replayHotNonlinearStampsToDense(
+    size_t blockIdx,
+    double* __restrict matrix,
+    double* __restrict rhs,
+    int32_t size,
+    const std::vector<double>& state,
+    const double* __restrict solution
+) {
+    const auto& scratch = blockScratch_[blockIdx];
+
+    for (const auto& entry : scratch.hotNlPlan) {
+        switch (entry.kind) {
+            case 0: { // Diode
+                const auto& d = scratch.hotDiodes[static_cast<size_t>(entry.idx)];
+                double across = scratch.diodeHistory[static_cast<size_t>(d.sIdx)];
+
+                double forwardCurrent = 0.0;
+                double forwardConductance = 0.0;
+                if (d.rs > 1e-6) {
+                    double logZ = d.logXplusX + across / d.scale;
+                    double w = lambertW0FromLogZ(logZ);
+                    forwardCurrent = (d.scale / d.rs) * w - d.is;
+                    forwardConductance = w / (d.rs * (1.0 + w));
+                } else {
+                    double expVal = std::exp(std::min(across / d.scale, JUNCTION_EXPONENT_LIMIT));
+                    forwardCurrent = d.is * (expVal - 1.0);
+                    forwardConductance = (d.is * expVal) / d.scale;
+                }
+
+                double bdCurrent = 0.0;
+                double bdConductance = 0.0;
+                if (d.bdVolts > 0.0) {
+                    double beyond = -(across + d.bdVolts);
+                    if (d.rs > 1e-6) {
+                        double zw = lambertW0FromLogZ(d.logZx + beyond / d.scale);
+                        bdCurrent = -(d.scale / d.rs) * zw;
+                        bdConductance = zw / (d.rs * (1.0 + zw));
+                    } else {
+                        double rev = std::exp(std::min(beyond / d.scale, JUNCTION_EXPONENT_LIMIT));
+                        bdCurrent = -ZENER_TEST_CURRENT_AMPS * rev;
+                        bdConductance = (ZENER_TEST_CURRENT_AMPS * rev) / d.scale;
+                    }
+                }
+
+                double current = forwardCurrent + bdCurrent;
+                double rawG = forwardConductance + bdConductance;
+                double g = rawG + 1e-12;
+                double eq = current - rawG * across;
+                stampConductance(matrix, size, d.anode, d.cathode, g);
+                rhs[d.anode] -= eq;
+                rhs[d.cathode] += eq;
+                break;
+            }
+            case 1: { // IdealOpAmp
+                const auto& oa = scratch.hotOpAmps[static_cast<size_t>(entry.idx)];
+                if (oa.biasPlus != 0.0 && oa.plus != 0) rhs[oa.plus] -= oa.biasPlus;
+                if (oa.biasMinus != 0.0 && oa.minus != 0) rhs[oa.minus] -= oa.biasMinus;
+                matrix[oa.output * size + oa.row] += 1.0;
+                if (!oa.hasRails) {
+                    matrix[oa.row * size + oa.plus] += 1.0;
+                    matrix[oa.row * size + oa.minus] -= 1.0;
+                    rhs[oa.row] = oa.offset == 0.0 ? 0.0 : -oa.offset;
+                    break;
+                }
+                double effectiveGain = oa.alpha * oa.openLoopGain;
+                const auto& h = scratch.opampHistory[static_cast<size_t>(oa.sIdx)];
+                double pinDiff = solution[oa.plus] - solution[oa.minus];
+                double rawDiff = oa.offset == 0.0 ? pinDiff : pinDiff + oa.offset;
+                bool limited = std::abs(h.step) > h.cap;
+                double diff = h.differential;
+
+                double rawPrev = scratch.opampRawState[static_cast<size_t>(oa.sIdx)];
+                double raw = boundOpAmpRaw(oa.alpha * oa.openLoopGain * diff + (1.0 - oa.alpha) * rawPrev, oa.halfSwing);
+                double scaled = raw / oa.halfSwing;
+                double shape = tanhOneExp(scaled);
+                double outVal = oa.centre + oa.halfSwing * shape;
+                double slope = effectiveGain * (1.0 - shape * shape);
+
+                double linearisedAt = limited ? diff : rawDiff;
+                matrix[oa.row * size + oa.output] += 1.0;
+                matrix[oa.row * size + oa.plus] -= slope;
+                matrix[oa.row * size + oa.minus] += slope;
+                rhs[oa.row] = outVal - slope * (oa.offset == 0.0 ? linearisedAt : linearisedAt - oa.offset);
+                break;
+            }
+            case 2: { // Bjt
+                const auto& q = scratch.hotBjts[static_cast<size_t>(entry.idx)];
+                double vbe = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].first;
+                double vbc = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].second;
+
+                double expBe = std::exp(std::min(vbe / q.vt, JUNCTION_EXPONENT_LIMIT));
+                double expBc = std::exp(std::min(vbc / q.vt, JUNCTION_EXPONENT_LIMIT));
+                double ift = q.is * (expBe - 1.0);
+                double irt = q.is * (expBc - 1.0);
+                double ileak = q.leak * (expBc - 1.0);
+                double gleak = (q.leak / q.vt) * expBc;
+
+                double ic = ift - irt * (1.0 + 1.0 / q.br) - ileak;
+                double ib = ift / q.bf + irt / q.br + ileak;
+                double gif = (q.is / q.vt) * expBe;
+                double gir = (q.is / q.vt) * expBc;
+                double gm = gif;
+                double gmu = -gir * (1.0 + 1.0 / q.br) - gleak;
+                double gpi = gif / q.bf;
+                double gx = gir / q.br + gleak;
+
+                matrix[q.base * size + q.base] += gpi + gx;
+                matrix[q.base * size + q.collector] += -gx;
+                matrix[q.base * size + q.emitter] += -gpi;
+                matrix[q.collector * size + q.base] += gm + gmu;
+                matrix[q.collector * size + q.collector] += -gmu;
+                matrix[q.collector * size + q.emitter] += -gm;
+                matrix[q.emitter * size + q.base] += -(gpi + gx + gm + gmu);
+                matrix[q.emitter * size + q.collector] += gx + gmu;
+                matrix[q.emitter * size + q.emitter] += gpi + gm;
+
+                double ibEq = ib - (gpi * vbe + gx * vbc);
+                double icEq = ic - (gm * vbe + gmu * vbc);
+                rhs[q.base] -= q.sign * ibEq;
+                rhs[q.collector] -= q.sign * icEq;
+                rhs[q.emitter] += q.sign * (ibEq + icEq);
+                break;
+            }
+            case 3: { // Fet
+                const auto& f = scratch.hotFets[static_cast<size_t>(entry.idx)];
+                double sign = static_cast<double>(f.sign);
+                const auto& fh = scratch.fetHistory[static_cast<size_t>(f.sIdx)];
+                double vgs = fh.vgs;
+                double vds = fh.vds;
+                double vsd = fh.vsd;
+
+                auto forward = [&](double gateSource, double drainSource) {
+                    double driveRaw = gateSource - f.threshold;
+                    double drive = driveRaw;
+                    if (f.subVolts > 0.0) {
+                        double x = driveRaw / f.subVolts;
+                        drive = x > 40.0 ? driveRaw : (x < -40.0 ? f.subVolts * std::exp(x) : f.subVolts * std::log1p(std::exp(x)));
+                    } else if (driveRaw <= 0.0) {
+                        return std::make_tuple(0.0, 0.0, 0.0);
+                    }
+                    if (drainSource < drive) {
+                        double current = f.beta * drainSource * (2.0 * drive - drainSource) * (1.0 + f.lambda * drainSource);
+                        double gm = 2.0 * f.beta * drainSource * (1.0 + f.lambda * drainSource);
+                        double gds = 2.0 * f.beta * (drive - drainSource) * (1.0 + f.lambda * drainSource) +
+                                     f.beta * drainSource * (2.0 * drive - drainSource) * f.lambda;
+                        return std::make_tuple(current, gm, gds);
+                    }
+                    double current = f.beta * drive * drive * (1.0 + f.lambda * drainSource);
+                    double gm = 2.0 * f.beta * drive * (1.0 + f.lambda * drainSource);
+                    double gds = f.beta * drive * drive * f.lambda;
+                    return std::make_tuple(current, gm, gds);
+                };
+
+                double drainCurrent = 0.0, gm = 0.0, gds = 0.0;
+                if (vds >= 0.0) {
+                    auto [c, m, d] = forward(vgs, vds);
+                    drainCurrent = c; gm = m; gds = d;
+                } else {
+                    auto [c, m, d] = forward(vgs - vds, -vds);
+                    drainCurrent = -c; gm = -m; gds = m + d;
+                }
+
+                matrix[f.drain * size + f.gate] += gm;
+                matrix[f.drain * size + f.drain] += gds;
+                matrix[f.drain * size + f.source] -= gm + gds;
+                matrix[f.source * size + f.gate] -= gm;
+                matrix[f.source * size + f.drain] -= gds;
+                matrix[f.source * size + f.source] += gm + gds;
+                double equivalent = drainCurrent - (gm * vgs + gds * vds);
+                rhs[f.drain] -= sign * equivalent;
+                rhs[f.source] += sign * equivalent;
+
+                if (f.gateIs > 0.0) {
+                    double gateCutoff = -40.0 * f.gateScale;
+                    double gateRatio = f.gateIs / f.gateScale;
+                    auto stampJunction = [&](int32_t other, double across) {
+                        double current = 0.0, conductance = 0.0;
+                        double over = across - f.gateOnset;
+                        if (over > gateCutoff) {
+                            double x = over / f.gateScale;
+                            double softened = x > 40.0 ? x : (x < -40.0 ? std::exp(x) : std::log1p(std::exp(x)));
+                            double sigmoid = x > 40.0 ? 1.0 : (x < -40.0 ? std::exp(x) : 1.0 / (1.0 + std::exp(-x)));
+                            current = f.gateIs * softened;
+                            conductance = gateRatio * sigmoid;
+                        }
+                        matrix[f.gate * size + f.gate] += conductance;
+                        matrix[f.gate * size + other] -= conductance;
+                        matrix[other * size + f.gate] -= conductance;
+                        matrix[other * size + other] += conductance;
+                        double eqGate = current - conductance * across;
+                        rhs[f.gate] -= sign * eqGate;
+                        rhs[other] += sign * eqGate;
+                    };
+                    stampJunction(f.source, vgs);
+                    stampJunction(f.drain, vgs - vds);
+                }
+
+                if (f.bodyIs > 0.0 && f.bodyScale > 0.0) {
+                    int32_t bodyAnode = (f.sign > 0) ? f.source : f.drain;
+                    int32_t bodyCathode = (f.sign > 0) ? f.drain : f.source;
+                    double acrossBody = vsd;
+                    double exponential = std::exp(std::min(acrossBody / f.bodyScale, JUNCTION_EXPONENT_LIMIT));
+                    double bodyCurrent = f.bodyIs * (exponential - 1.0);
+                    double bodyConductance = (f.bodyIs * exponential) / f.bodyScale;
+                    double bodyEq = bodyCurrent - bodyConductance * acrossBody;
+                    stampConductance(matrix, size, bodyAnode, bodyCathode, bodyConductance);
+                    rhs[bodyAnode] -= bodyEq;
+                    rhs[bodyCathode] += bodyEq;
+                }
+                break;
+            }
+            case 4: { // DFlipFlop
+                const auto& ff = scratch.hotDffs[static_cast<size_t>(entry.idx)];
+                double Q = state[ff.stateIdx];
+                double Qbar = state[ff.stateIdx + 1];
+                double vSupOut = solution[ff.vddNode] - solution[ff.vssNode];
+                double vSsOut = solution[ff.vssNode];
+                matrix[ff.rowQ * size + ff.qNode] += 1.0;
+                matrix[ff.qNode * size + ff.rowQ] += 1.0;
+                matrix[ff.rowQ * size + ff.vssNode] -= 1.0;
+                matrix[ff.vssNode * size + ff.rowQ] -= 1.0;
+                matrix[ff.rowQ * size + ff.rowQ] -= 1.0;
+                rhs[ff.rowQ] = vSsOut + Q * vSupOut;
+                matrix[ff.rowQbar * size + ff.qBarNode] += 1.0;
+                matrix[ff.qBarNode * size + ff.rowQbar] += 1.0;
+                matrix[ff.rowQbar * size + ff.vssNode] -= 1.0;
+                matrix[ff.vssNode * size + ff.rowQbar] -= 1.0;
+                matrix[ff.rowQbar * size + ff.rowQbar] -= 1.0;
+                rhs[ff.rowQbar] = vSsOut + Qbar * vSupOut;
+                break;
+            }
+            default:
+                break;
+        }
+    }
+}
+
+void Engine::applyHotNonlinearStamps(
+    size_t blockIdx,
+    double* __restrict matrix,
+    double* __restrict rhs,
+    int32_t size,
+    double dt,
+    std::vector<double>& state,
+    const double* __restrict solution,
+    double input
+) {
+    const auto& block = program_.blocks[blockIdx];
+    auto& scratch = blockScratch_[blockIdx];
+    const int32_t blockIndex = static_cast<int32_t>(blockIdx);
+
+    for (const auto& entry : scratch.hotNlPlan) {
+        switch (entry.kind) {
+            case 0: { // Diode
+                const auto& d = scratch.hotDiodes[static_cast<size_t>(entry.idx)];
+                double raw = solution[d.anode] - solution[d.cathode];
+                double prevAcross = scratch.diodeHistory[static_cast<size_t>(d.sIdx)];
+                double across = limitJunctionCore(raw, prevAcross, d.scale, d.is, d.critical, d.rs);
+                if (across != raw) limitedIterate_ = true;
+                scratch.diodeHistory[static_cast<size_t>(d.sIdx)] = across;
+
+                double forwardCurrent = 0.0;
+                double forwardConductance = 0.0;
+                if (d.rs > 1e-6) {
+                    double logZ = d.logXplusX + across / d.scale;
+                    double w = lambertW0FromLogZ(logZ);
+                    forwardCurrent = (d.scale / d.rs) * w - d.is;
+                    forwardConductance = w / (d.rs * (1.0 + w));
+                } else {
+                    double expVal = std::exp(std::min(across / d.scale, JUNCTION_EXPONENT_LIMIT));
+                    forwardCurrent = d.is * (expVal - 1.0);
+                    forwardConductance = (d.is * expVal) / d.scale;
+                }
+
+                double bdCurrent = 0.0;
+                double bdConductance = 0.0;
+                if (d.bdVolts > 0.0) {
+                    double beyond = -(across + d.bdVolts);
+                    if (d.rs > 1e-6) {
+                        double zw = lambertW0FromLogZ(d.logZx + beyond / d.scale);
+                        bdCurrent = -(d.scale / d.rs) * zw;
+                        bdConductance = zw / (d.rs * (1.0 + zw));
+                    } else {
+                        double rev = std::exp(std::min(beyond / d.scale, JUNCTION_EXPONENT_LIMIT));
+                        bdCurrent = -ZENER_TEST_CURRENT_AMPS * rev;
+                        bdConductance = (ZENER_TEST_CURRENT_AMPS * rev) / d.scale;
+                    }
+                }
+
+                double current = forwardCurrent + bdCurrent;
+                double rawG = forwardConductance + bdConductance;
+                double g = rawG + 1e-12;
+                double eq = current - rawG * across;
+                stampConductance(matrix, size, d.anode, d.cathode, g);
+                rhs[d.anode] -= eq;
+                rhs[d.cathode] += eq;
+                break;
+            }
+            case 1: { // IdealOpAmp
+                const auto& oa = scratch.hotOpAmps[static_cast<size_t>(entry.idx)];
+                if (oa.biasPlus != 0.0 && oa.plus != 0) rhs[oa.plus] -= oa.biasPlus;
+                if (oa.biasMinus != 0.0 && oa.minus != 0) rhs[oa.minus] -= oa.biasMinus;
+                matrix[oa.output * size + oa.row] += 1.0;
+                if (!oa.hasRails) {
+                    matrix[oa.row * size + oa.plus] += 1.0;
+                    matrix[oa.row * size + oa.minus] -= 1.0;
+                    rhs[oa.row] = oa.offset == 0.0 ? 0.0 : -oa.offset;
+                    break;
+                }
+                double effectiveGain = oa.alpha * oa.openLoopGain;
+                double linearWidth = oa.linearWidth;
+                const auto& h = scratch.opampHistory[static_cast<size_t>(oa.sIdx)];
+                double prevDiff = h.differential;
+                double prevStep = h.step;
+                double maxStep = OPAMP_MAX_DIFFERENTIAL_STEP * linearWidth;
+                double prevCap = (h.cap > 0.0) ? h.cap : maxStep;
+                bool hasPrev = (h.cap > 0.0);
+
+                double pinDiff = solution[oa.plus] - solution[oa.minus];
+                double rawDiff = oa.offset == 0.0 ? pinDiff : pinDiff + oa.offset;
+                double band = OPAMP_DIFFERENTIAL_BAND * linearWidth;
+                double bounded = clamp(rawDiff, -band, band);
+                if (!hasPrev) prevDiff = bounded;
+                double step = bounded - prevDiff;
+
+                bool reversing = hasPrev && prevStep != 0.0 && step != 0.0 && ((step > 0.0) != (prevStep > 0.0));
+                double cap = reversing ? std::max(prevCap / 2.0, linearWidth / 64.0) : std::min(maxStep, prevCap * 1.2);
+                bool limited = std::abs(step) > cap;
+                bool folded = cap <= linearWidth / 8.0 && std::abs(step) >= linearWidth / 256.0;
+                if (limited) limitedIterate_ = true;
+                if (limited || folded) {
+                    limitedOpamp_ = LimitedOpamp{
+                        blockIndex, oa.sIdx, oa.output, oa.centre, oa.vcc, oa.vee, band, maxStep, folded
+                    };
+                    limitedOpampValid_ = true;
+                }
+                double diff = limited ? (prevDiff + (step > 0.0 ? 1.0 : -1.0) * cap) : bounded;
+                scratch.opampHistory[static_cast<size_t>(oa.sIdx)] = OpAmpHistory{ diff, step, cap };
+
+                double rawPrev = scratch.opampRawState[static_cast<size_t>(oa.sIdx)];
+                double raw = boundOpAmpRaw(oa.alpha * oa.openLoopGain * diff + (1.0 - oa.alpha) * rawPrev, oa.halfSwing);
+                double scaled = raw / oa.halfSwing;
+                double shape = tanhOneExp(scaled);
+                double outVal = oa.centre + oa.halfSwing * shape;
+                double slope = effectiveGain * (1.0 - shape * shape);
+
+                double linearisedAt = limited ? diff : rawDiff;
+                matrix[oa.row * size + oa.output] += 1.0;
+                matrix[oa.row * size + oa.plus] -= slope;
+                matrix[oa.row * size + oa.minus] += slope;
+                rhs[oa.row] = outVal - slope * (oa.offset == 0.0 ? linearisedAt : linearisedAt - oa.offset);
+                break;
+            }
+            case 2: { // Bjt
+                const auto& q = scratch.hotBjts[static_cast<size_t>(entry.idx)];
+                double prevVbe = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].first;
+                double prevVbc = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].second;
+                double rawVbe = q.sign * (solution[q.base] - solution[q.emitter]);
+                double rawVbc = q.sign * (solution[q.base] - solution[q.collector]);
+                double vbe = limitJunctionCore(rawVbe, prevVbe, q.vt, q.is, q.critical);
+                double vbc = limitJunctionCore(rawVbc, prevVbc, q.vt, q.is, q.critical);
+                if (vbe != rawVbe || vbc != rawVbc) limitedIterate_ = true;
+                scratch.bjtHistory[static_cast<size_t>(q.sIdx)] = {vbe, vbc};
+
+                double expBe = std::exp(std::min(vbe / q.vt, JUNCTION_EXPONENT_LIMIT));
+                double expBc = std::exp(std::min(vbc / q.vt, JUNCTION_EXPONENT_LIMIT));
+                if (vbe >= JUNCTION_EXPONENT_LIMIT * q.vt || vbc >= JUNCTION_EXPONENT_LIMIT * q.vt) {
+                    limitedIterate_ = true;
+                }
+                double ift = q.is * (expBe - 1.0);
+                double irt = q.is * (expBc - 1.0);
+                double ileak = q.leak * (expBc - 1.0);
+                double gleak = (q.leak / q.vt) * expBc;
+
+                double ic = ift - irt * (1.0 + 1.0 / q.br) - ileak;
+                double ib = ift / q.bf + irt / q.br + ileak;
+                double gif = (q.is / q.vt) * expBe;
+                double gir = (q.is / q.vt) * expBc;
+                double gm = gif;
+                double gmu = -gir * (1.0 + 1.0 / q.br) - gleak;
+                double gpi = gif / q.bf;
+                double gx = gir / q.br + gleak;
+
+                int32_t b = q.base, c = q.collector, e = q.emitter;
+                matrix[b * size + b] += gpi + gx;
+                matrix[b * size + c] += -gx;
+                matrix[b * size + e] += -gpi;
+                matrix[c * size + b] += gm + gmu;
+                matrix[c * size + c] += -gmu;
+                matrix[c * size + e] += -gm;
+                matrix[e * size + b] += -(gpi + gx + gm + gmu);
+                matrix[e * size + c] += gx + gmu;
+                matrix[e * size + e] += gpi + gm;
+
+                double ibEq = ib - (gpi * vbe + gx * vbc);
+                double icEq = ic - (gm * vbe + gmu * vbc);
+                rhs[b] -= q.sign * ibEq;
+                rhs[c] -= q.sign * icEq;
+                rhs[e] += q.sign * (ibEq + icEq);
+                break;
+            }
+            case 3: { // Fet (with dead duplicate gate-source junction evaluation removed — Row 25 tier a)
+                const auto& f = scratch.hotFets[static_cast<size_t>(entry.idx)];
+                double sign = static_cast<double>(f.sign);
+                double rawVgs = sign * (solution[f.gate] - solution[f.source]);
+                double rawVds = sign * (solution[f.drain] - solution[f.source]);
+                const auto& fh = scratch.fetHistory[static_cast<size_t>(f.sIdx)];
+                double vgs = (freeNewton_ && kFreeGate) ? rawVgs : limitFetGate(rawVgs, fh.vgs, f.threshold);
+                bool conducting = (vgs - f.threshold > 0.0) && (rawVds >= 0.0);
+                double vds = (conducting && !(freeNewton_ && kFreeDrain)) ? limitFetDrain(rawVds, fh.vds) : rawVds;
+                if (vgs != rawVgs || vds != rawVds) limitedIterate_ = true;
+                double vsd = fh.vsd;
+
+                auto forward = [&](double gateSource, double drainSource) {
+                    double driveRaw = gateSource - f.threshold;
+                    double drive = driveRaw;
+                    if (f.subVolts > 0.0) {
+                        double x = driveRaw / f.subVolts;
+                        drive = x > 40.0 ? driveRaw : (x < -40.0 ? f.subVolts * std::exp(x) : f.subVolts * std::log1p(std::exp(x)));
+                    } else if (driveRaw <= 0.0) {
+                        return std::make_tuple(0.0, 0.0, 0.0);
+                    }
+                    if (drainSource < drive) {
+                        double current = f.beta * drainSource * (2.0 * drive - drainSource) * (1.0 + f.lambda * drainSource);
+                        double gm = 2.0 * f.beta * drainSource * (1.0 + f.lambda * drainSource);
+                        double gds = 2.0 * f.beta * (drive - drainSource) * (1.0 + f.lambda * drainSource) +
+                                     f.beta * drainSource * (2.0 * drive - drainSource) * f.lambda;
+                        return std::make_tuple(current, gm, gds);
+                    }
+                    double current = f.beta * drive * drive * (1.0 + f.lambda * drainSource);
+                    double gm = 2.0 * f.beta * drive * (1.0 + f.lambda * drainSource);
+                    double gds = f.beta * drive * drive * f.lambda;
+                    return std::make_tuple(current, gm, gds);
+                };
+
+                double drainCurrent = 0.0, gm = 0.0, gds = 0.0;
+                if (vds >= 0.0) {
+                    auto [c, m, d] = forward(vgs, vds);
+                    drainCurrent = c; gm = m; gds = d;
+                } else {
+                    auto [c, m, d] = forward(vgs - vds, -vds);
+                    drainCurrent = -c; gm = -m; gds = m + d;
+                }
+
+                int32_t dNode = f.drain, sNode = f.source, gNode = f.gate;
+                matrix[dNode * size + gNode] += gm;
+                matrix[dNode * size + dNode] += gds;
+                matrix[dNode * size + sNode] -= gm + gds;
+                matrix[sNode * size + gNode] -= gm;
+                matrix[sNode * size + dNode] -= gds;
+                matrix[sNode * size + sNode] += gm + gds;
+                double equivalent = drainCurrent - (gm * vgs + gds * vds);
+                rhs[dNode] -= sign * equivalent;
+                rhs[sNode] += sign * equivalent;
+
+                if (f.gateIs > 0.0) {
+                    double gateCutoff = -40.0 * f.gateScale;
+                    double gateRatio = f.gateIs / f.gateScale;
+                    auto stampJunction = [&](int32_t other, double across) {
+                        double current = 0.0, conductance = 0.0;
+                        double over = across - f.gateOnset;
+                        if (over > gateCutoff) {
+                            double x = over / f.gateScale;
+                            double softened = x > 40.0 ? x : (x < -40.0 ? std::exp(x) : std::log1p(std::exp(x)));
+                            double sigmoid = x > 40.0 ? 1.0 : (x < -40.0 ? std::exp(x) : 1.0 / (1.0 + std::exp(-x)));
+                            current = f.gateIs * softened;
+                            conductance = gateRatio * sigmoid;
+                        }
+                        matrix[gNode * size + gNode] += conductance;
+                        matrix[gNode * size + other] -= conductance;
+                        matrix[other * size + gNode] -= conductance;
+                        matrix[other * size + other] += conductance;
+                        double eqGate = current - conductance * across;
+                        rhs[gNode] -= sign * eqGate;
+                        rhs[other] += sign * eqGate;
+                    };
+                    stampJunction(sNode, vgs);
+                    stampJunction(dNode, vgs - vds);
+                }
+
+                if (f.bodyIs > 0.0 && f.bodyScale > 0.0) {
+                    int32_t bodyAnode = (f.sign > 0) ? sNode : dNode;
+                    int32_t bodyCathode = (f.sign > 0) ? dNode : sNode;
+                    double rawBody = solution[bodyAnode] - solution[bodyCathode];
+                    double acrossBody = limitJunctionCore(rawBody, vsd, f.bodyScale, f.bodyIs, f.bodyCritical);
+                    if (acrossBody != rawBody) limitedIterate_ = true;
+                    vsd = acrossBody;
+                    double exponential = std::exp(std::min(acrossBody / f.bodyScale, JUNCTION_EXPONENT_LIMIT));
+                    double bodyCurrent = f.bodyIs * (exponential - 1.0);
+                    double bodyConductance = (f.bodyIs * exponential) / f.bodyScale;
+                    double bodyEq = bodyCurrent - bodyConductance * acrossBody;
+                    stampConductance(matrix, size, bodyAnode, bodyCathode, bodyConductance);
+                    rhs[bodyAnode] -= bodyEq;
+                    rhs[bodyCathode] += bodyEq;
+                }
+                scratch.fetHistory[static_cast<size_t>(f.sIdx)] = FetHistory{ vgs, vds, vsd };
+                break;
+            }
+            case 4: { // DFlipFlop
+                const auto& ff = scratch.hotDffs[static_cast<size_t>(entry.idx)];
+                int64_t& guard = scratch.shiftGuard[static_cast<size_t>(ff.sIdx)];
+                if (static_cast<int64_t>(elapsedSamples_) != guard) {
+                    guard = static_cast<int64_t>(elapsedSamples_);
+                    double vSup = solution[ff.vddNode] - solution[ff.vssNode];
+                    double vThr = solution[ff.vssNode] + vSup / 2.0;
+                    double vClkPrev = state[ff.stateIdx + 2];
+                    double vClk = solution[ff.clockNode] - solution[ff.vssNode];
+                    double vD = solution[ff.dNode] - solution[ff.vssNode];
+                    double vSet = solution[ff.setNode] - solution[ff.vssNode];
+                    double vReset = solution[ff.resetNode] - solution[ff.vssNode];
+                    bool setHigh = vSet >= vThr;
+                    bool resetHigh = vReset >= vThr;
+                    if (setHigh && resetHigh) {
+                        state[ff.stateIdx] = 1.0; state[ff.stateIdx + 1] = 1.0;
+                    } else if (setHigh) {
+                        state[ff.stateIdx] = 1.0; state[ff.stateIdx + 1] = 0.0;
+                    } else if (resetHigh) {
+                        state[ff.stateIdx] = 0.0; state[ff.stateIdx + 1] = 1.0;
+                    } else if (vClkPrev < vThr && vClk >= vThr) {
+                        double q = (vD >= vThr) ? 1.0 : 0.0;
+                        state[ff.stateIdx] = q; state[ff.stateIdx + 1] = 1.0 - q;
+                    }
+                    state[ff.stateIdx + 2] = vClk;
+                }
+                double Q = state[ff.stateIdx];
+                double Qbar = state[ff.stateIdx + 1];
+                double vSupOut = solution[ff.vddNode] - solution[ff.vssNode];
+                double vSsOut = solution[ff.vssNode];
+                matrix[ff.rowQ * size + ff.qNode] += 1.0;
+                matrix[ff.qNode * size + ff.rowQ] += 1.0;
+                matrix[ff.rowQ * size + ff.vssNode] -= 1.0;
+                matrix[ff.vssNode * size + ff.rowQ] -= 1.0;
+                matrix[ff.rowQ * size + ff.rowQ] -= 1.0;
+                rhs[ff.rowQ] = vSsOut + Q * vSupOut;
+                matrix[ff.rowQbar * size + ff.qBarNode] += 1.0;
+                matrix[ff.qBarNode * size + ff.rowQbar] += 1.0;
+                matrix[ff.rowQbar * size + ff.vssNode] -= 1.0;
+                matrix[ff.vssNode * size + ff.rowQbar] -= 1.0;
+                matrix[ff.rowQbar * size + ff.rowQbar] -= 1.0;
+                rhs[ff.rowQbar] = vSsOut + Qbar * vSupOut;
+                break;
+            }
+            default:
+                applyStamp(block.stamps[static_cast<size_t>(entry.idx)], matrix, rhs, size, block, dt, state, solution, input, false, 1.0, blockIndex, entry.idx);
+                break;
+        }
+    }
 }
 
 void Engine::applyStamp(
@@ -5563,6 +6723,15 @@ void Engine::advanceSpringReverb(size_t blockIdx, const Stamp& stamp, int32_t st
  * it converged nor lets it become the next sample's starting state.
  */
 bool Engine::bjtOnExponentialCap(const Block& block, const double* solution) const {
+    const size_t bIdx = static_cast<size_t>(&block - program_.blocks.data());
+    if (bIdx < blockScratch_.size()) {
+        for (const auto& q : blockScratch_[bIdx].fastBjtCapChecks) {
+            double base = solution[q.base];
+            if (q.sign * (base - solution[q.emitter]) >= q.cap) return true;
+            if (q.sign * (base - solution[q.collector]) >= q.cap) return true;
+        }
+        return false;
+    }
     for (const auto& stamp : block.stamps) {
         if (stamp.kind != StampKind::Bjt) continue;
         double cap = JUNCTION_EXPONENT_LIMIT * stamp.thermalVoltage;
@@ -5575,11 +6744,6 @@ bool Engine::bjtOnExponentialCap(const Block& block, const double* solution) con
 }
 
 void Engine::assembleSampleMatrix(size_t blockIdx, double dt, double inputSample) {
-    // One sample's per-sample linear assembly: the control-sheet refresh (when it changed) and
-    // the capacitor/inductor companion stamps, which carry `dt`. Extracted from
-    // `processMnaBlock` without changing a statement so a time-step-cut sub-step can assemble
-    // the same matrix at its own `dt`; the standard path calls it exactly where the code used
-    // to run inline.
     auto& scratch = blockScratch_[blockIdx];
     const auto& block = program_.blocks[blockIdx];
     auto& state = blockStates_[blockIdx];
@@ -5615,36 +6779,34 @@ void Engine::assembleSampleMatrix(size_t blockIdx, double dt, double inputSample
         scratch.controlMatrix[0] = 1.0;
         scratch.controlRhs[0] = 0.0;
         scratch.cachedControlGen = controlGeneration_;
+        scratch.cachedSampleDt = -1.0;
         controlsRebuilt = true;
-        // Board-p2 row 16: a wholesale control rebuild invalidates every
-        // untouched cell of sampleMatrix (restored by the full copy
-        // below) and, with it, every outside-union cell the iteration-0
-        // union copy would leave in place -- so the next solve re-arms
-        // the full matrix copy. See `iterate`.
         scratch.matrixNeedsFullCopy = true;
     }
 
-    // **CALIBRATION SHOT (2026-09-12): the per-sample N^2 copy, removed.**
-    //
-    // `sampleMatrix = controlMatrix` copied size*size doubles every sample so that the handful
-    // of capacitor and inductor companions could be stamped onto a clean base. Everything
-    // outside those companions' cells is identical between the two matrices on every sample, so
-    // the copy rewrites the whole matrix to change a few hundred entries -- 8281 doubles on
-    // `peavey-5150` to refresh about 230.
-    //
-    // Refreshing only the registered cells is bit-identical, NOT approximate: the untouched
-    // cells already hold exactly `controlMatrix`'s values, because nothing else writes
-    // `sampleMatrix` between samples (`iterate` reads it and writes `matrix`). The one case
-    // where that invariant breaks is a control change, which rebuilds `controlMatrix` wholesale
-    // and leaves every untouched cell of `sampleMatrix` stale -- so that path still copies.
-    //
-    // Two predictions were registered before this was measured, and they disagree, which is why
-    // this change is worth making on its own rather than folded into a larger one. Sampling put
-    // this copy at 4.0/4.6/4.6% of runtime on 5150/sunn/rockerverb, predicting 1.04-1.05x.
-    // Ablation put it at ~0 ns, predicting 1.00x, because repeating a copy hits warm cache and
-    // ablation therefore under-measures memory-bound work. Whichever way the result lands, one
-    // of the two instruments is corrected -- and both the superinstruction and sparse-operand
-    // changes are priced with the same first-order method, on numbers nobody has validated.
+    if (scratch.fastSampleEligible && !controlsRebuilt && dt == scratch.cachedSampleDt) {
+        double* __restrict sRhs = scratch.sampleRhs.data();
+        const double* __restrict cRhs = scratch.controlRhs.data();
+        for (int32_t row : scratch.touchedSampleRhsRows) {
+            sRhs[row] = cRhs[row];
+        }
+        for (const auto& c : scratch.fastSampleCaps) {
+            double src = c.g * state[c.stateIndex] + state[c.stateIndex + 1];
+            sRhs[c.a] += src;
+            sRhs[c.b] -= src;
+        }
+        for (const auto& ind : scratch.fastSampleInds) {
+            double src = state[ind.stateIndex + 1] + ind.g * state[ind.stateIndex];
+            sRhs[ind.a] -= src;
+            sRhs[ind.b] += src;
+        }
+        for (int32_t row : scratch.fastSampleInputRows) {
+            sRhs[row] = inputSample;
+        }
+        sRhs[0] = 0.0;
+        return;
+    }
+
     if (controlsRebuilt || scratch.touchedSampleMatrixOffsets.empty()) {
         scratch.sampleMatrix = scratch.controlMatrix;
         scratch.sampleRhs = scratch.controlRhs;
@@ -5679,12 +6841,57 @@ void Engine::assembleSampleMatrix(size_t blockIdx, double dt, double inputSample
     scratch.sampleMatrix[0] = 1.0;
     scratch.sampleRhs[0] = 0.0;
 
+    if (scratch.fastSampleEligible) {
+        for (auto& c : scratch.fastSampleCaps) c.g = (2.0 * c.farads) / dt;
+        for (auto& ind : scratch.fastSampleInds) ind.g = dt / (2.0 * ind.henries);
+        scratch.cachedSampleDt = dt;
+        scratch.matrixNeedsFullCopy = true;
+    }
+    if (scratch.directSlotEligible && block.sparseSchedule.has_value() && !scratch.sparseAbandoned) {
+        const SparseSchedule& sched = scratch.repivotedSchedule.has_value()
+            ? *scratch.repivotedSchedule
+            : *block.sparseSchedule;
+        scratch.sampleSparseValues.resize(static_cast<size_t>(sched.slots));
+        const int32_t* __restrict offsets = sched.gatherOffsets.data();
+        for (int32_t s = 0; s < sched.slots; ++s) {
+            scratch.sampleSparseValues[static_cast<size_t>(s)] = scratch.sampleMatrix[static_cast<size_t>(offsets[s])];
+        }
+        scratch.sampleSparseValuesValid = true;
+    } else {
+        scratch.sampleSparseValuesValid = false;
+    }
 }
 
 void Engine::advanceBlockReactiveState(size_t blockIdx, double dt, const double* stateSource) {
     auto& scratch = blockScratch_[blockIdx];
     auto& state = blockStates_[blockIdx];
     const auto& block = program_.blocks[blockIdx];
+    if (scratch.fastReactiveOnly && dt == scratch.cachedSampleDt && dt == 1.0 / options_.sampleRate) {
+        for (const auto& c : scratch.fastSampleCaps) {
+            double across = stateSource[c.a] - stateSource[c.b];
+            double prevAcross = state[c.stateIndex];
+            double prevCurrent = state[c.stateIndex + 1];
+            state[c.stateIndex] = across;
+            state[c.stateIndex + 1] = c.g * (across - prevAcross) - prevCurrent;
+        }
+        for (const auto& ind : scratch.fastSampleInds) {
+            double across = stateSource[ind.a] - stateSource[ind.b];
+            double prevAcross = state[ind.stateIndex];
+            double prevCurrent = state[ind.stateIndex + 1];
+            state[ind.stateIndex] = across;
+            state[ind.stateIndex + 1] = prevCurrent + ind.g * (across + prevAcross);
+        }
+        for (const auto& oa : scratch.fastOpAmpAdv) {
+            double pinDiff = stateSource[oa.plus] - stateSource[oa.minus];
+            double diff = oa.offset == 0.0 ? pinDiff : pinDiff + oa.offset;
+            double prevRaw = scratch.opampRawState[static_cast<size_t>(oa.sIdx)];
+            double nextRaw = boundOpAmpRaw(
+                oa.alpha * oa.openLoopGain * diff + (1.0 - oa.alpha) * prevRaw,
+                oa.halfSwing);
+            scratch.opampRawState[static_cast<size_t>(oa.sIdx)] = nextRaw;
+        }
+        return;
+    }
     for (int32_t sIdx : scratch.statefulStampIndices) {
         const auto& stamp = block.stamps[sIdx];
         if (stamp.kind == StampKind::Capacitor) {
@@ -5717,7 +6924,6 @@ void Engine::advanceBlockReactiveState(size_t blockIdx, double dt, const double*
             advanceSpringReverb(blockIdx, stamp, sIdx, stateSource, options_.sampleRate);
         }
     }
-
 }
 
 bool Engine::timeStepCutEligible(size_t blockIdx) const {
@@ -5764,6 +6970,8 @@ void Engine::restoreBlockSnapshot(size_t blockIdx, const BlockSnapshot& in) {
     scratch.shiftGuard = in.shiftGuard;
     scratch.dbxGuard = in.dbxGuard;
     scratch.matrixNeedsFullCopy = true;
+    scratch.cachedSampleDt = -1.0;
+    scratch.sampleSparseValuesValid = false;
 }
 
 bool Engine::trySpanOnce(size_t blockIdx, double frac0, double frac1, double inputSample, double dtFull, int32_t depth) {
@@ -6157,10 +7365,11 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
     auto& previous = blockOperatingPoints_[blockIdx];
     double dt = mnaDtOverride_ > 0.0 ? mnaDtOverride_ : 1.0 / options_.sampleRate;
 
-    std::fill(scratch.opampHistory.begin(), scratch.opampHistory.end(), OpAmpHistory{});
+    for (int32_t sIdx : scratch.opampStampIndices) {
+        scratch.opampHistory[static_cast<size_t>(sIdx)] = OpAmpHistory{};
+    }
 
-    const bool rescueCandidate = timeStepCutEligible(blockIdx);
-    if (rescueCandidate) captureBlockSnapshot(blockIdx, attemptSnapshots_[blockIdx]);
+    const bool rescueCandidate = scratch.timeStepCutEligible;
 
     assembleSampleMatrix(blockIdx, dt, inputSample);
 
@@ -6258,7 +7467,7 @@ double Engine::processMnaBlock(size_t blockIdx, double inputSample) {
     advanceBlockReactiveState(blockIdx, dt, stateSource);
 
     if (!clamped && (res.converged || res.worstDelta < 0.05)) {
-        previous = scratch.solutionA;
+        std::memcpy(previous.data(), scratch.solutionA.data(), static_cast<size_t>(scratch.size) * sizeof(double));
     }
     if (!res.converged || clamped) {
         return held;
@@ -7069,10 +8278,31 @@ void Engine::prepareLobatto() {
         for (int32_t sIdx : scratch.opampStampIndices) {
             const auto& stamp = block.stamps[static_cast<size_t>(sIdx)];
             const double alpha = opAmpPoleAlpha(stamp.openLoopGain, opAmpGainBandwidthHz(stamp), T / 2.0, options_.sampleRate);
+            const double lw = opAmpHalfSwing(*stamp.railHigh, *stamp.railLow) / (alpha * stamp.openLoopGain);
             scratch.opampAlpha[static_cast<size_t>(sIdx)] = alpha;
-            scratch.opampLinearWidth[static_cast<size_t>(sIdx)] =
-                opAmpHalfSwing(*stamp.railHigh, *stamp.railLow) / (alpha * stamp.openLoopGain);
+            scratch.opampLinearWidth[static_cast<size_t>(sIdx)] = lw;
         }
+        for (auto& oa : scratch.fastOpAmpDamp) {
+            oa.alpha = scratch.opampAlpha[static_cast<size_t>(oa.sIdx)];
+            oa.linearWidth = scratch.opampLinearWidth[static_cast<size_t>(oa.sIdx)];
+        }
+        for (auto& oa : scratch.hotOpAmps) {
+            if (oa.hasRails) {
+                oa.alpha = scratch.opampAlpha[static_cast<size_t>(oa.sIdx)];
+                oa.linearWidth = scratch.opampLinearWidth[static_cast<size_t>(oa.sIdx)];
+            }
+        }
+        lob.fastInputRows.clear();
+        lob.fastMatrixEligible = true;
+        for (int32_t sIdx : lob.plainSampleStamps) {
+            const auto& st = block.stamps[static_cast<size_t>(sIdx)];
+            if (st.kind == StampKind::InputSource) {
+                lob.fastInputRows.push_back(block.nodeCount + st.sourceIndex);
+            } else {
+                lob.fastMatrixEligible = false;
+            }
+        }
+        lob.matrixBuilt = false;
         lob.diodeHistory = scratch.diodeHistory;
         lob.bjtHistory = scratch.bjtHistory;
         lob.triodeHistory = scratch.triodeHistory;
@@ -7143,6 +8373,28 @@ void Engine::assembleLobattoSampleMatrices(size_t blockIdx, double uMid, double 
         scratch.controlMatrix[0] = 1.0;
         scratch.controlRhs[0] = 0.0;
         lob.controlGen = static_cast<uint64_t>(controlGeneration_);
+        lob.matrixBuilt = false;
+    }
+
+    if (lob.fastMatrixEligible && !controlsRebuilt && lob.matrixBuilt) {
+        for (int32_t which = 0; which < 2; ++which) {
+            LobattoStage& stage = which == 0 ? lob.mid : lob.end;
+            double* __restrict rhs = stage.sampleRhs.data();
+            const double* __restrict cRhs = scratch.controlRhs.data();
+            for (int32_t row : scratch.touchedSampleRhsRows) rhs[row] = cRhs[row];
+            const double inp = which == 0 ? uMid : uEnd;
+            for (int32_t row : lob.fastInputRows) rhs[row] = inp;
+            for (const LobattoCap& cap : lob.caps) {
+                const double vn = state[cap.state];
+                const double iN = state[cap.state + 1];
+                const double src = which == 0 ? 2.5 * cap.g * vn + 0.5 * iN : -(4.0 * cap.g * vn + iN);
+                rhs[cap.a] += src;
+                rhs[cap.b] -= src;
+            }
+            rhs[0] = 0.0;
+        }
+        timeSeconds_ = tStart + T;
+        return;
     }
 
     for (int32_t which = 0; which < 2; ++which) {
@@ -7178,7 +8430,18 @@ void Engine::assembleLobattoSampleMatrices(size_t blockIdx, double uMid, double 
         for (int32_t col = 0; col < size; ++col) matrix[col] = 0.0;
         matrix[0] = 1.0;
         rhs[0] = 0.0;
+        if (scratch.directSlotEligible && block.sparseSchedule.has_value() && !scratch.sparseAbandoned) {
+            const SparseSchedule& sched = scratch.repivotedSchedule.has_value()
+                ? *scratch.repivotedSchedule
+                : *block.sparseSchedule;
+            stage.sampleSparseValues.resize(static_cast<size_t>(sched.slots));
+            const int32_t* __restrict offsets = sched.gatherOffsets.data();
+            for (int32_t s = 0; s < sched.slots; ++s) {
+                stage.sampleSparseValues[static_cast<size_t>(s)] = stage.sampleMatrix[static_cast<size_t>(offsets[s])];
+            }
+        }
     }
+    if (lob.fastMatrixEligible) lob.matrixBuilt = true;
 }
 
 void Engine::stampLobattoStage(size_t blockIdx, LobattoStage& stage, int32_t iter, double input, double T) {
@@ -7186,45 +8449,102 @@ void Engine::stampLobattoStage(size_t blockIdx, LobattoStage& stage, int32_t ite
     const auto& block = program_.blocks[blockIdx];
     auto& state = blockStates_[blockIdx];
     const int32_t size = scratch.size;
+    if (scratch.directSlotEligible && block.sparseSchedule.has_value() && !scratch.sparseAbandoned &&
+        !stage.sampleSparseValues.empty()) {
+        std::memcpy(scratch.sparseValues.data(), stage.sampleSparseValues.data(),
+                    stage.sampleSparseValues.size() * sizeof(double));
+        std::memcpy(stage.rhs.data(), stage.sampleRhs.data(), static_cast<size_t>(size) * sizeof(double));
+        applyHotNonlinearStampsDirectSlot(blockIdx, scratch.sparseValues.data(), stage.rhs.data(), state, stage.x.data());
+        return;
+    }
     if (stage.needFull || !scratch.canUseSelectiveMatrixCopy) {
         std::memcpy(stage.matrix.data(), stage.sampleMatrix.data(), static_cast<size_t>(size) * size * sizeof(double));
         stage.needFull = false;
     } else {
-        const auto& offsets = iter == 0 ? scratch.touchedUnionMatrixOffsets : scratch.touchedNonlinearMatrixOffsets;
+        const auto& offsets = (iter == 0 && !lobatto_[blockIdx].fastMatrixEligible)
+            ? scratch.touchedUnionMatrixOffsets
+            : scratch.touchedNonlinearMatrixOffsets;
         for (int32_t off : offsets) stage.matrix[off] = stage.sampleMatrix[off];
     }
     std::memcpy(stage.rhs.data(), stage.sampleRhs.data(), static_cast<size_t>(size) * sizeof(double));
-    for (int32_t sIdx : scratch.nonlinearStampIndices) {
-        applyStamp(block.stamps[sIdx], stage.matrix.data(), stage.rhs.data(), size, block, T, state,
-                   stage.x.data(), input, false, 1.0, static_cast<int32_t>(blockIdx), sIdx);
-    }
+    applyHotNonlinearStamps(blockIdx, stage.matrix.data(), stage.rhs.data(), size, T, state, stage.x.data(), input);
 }
 
-void Engine::solveLobattoStage(size_t blockIdx, LobattoStage& stage) {
+void Engine::solveLobattoStage(size_t blockIdx, LobattoStage& stage, bool isMidStage) {
     auto& scratch = blockScratch_[blockIdx];
     const auto& block = program_.blocks[blockIdx];
     const int32_t size = scratch.size;
-    for (int32_t col = 0; col < size; ++col) stage.matrix[col] = 0.0;
-    stage.matrix[0] = 1.0;
-    stage.rhs[0] = 0.0;
     double* next = stage.next.data();
     if (block.sparseSchedule.has_value() && !scratch.sparseAbandoned) {
         scheduleSolves_++;
         const SparseSchedule& active = scratch.repivotedSchedule.has_value() ? *scratch.repivotedSchedule : *block.sparseSchedule;
         bool ok = false;
-        if (scratch.generatedKernel != nullptr) {
-            const int32_t* __restrict offsets = active.gatherOffsets.data();
-            double* __restrict values = scratch.sparseValues.data();
-            for (int32_t slot = 0; slot < active.slots; ++slot) values[slot] = stage.matrix[static_cast<size_t>(offsets[slot])];
+        if (scratch.directSlotEligible && !stage.sampleSparseValues.empty()) {
+            stage.rhs[0] = 0.0;
             std::memcpy(scratch.sparseScratchRhs.data(), stage.rhs.data(), static_cast<size_t>(size) * sizeof(double));
-            ok = scratch.generatedKernel(values, scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next, SCHEDULE_PIVOT_FLOOR);
-            if (ok) kernelSolves_++;
+            if (scratch.generatedKernel != nullptr) {
+                ok = scratch.generatedKernel(scratch.sparseValues.data(), scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next, SCHEDULE_PIVOT_FLOOR);
+                if (ok) kernelSolves_++;
+            } else {
+                ok = runSparseSchedulePreGathered(active, scratch.sparseValues.data(), scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next);
+            }
         } else {
-            ok = runSparseSchedule(active, stage.matrix.data(), stage.rhs.data(), scratch.sparseValues.data(),
-                                   scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next);
+            for (int32_t col = 0; col < size; ++col) stage.matrix[col] = 0.0;
+            stage.matrix[0] = 1.0;
+            stage.rhs[0] = 0.0;
+            if (scratch.generatedKernel != nullptr) {
+                const int32_t* __restrict offsets = active.gatherOffsets.data();
+                double* __restrict values = scratch.sparseValues.data();
+                for (int32_t slot = 0; slot < active.slots; ++slot) values[slot] = stage.matrix[static_cast<size_t>(offsets[slot])];
+                std::memcpy(scratch.sparseScratchRhs.data(), stage.rhs.data(), static_cast<size_t>(size) * sizeof(double));
+                ok = scratch.generatedKernel(values, scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next, SCHEDULE_PIVOT_FLOOR);
+                if (ok) kernelSolves_++;
+            } else {
+                ok = runSparseSchedule(active, stage.matrix.data(), stage.rhs.data(), scratch.sparseValues.data(),
+                                       scratch.sparseScratchRhs.data(), scratch.sparseFactors.data(), next);
+            }
         }
         if (ok) return;
         scheduleFallbacks_++;
+        if (scratch.directSlotEligible && !stage.sampleSparseValues.empty()) {
+            // Rare fallback: rebuild stage.matrix by replaying the exact post-limiting
+            // operating point already stored in this stage's history (never re-running
+            // pnjlim/opamp limiting), while preserving stage.rhs (which already carries
+            // Lobatto cross-coupling terms).
+            auto& lob = lobatto_[blockIdx];
+            auto swapLobHist = [&]() {
+                scratch.diodeHistory.swap(lob.diodeHistory);
+                scratch.bjtHistory.swap(lob.bjtHistory);
+                scratch.triodeHistory.swap(lob.triodeHistory);
+                scratch.opampHistory.swap(lob.opampHistory);
+                scratch.fetHistory.swap(lob.fetHistory);
+            };
+            const size_t opamps = scratch.opampStampIndices.size();
+            if (isMidStage) {
+                swapLobHist();
+            } else {
+                for (size_t k = 0; k < opamps; ++k) {
+                    scratch.opampRawState[static_cast<size_t>(scratch.opampStampIndices[k])] = lob.midRaw[k];
+                }
+            }
+            std::memcpy(stage.matrix.data(), stage.sampleMatrix.data(), static_cast<size_t>(size) * size * sizeof(double));
+            scratch.rhs.assign(static_cast<size_t>(size), 0.0);
+            replayHotNonlinearStampsToDense(blockIdx, stage.matrix.data(), scratch.rhs.data(), size, blockStates_[blockIdx], stage.x.data());
+            if (isMidStage) {
+                swapLobHist();
+            } else {
+                for (size_t k = 0; k < opamps; ++k) {
+                    scratch.opampRawState[static_cast<size_t>(scratch.opampStampIndices[k])] = lob.rawStart[k];
+                }
+            }
+            for (int32_t col = 0; col < size; ++col) stage.matrix[col] = 0.0;
+            stage.matrix[0] = 1.0;
+            stage.rhs[0] = 0.0;
+        }
+    } else {
+        for (int32_t col = 0; col < size; ++col) stage.matrix[col] = 0.0;
+        stage.matrix[0] = 1.0;
+        stage.rhs[0] = 0.0;
     }
     solveDense(stage.matrix.data(), stage.rhs.data(), size, scratch.denseRowOrder.data(), next);
     stage.needFull = true; // dense elimination overwrites the whole matrix
@@ -7242,17 +8562,19 @@ double Engine::processMnaBlockLobatto(size_t blockIdx, double uMid, double uEnd)
     const size_t opamps = scratch.opampStampIndices.size();
 
     // Both stages start from the previous end stage's limiter histories; the op-amp's is cleared.
-    std::fill(scratch.opampHistory.begin(), scratch.opampHistory.end(), OpAmpHistory{});
-    std::fill(lob.opampHistory.begin(), lob.opampHistory.end(), OpAmpHistory{});
-    for (int32_t sIdx : scratch.nonlinearStampIndices) {
-        const size_t s = static_cast<size_t>(sIdx);
-        switch (block.stamps[s].kind) {
-            case StampKind::Diode: lob.diodeHistory[s] = scratch.diodeHistory[s]; break;
-            case StampKind::Bjt: lob.bjtHistory[s] = scratch.bjtHistory[s]; break;
-            case StampKind::Fet: lob.fetHistory[s] = scratch.fetHistory[s]; break;
-            case StampKind::Triode:
-            case StampKind::Pentode: lob.triodeHistory[s] = scratch.triodeHistory[s]; break;
-            default: break;
+    for (int32_t sIdx : scratch.opampStampIndices) {
+        scratch.opampHistory[static_cast<size_t>(sIdx)] = OpAmpHistory{};
+        lob.opampHistory[static_cast<size_t>(sIdx)] = OpAmpHistory{};
+    }
+    for (const auto& d : scratch.hotDiodes) lob.diodeHistory[static_cast<size_t>(d.sIdx)] = scratch.diodeHistory[static_cast<size_t>(d.sIdx)];
+    for (const auto& q : scratch.hotBjts) lob.bjtHistory[static_cast<size_t>(q.sIdx)] = scratch.bjtHistory[static_cast<size_t>(q.sIdx)];
+    for (const auto& f : scratch.hotFets) lob.fetHistory[static_cast<size_t>(f.sIdx)] = scratch.fetHistory[static_cast<size_t>(f.sIdx)];
+    for (const auto& e : scratch.hotNlPlan) {
+        if (e.kind == 255) {
+            const size_t s = static_cast<size_t>(e.idx);
+            if (block.stamps[s].kind == StampKind::Triode || block.stamps[s].kind == StampKind::Pentode) {
+                lob.triodeHistory[s] = scratch.triodeHistory[s];
+            }
         }
     }
     auto swapHistories = [&]() {
@@ -7313,7 +8635,7 @@ double Engine::processMnaBlockLobatto(size_t blockIdx, double uMid, double uEnd)
                 rhs[cap.b] -= v;
             }
         }
-        solveLobattoStage(blockIdx, lob.mid);
+        solveLobattoStage(blockIdx, lob.mid, true);
         // End stage: the op-amp pole steps on from the mid stage's raw output.
         for (size_t k = 0; k < opamps; ++k) {
             const size_t s = static_cast<size_t>(scratch.opampStampIndices[k]);
@@ -7345,7 +8667,7 @@ double Engine::processMnaBlockLobatto(size_t blockIdx, double uMid, double uEnd)
                 rhs[block.nodeCount + stamp.sourceIndex] += cross * (nm[stamp.plus] - nm[stamp.minus] - lob.midPoint[k]);
             }
         }
-        solveLobattoStage(blockIdx, lob.end);
+        solveLobattoStage(blockIdx, lob.end, false);
 
         swapHistories();
         const double dm = opAmpStepDamping(blockIdx, lob.mid.x.data(), lob.mid.next.data(), T / 2.0, false);

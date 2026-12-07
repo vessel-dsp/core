@@ -231,7 +231,85 @@ struct BlockScratch {
     bool matrixNeedsFullCopy = true;
     std::vector<int32_t> statefulStampIndices;
     uint64_t cachedControlGen = 0;
+    double cachedSampleDt = -1.0;
     bool canUseSelectiveMatrixCopy = false;
+    bool timeStepCutEligible = false;
+    bool fastSampleEligible = false;
+    bool fastReactiveOnly = false;
+
+    // Compact hot structs so the per-sample and per-iteration paths do not
+    // walk the 1,528-byte Stamp array across ~200 KB of RAM.
+    struct FastSampleCap {
+        int32_t a, b, stateIndex;
+        double farads, g;
+    };
+    struct FastSampleInd {
+        int32_t a, b, stateIndex;
+        double henries, g;
+    };
+    struct FastOpAmpAdv {
+        int32_t sIdx, plus, minus;
+        double openLoopGain, alpha, halfSwing, offset;
+    };
+    struct FastOpAmpDamp {
+        int32_t sIdx, plus, minus, output;
+        double openLoopGain, halfSwing, alpha, linearWidth, offset;
+    };
+    struct FastBjtCapCheck {
+        int32_t base, collector, emitter;
+        double sign, cap;
+    };
+    struct HotDiode {
+        int32_t sIdx, anode, cathode;
+        int32_t slotAA, slotBB, slotAB, slotBA;
+        double scale, is, rs, bdVolts, critical, logXplusX, logZx;
+    };
+    struct HotIdealOpAmp {
+        int32_t sIdx, plus, minus, output, row;
+        int32_t slotOutRow, slotRowOut, slotRowPlus, slotRowMinus;
+        bool hasRails;
+        double vcc, vee, centre, halfSwing, openLoopGain, alpha, linearWidth, offset;
+        double biasPlus, biasMinus;
+    };
+    struct HotBjt {
+        int32_t sIdx, base, collector, emitter, sign;
+        int32_t slotBB, slotBC, slotBE, slotCB, slotCC, slotCE, slotEB, slotEC, slotEE;
+        double vt, is, bf, br, leak, critical;
+    };
+    struct HotFet {
+        int32_t sIdx, gate, drain, source, sign;
+        int32_t slotDG, slotDD, slotDS, slotSG, slotSD, slotSS, slotGG, slotGD, slotGS;
+        double threshold, beta, lambda, subVolts;
+        double gateIs, gateOnset, gateScale;
+        double bodyIs, bodyScale, bodyCritical;
+    };
+    struct HotDff {
+        int32_t sIdx, clockNode, dNode, setNode, resetNode;
+        int32_t qNode, qBarNode, vddNode, vssNode;
+        int32_t rowQ, rowQbar, stateIdx;
+        int32_t slotRQ_Q, slotQ_RQ, slotRQ_Vss, slotVss_RQ, slotRQ_RQ;
+        int32_t slotRQb_Qb, slotQb_RQb, slotRQb_Vss, slotVss_RQb, slotRQb_RQb;
+    };
+    struct HotNlEntry {
+        uint8_t kind; // 0=diode, 1=opamp, 2=bjt, 3=fet, 4=dff, 255=generic stampIdx
+        int32_t idx;
+    };
+    std::vector<FastSampleCap> fastSampleCaps;
+    std::vector<FastSampleInd> fastSampleInds;
+    std::vector<int32_t> fastSampleInputRows;
+    std::vector<FastOpAmpAdv> fastOpAmpAdv;
+    std::vector<FastOpAmpDamp> fastOpAmpDamp;
+    std::vector<FastBjtCapCheck> fastBjtCapChecks;
+    std::vector<HotDiode> hotDiodes;
+    std::vector<HotIdealOpAmp> hotOpAmps;
+    std::vector<HotBjt> hotBjts;
+    std::vector<HotFet> hotFets;
+    std::vector<HotDff> hotDffs;
+    std::vector<HotNlEntry> hotNlPlan;
+    std::vector<int32_t> touchedNonlinearRow0Cols;
+    bool directSlotEligible = false;
+    bool sampleSparseValuesValid = false;
+    std::vector<double> sampleSparseValues;
 
     /**
      * Newton start predictor: the mirror of `reference-runtime.ts`'s `newtonStartHistory`
@@ -418,6 +496,7 @@ struct BlockScratch {
 // One stage (mid-sample or end-of-sample) of a Lobatto block.
 struct LobattoStage {
     std::vector<double> sampleMatrix, sampleRhs, matrix, rhs, x, next;
+    std::vector<double> sampleSparseValues;
     bool needFull = true;
 };
 
@@ -445,6 +524,9 @@ struct LobattoBlock {
     // Per railed op-amp, indexed like `BlockScratch::opampStampIndices`.
     std::vector<double> rawStart, midRaw, midPoint, endShape;
     uint64_t controlGen = 0;
+    bool fastMatrixEligible = false;
+    bool matrixBuilt = false;
+    std::vector<int32_t> fastInputRows;
 };
 
 class Engine {
@@ -705,8 +787,6 @@ private:
         std::vector<std::array<int64_t, 4>> dbxGuard;
         double timeSeconds = 0.0;
     };
-    /** Sample-start state, taken once per sample on a rescue-eligible block. */
-    std::vector<BlockSnapshot> attemptSnapshots_;
     /** The direct attempt's own answer, kept while a rescue is tried. */
     std::vector<BlockSnapshot> directSnapshots_;
     /** One per subdivision depth, so a split can undo its own attempt before recursing. */
@@ -934,6 +1014,36 @@ private:
      */
     void recordNewtonSolution(BlockScratch& scratch, const double* solution, int32_t size, bool converged, int32_t used);
 
+    void bindDirectSlots(size_t blockIdx);
+
+    void applyHotNonlinearStampsDirectSlot(
+        size_t blockIdx,
+        double* __restrict values,
+        double* __restrict rhs,
+        std::vector<double>& state,
+        const double* __restrict solution
+    );
+
+    void replayHotNonlinearStampsToDense(
+        size_t blockIdx,
+        double* __restrict matrix,
+        double* __restrict rhs,
+        int32_t size,
+        const std::vector<double>& state,
+        const double* __restrict solution
+    );
+
+    void applyHotNonlinearStamps(
+        size_t blockIdx,
+        double* matrix,
+        double* rhs,
+        int32_t size,
+        double dt,
+        std::vector<double>& state,
+        const double* solution,
+        double input
+    );
+
     void applyStamp(
         const Stamp& stamp,
         double* matrix,
@@ -976,7 +1086,7 @@ private:
     double processMnaBlockLobatto(size_t blockIdx, double uMid, double uEnd);
     void assembleLobattoSampleMatrices(size_t blockIdx, double uMid, double uEnd, double tStart, double T);
     void stampLobattoStage(size_t blockIdx, LobattoStage& stage, int32_t iter, double input, double T);
-    void solveLobattoStage(size_t blockIdx, LobattoStage& stage);
+    void solveLobattoStage(size_t blockIdx, LobattoStage& stage, bool isMidStage);
     std::vector<LobattoBlock> lobatto_; // empty unless prepared with the Lobatto integrator
     std::vector<HalfBandStage2x> lobattoHalfBands_; // [0] input up, [1] output down
     double lobattoMidOut_ = 0.0;
