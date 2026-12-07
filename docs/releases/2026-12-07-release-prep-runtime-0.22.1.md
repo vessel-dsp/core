@@ -1,7 +1,12 @@
 # Release prep: runtime 0.22.1 / chain 0.1.49 / player 0.2.47 (2026-12-07, WASM hot path)
 
-**Status: prepared, not yet published.** The owner asked "publish and website pin and deploy on staging" on 2026-12-07.
-This record is updated after the publish with what was run on the published bytes.
+**Status: PUBLISHED 2026-12-07.** Commits `dbf12d5` (the engine change) and `ffbda25` (this prep) were fast-forwarded onto
+core main (`origin/main` = `ffbda25`). Tags `runtime-v0.22.1`, `chain-v0.1.49` and `player-v0.2.47` were pushed one at a
+time on that commit, each waiting for its "Publish to npm" run and for `npm view`: runs 47819937972 (runtime),
+47821519763 (chain) and 47822400471 (player), all success; npm `latest` is 0.22.1 / 0.1.49 / 0.2.47, each with `gitHead`
+`ffbda256`. An empty-directory `npm i @vessel-dsp/player@0.2.47` is clean (exit 0, `npm ls --all` shows chain 0.1.49 and
+runtime 0.22.1 deduped, no invalid or missing). The owner asked "publish and website pin and deploy on staging" on
+2026-12-07. The sections below were written before the publish and are kept as the plan that was followed.
 
 ## What ships
 
@@ -50,6 +55,31 @@ Clean worktree of origin/main `1690e0d` plus the two C++ files, the version file
   against WASM), which pass with the new WASM console.
 - `bun test tests/package.test.ts`: 25 pass (after the build; before it, the `dist/` read fails with ENOENT in a fresh tree).
 - Full repository `bun test`: **3023 pass, 0 fail**, 188 files, 585 s, exit status read from the log line, not through a pipe.
+
+## The gate on the PUBLISHED bytes (run after the publish)
+
+The CI-built wasm is a different file from the local build: published runtime 0.22.1 `dist/wasm/v2_dsp.wasm` sha256
+`d2defd347a20b434ed8da0db6b8687563dc7940bc116008ec539221e47bde59a` against the local `7a879b4afc767f97...`; runtime 0.22.0's
+published wasm is `0d16d12e2e69cab3...`. Only that one file differs between the two published runtime packages (and the
+copy of it inside player), not the glue or the worklet.
+
+- Engine-shift, live = npm compiler 0.24.0 / runtime 0.22.0 / chain 0.1.48 / player 0.2.46 / core 0.20.0, candidate = npm
+  compiler 0.24.0 / runtime 0.22.1 / chain 0.1.49 / player 0.2.47 / core 0.20.0, artifacts `2ddbe674e` (clean snapshot,
+  207 `.vdsp`) plus the website's 11 template and pedal files from website `cb736f6`: 218 documents, 167 compile and were
+  rendered (51 do not: compared by diagnostics only), self-check PASS, **IDENTICAL 218, WITHIN-BOUND 0, SHIFTED 0,
+  DEGRADED 0** (exit 0). The served production `/v2_dsp.wasm` (`0d16d12e2e69cab3`) equals the live engine. 21 of the 167
+  rendered programs are silent on live at every driven stimulus, so IDENTICAL says nothing about those. Cost column
+  (indicative, one box, sequential): median candidate over live 0.832 over the 167. Record: workbench
+  `thoughts/shared/2026-12-07-oc2-trapezoid-cost/hot-path-review/engine-shift-PUBLISHED-0.22.1.{txt,json}`.
+- Controls moved every 1,024 samples and a supply moved mid-run, 10 packets x (1x auto, 1x trapezoid, 2x, 4x; the amp at
+  1x only), published 0.22.0 against published 0.22.1: 38 of 38 output hashes identical, 0 non-finite samples, 0 throws,
+  8 rows on Lobatto. The harness tells engine paths apart (the `o1-auto` and `o1-trap` rows of one packet hash
+  differently), but this comparison has no positive control of its own: no run with a deliberately different 0.22.1.
+
+## Not run on the published bytes
+
+A guitar take, the NAM and IR stages inside the engine-shift (the harness has none), a phone, Safari, the worklet
+scoreboard, and the Chromium player proof (`player-proof.ts`).
 
 ## Not checked
 
