@@ -1,5 +1,5 @@
 import { propertyStringValue } from "./properties";
-import type { CircuitDocument, Point } from "./types";
+import type { CircuitDocument, Point, Terminal } from "./types";
 
 export type NodeId = number;
 
@@ -135,13 +135,33 @@ function pointOnLeadAxis(p: Point, lead: LeadAxis): boolean {
 	return p.x > lo && p.x < hi;
 }
 
+function leadPassesOverSibling(
+	terminals: readonly Terminal[],
+	index: number,
+	lead: LeadAxis,
+): boolean {
+	for (let i = 0; i < terminals.length; i += 1) {
+		if (i === index) continue;
+		const sibling = terminals[i];
+		if (sibling === undefined) continue;
+		if (pointOnLeadAxis(sibling.position, lead)) return true;
+	}
+	return false;
+}
+
 function unionLeadTaps(uf: UnionFind, doc: CircuitDocument): void {
 	for (const component of doc.components) {
 		// A package that declares its devices has its pins wherever each unit is drawn: its origin is not a body they lead to.
 		if ((component.devices?.length ?? 0) > 0) continue;
-		for (const terminal of component.terminals) {
+		for (let ti = 0; ti < component.terminals.length; ti += 1) {
+			const terminal = component.terminals[ti];
+			if (terminal === undefined) continue;
 			const lead = computeLeadAxis(terminal.position, component.origin);
 			if (lead === null) {
+				continue;
+			}
+			// A lead is the drawn leg from a pin to the body: a line that runs over a sibling pin is not a leg.
+			if (leadPassesOverSibling(component.terminals, ti, lead)) {
 				continue;
 			}
 			const terminalKey = pointKey(terminal.position);

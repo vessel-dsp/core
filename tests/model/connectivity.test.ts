@@ -341,3 +341,105 @@ describe("resolveConnectivity lead taps", () => {
 		).toBe(false);
 	});
 });
+
+describe("resolveConnectivity DIP IC lead axes", () => {
+	// PT2399-style DIP-16: pins 1..8 along the bottom edge left to right,
+	// pins 16..9 along the top edge left to right (pin 16 above pin 1),
+	// origin at the box centre. Pins are 40 units apart and the box is 60
+	// high, so every pin except the two nearest the middle has |dx| > |dy|
+	// and its axis runs along the whole edge toward the centre.
+	const OX = 0;
+	const OY = 0;
+	const pinPosition = (pin: number): Point => {
+		if (pin >= 1 && pin <= 8) {
+			return { x: OX + (pin - 1 - 3.5) * 40, y: OY + 30 };
+		}
+		return { x: OX + (16 - pin - 3.5) * 40, y: OY - 30 };
+	};
+	const pinName = (pin: number): string =>
+		pin === 1 ? "pin1_vcc" : pin === 16 ? "pin16_lpf1in" : `pin${pin}`;
+	const dip16 = (bridgeTopNeighbours: boolean): CircuitDocument => {
+		const terminals = [];
+		for (let pin = 1; pin <= 16; pin += 1) {
+			terminals.push({
+				name: pinName(pin),
+				position: pinPosition(pin),
+				role: "pin",
+			});
+		}
+		const component: Component = {
+			id: "U1",
+			kind: "ic",
+			name: "PT2399",
+			origin: { x: OX, y: OY },
+			rotation: 0,
+			flipped: false,
+			terminals,
+			properties: {},
+			sourceTypeName: "Circuit.IC",
+		};
+		const wires: Wire[] = [];
+		for (let pin = 1; pin <= 16; pin += 1) {
+			const p = pinPosition(pin);
+			const outward =
+				p.y > OY ? { x: p.x, y: p.y + 40 } : { x: p.x, y: p.y - 40 };
+			wires.push(makeWire(`w-pin${pin}`, { ...p }, outward));
+		}
+		if (bridgeTopNeighbours) {
+			// A capacitor-style tie between the outward ends of two
+			// neighbouring top pins: it joins exactly those two pins.
+			const a = pinPosition(16);
+			const b = pinPosition(15);
+			wires.push(
+				makeWire("w-bridge", { x: a.x, y: a.y - 40 }, { x: b.x, y: b.y - 40 }),
+			);
+		}
+		return withParts([component], wires);
+	};
+	const pinNodes = (doc: CircuitDocument): Array<number | undefined> => {
+		const result = resolveConnectivity(doc);
+		const nodes = [];
+		for (let pin = 1; pin <= 16; pin += 1) {
+			nodes.push(
+				getPinNode(result, { componentId: "U1", terminalName: pinName(pin) }),
+			);
+		}
+		return nodes;
+	};
+
+	test("each pin with its own outward wire stays on its own net", () => {
+		expect(new Set(pinNodes(dip16(false))).size).toBe(16);
+	});
+
+	test("a bridge between neighbouring outward ends joins only those two pins", () => {
+		const nodes = pinNodes(dip16(true));
+		expect(new Set(nodes).size).toBe(15);
+		const pin16 = nodes[15];
+		const pin15 = nodes[14];
+		expect(pin16).toBeDefined();
+		expect(pin16).toBe(pin15);
+	});
+
+	test("a near-square ic with pins down the left and right edges keeps its lead taps", () => {
+		// Each axis runs horizontally along its own row and holds no other
+		// pin, so a wire end tapped onto the lead still joins that pin.
+		const leftRight: Component = {
+			...makeComponent("U2", "ic", [
+				["l1", -20, -10],
+				["l2", -20, 10],
+				["r1", 20, -10],
+				["r2", 20, 10],
+			]),
+			origin: { x: 0, y: 0 },
+		};
+		const probe = makeComponent("R9", "resistor", [["a", 0, -10]]);
+		const tap = makeWire("W9", { x: 0, y: -10 }, { x: 40, y: -10 });
+		const result = resolveConnectivity(withParts([leftRight, probe], [tap]));
+		expect(getPinNode(result, { componentId: "U2", terminalName: "r1" })).toBe(
+			getPinNode(result, { componentId: "R9", terminalName: "a" }),
+		);
+		expect(
+			getPinNode(result, { componentId: "U2", terminalName: "l1" }),
+		).not.toBe(getPinNode(result, { componentId: "U2", terminalName: "r1" }));
+	});
+});
