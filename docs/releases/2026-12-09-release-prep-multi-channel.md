@@ -29,4 +29,12 @@ Source commits: `9215602` (multi-input format, compiler, reference runtime, WASM
   differ (fingerprint 287b08c0a7c76de6 against 06f17a979c56b80c). The gate renders single-input, single-output programs
   only: it does not exercise `processBlockMulti` (that is covered by `tests/multi-output.test.ts` and
   `packages/runtime/tests/v2-wasm-multi-output.test.ts`). Cost indicator: median x0.911 (one box, indicative).
-- Not checked: the published bytes after CI (the gate on `npm:` candidates is owed after each publish).
+- **Published.** Tags `compiler-v0.26.0`, `runtime-v0.24.0`, `chain-v0.1.51`, `player-v0.2.49`, all at `ebf50bc`, each through its
+  "Publish to npm" run, one at a time (npm took a few minutes to show each version; the player's tag run refused, correctly,
+  while chain was not yet visible, so the player was published by a manual `workflow_dispatch` run for `player`). The runtime
+  tarball carries `processBlockMulti` and `dist/wasm/v2_dsp.wasm`.
+- **Engine-shift gate on the published bytes** (`npm:compiler=0.26.0,runtime=0.24.0,chain=0.1.51,player=0.2.49` against
+  `0.25.0 / 0.23.0 / 0.1.50 / 0.2.48`, same corpus and stimuli): **IDENTICAL 218, WITHIN-BOUND 0, SHIFTED 0, DEGRADED 0**;
+  runtime fingerprint 287b08c0a7c76de6 against 33e50c4708fc979e (the CI-built wasm differs from the local build's); cost
+  median x0.996. Same limit as above: single-channel programs only.
+- Not done: the website's pins are not bumped (a separate decision, needs the website's own engine check).
