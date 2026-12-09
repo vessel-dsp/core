@@ -2026,6 +2026,10 @@ function parseDeviceInterface(
 				control.appliesWhen,
 				`${path}.appliesWhen`,
 			);
+			const defaultPosition = parseOptionalNumber(
+				control.defaultPosition,
+				`${path}.defaultPosition`,
+			);
 			const description = parseOptionalString(
 				control.description,
 				`${path}.description`,
@@ -2040,6 +2044,7 @@ function parseDeviceInterface(
 				...(audioBinding === undefined ? {} : { audioBinding }),
 				...(binding === undefined ? {} : { binding }),
 				...(appliesWhen === undefined ? {} : { appliesWhen }),
+				...(defaultPosition === undefined ? {} : { defaultPosition }),
 				...(description === undefined ? {} : { description }),
 			};
 		}),

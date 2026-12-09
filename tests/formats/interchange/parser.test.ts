@@ -486,6 +486,39 @@ rawAttributes: {}`;
 		expect(parsed.panel).toEqual(doc.panel);
 	});
 
+	test("keeps a device interface control's defaultPosition through a round trip", () => {
+		// A save in the website's editor dropped it (core's parse and write did not know the field), and a pedal whose footswitch
+		// opens engaged opened bypassed after the owner's next save.
+		const yaml = `schema: circuit-interchange/v2
+metadata:
+  name: Footswitch default
+components: []
+deviceInterface:
+  controls:
+    - id: EFFECT_FOOTSWITCH
+      label: Footswitch
+      kind: footswitch
+      role: bypass
+      defaultPosition: 1
+      description: Effect on or off.
+    - id: LEVEL
+      label: Level
+      kind: knob
+      role: level
+`;
+		const parsed = parseInterchangeYaml(yaml);
+		const [footswitch, level] = parsed.deviceInterface?.controls ?? [];
+		expect(footswitch?.defaultPosition).toBe(1);
+		expect(level?.defaultPosition).toBeUndefined();
+
+		const written = serializeInterchangeYaml(parsed);
+		expect(written).toContain("defaultPosition: 1");
+		expect(written.match(/defaultPosition/g)?.length).toBe(1);
+		expect(parseInterchangeYaml(written).deviceInterface).toEqual(
+			parsed.deviceInterface,
+		);
+	});
+
 	test("preserves firmware-bound microcomputer source evidence as portable component properties", () => {
 		const yaml = `schema: circuit-interchange/v2
 metadata:

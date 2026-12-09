@@ -805,6 +805,8 @@ export type DeviceInterfaceControl = Readonly<{
 	audioBinding?: DeviceInterfaceAudioBinding;
 	binding?: DeviceInterfaceBinding;
 	appliesWhen?: ControlApplicabilityPredicate;
+	/** Where the control starts: a switch's or footswitch's position number, a knob's 0 to 1 position. */
+	defaultPosition?: number;
 	description?: string;
 }>;
 

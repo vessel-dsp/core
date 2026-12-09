@@ -315,6 +315,9 @@ function deviceInterfaceControlBlock(
 	if (control.appliesWhen !== undefined) {
 		out.appliesWhen = controlApplicabilityPredicateBlock(control.appliesWhen);
 	}
+	if (control.defaultPosition !== undefined) {
+		out.defaultPosition = control.defaultPosition;
+	}
 	if (control.description !== undefined) {
 		out.description = control.description;
 	}
