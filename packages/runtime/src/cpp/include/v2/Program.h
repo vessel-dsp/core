@@ -355,6 +355,13 @@ struct Stamp {
 
     std::string polarity; // "npn" | "pnp"
     std::string channel;  // "n" | "p"
+    // The input-source stamp's input-channel index (>= 0) when the program declares
+    // MORE THAN ONE input channel; -1 (the default) when the stamp carries no
+    // `channel` key -- every single-input program -- so the stamp keeps reading the
+    // scalar `input` exactly as before. A MOSFET's `channel` is the string "n"/"p",
+    // never a number, so this never collides with it. Mirrors the compiler's
+    // `input-source.channel` in packages/compiler/src/types.ts.
+    int32_t inputChannel = -1;
 };
 
 struct StampPartition {

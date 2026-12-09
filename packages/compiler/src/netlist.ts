@@ -38,6 +38,7 @@ import {
 import { findBistableLatches, findLatchLedDisagreements, ledTerminalNode } from "./latch-seed";
 import { speakerOnePort } from "./speaker-load";
 import {
+	type AudioPortChannel,
 	type CompileWarning,
 	type Control,
 	type DeclaredProgram,
@@ -1617,12 +1618,58 @@ export function readNetlist(
 			: { declared: "none" };
 
 	const effectStatusLeds = effectStatusLedsOf(document, devices);
+	// Resolve the labelled multi-channel audio declarations (`audio.inputs`/`audio.outputs`) to
+	// jack nodes. A legacy document -- bare `audio.input`/`audio.output`, no `inputs`/`outputs` --
+	// resolves none: it keeps its single `ports.input` and the one input-source it has always
+	// produced, so its compiled program is byte-identical to one compiled before this existed.
+	const audioDoc = document as {
+		audio?: {
+			inputs?: readonly { readonly id: string; readonly label?: string }[];
+			outputs?: readonly { readonly id: string; readonly label?: string }[];
+		};
+	};
+	const resolveAudioChannels = (
+		channels:
+			| readonly { readonly id: string; readonly label?: string }[]
+			| undefined,
+		field: string,
+	): readonly AudioPortChannel[] | undefined => {
+		if (channels === undefined) {
+			return undefined;
+		}
+		return channels.map((channel) => {
+			const device = devices.find(
+				(d) => d.kind === "jack" && d.id === channel.id,
+			);
+			if (device === undefined) {
+				throw new NetlistError(
+					`${field} declares "${channel.id}" but the document has no jack with that id`,
+				);
+			}
+			const node = device.nodes.find((n) => n !== GROUND) ?? GROUND;
+			return {
+				id: channel.id,
+				...(channel.label === undefined ? {} : { label: channel.label }),
+				node,
+			};
+		});
+	};
+	const audioInputs = resolveAudioChannels(
+		audioDoc.audio?.inputs,
+		"audio.inputs",
+	);
+	const audioOutputs = resolveAudioChannels(
+		audioDoc.audio?.outputs,
+		"audio.outputs",
+	);
 	const netlist: Netlist = {
 		nodes,
 		devices,
 		controls,
 		ports,
 		bypass,
+		...(audioInputs === undefined ? {} : { audioInputs }),
+		...(audioOutputs === undefined ? {} : { audioOutputs }),
 		portImpedanceOhms: portImpedanceOhms(document, devices, ports),
 		portDeclaredFullScaleVolts: portDeclaredFullScaleVolts(
 			document,

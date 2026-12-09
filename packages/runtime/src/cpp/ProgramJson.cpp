@@ -606,6 +606,13 @@ Stamp parseStamp(const JsonValue& obj) {
 
     st.polarity = obj.getString("polarity");
     st.channel = obj.getString("channel");
+    // The input-source stamp's `channel` is a NUMBER (the input-channel index) on a
+    // multi-channel program; a MOSFET's `channel` is the string "n"/"p", so getInt
+    // leaves inputChannel at its -1 default for it. Only an input-source stamp's
+    // numeric index is read; a one-input stamp carries no `channel` and stays -1.
+    if (st.kind == StampKind::InputSource) {
+        st.inputChannel = obj.getInt("channel", -1);
+    }
 
     return st;
 }

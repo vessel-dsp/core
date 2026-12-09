@@ -320,6 +320,65 @@ export class V2WasmEngine {
 		output.set(this.outputFloatView!.subarray(0, frames));
 	}
 
+	/**
+	 * Render a MULTI-CHANNEL program: `inputs[c]` is the time series for input channel
+	 * `c`, and `outputs[0]` receives the single output channel. Each channel is copied
+	 * into an engine-owned per-channel buffer, then the block is rendered in one pass.
+	 *
+	 * Throws a `RuntimeError` when the buffer count does not match the program's declared
+	 * `inputChannels` length (when declared), or when the engine is not on the held path
+	 * (`oversample: 1` with a trapezoid integrator, or an `auto` that resolved to
+	 * trapezoid). Per-channel resampling and Lobatto are NOT implemented, and rendering
+	 * one channel while pretending it is multi-channel is worse than refusing -- so an
+	 * unsupported combination fails loudly here rather than silently dropping channels.
+	 *
+	 * Only `outputs[0]` is written, exactly like `ReferenceRuntime.processBlockMulti`: a
+	 * multi-channel program with one output jack has a single output.
+	 */
+	public processBlockMulti(inputs: Float32Array[], outputs: Float32Array[]): void {
+		const declared = this.program?.inputChannels?.length;
+		if (declared !== undefined && inputs.length !== declared) {
+			throw new RuntimeError(
+				`processBlockMulti: program declares ${declared} input channel(s) but ${inputs.length} input buffer(s) were given`,
+			);
+		}
+		const frames = inputs[0]?.length ?? 0;
+		// An empty block renders nothing; the reference's `frames = 0` path is a no-op too.
+		if (frames === 0) return;
+		const heapBuffer = () => this.mod.HEAPU8.buffer as ArrayBuffer;
+		// One input buffer per channel: fill the engine's buffer for channel `c` with that
+		// channel's samples. A channel buffer shorter than the block is zero-padded, the same
+		// `?? 0` the reference applies to a missing sample.
+		for (let c = 0; c < inputs.length; c += 1) {
+			const ptr = this.mod._v2_engine_get_input_buffer_for_channel(this.handle, c, frames);
+			if (!ptr) {
+				throw new RuntimeError(
+					`processBlockMulti: input channel ${c} is outside the program's ${inputs.length} declared input channel(s)`,
+				);
+			}
+			const view = new Float32Array(heapBuffer(), ptr, frames);
+			const available = Math.min(inputs[c].length, frames);
+			if (available > 0) view.set(inputs[c].subarray(0, available), 0);
+			if (available < frames) view.fill(0, available, frames);
+		}
+		// Outputs: write only the FIRST output buffer, like the reference. A multi-channel
+		// program with one output jack has a single output.
+		const outPtr = this.mod._v2_engine_get_output_buffer(this.handle, frames);
+		const code = this.mod._v2_engine_process_block_multi(this.handle, inputs.length, frames);
+		if (code !== 0) {
+			const reason =
+				code === 1
+					? "processBlockMulti: bad arguments"
+					: code === 2
+						? "processBlockMulti: more input channels than the program declares"
+						: this.getLastError() || "processBlockMulti: the engine refused the block";
+			throw new RuntimeError(reason);
+		}
+		const outView = new Float32Array(heapBuffer(), outPtr, frames);
+		const writable = Math.min(outputs[0].length, frames);
+		if (writable > 0) outputs[0].set(outView.subarray(0, writable), 0);
+	}
+
 	public getLastIterationCount(): number {
 		return this.mod._v2_engine_get_last_iteration_count(this.handle);
 	}

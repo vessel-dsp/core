@@ -9,6 +9,7 @@ import { isParsedQuantity } from "../../model/properties";
 import { resolvePotentiometerTerminalRoles } from "../../model/terminal-roles";
 import { classifySourceTypeName } from "./source-type-names";
 import type {
+	AudioChannel,
 	CircuitAudioPortRef,
 	CircuitAudioPorts,
 	BoardApplicability,
@@ -594,9 +595,10 @@ function parseAudio(
 	if (value === undefined) {
 		if (required) {
 			throw new Error(
-				`audio: required by schema ${INTERCHANGE_SCHEMA_V4}. Declare audio.input, ` +
-					'audio.output and audio.bypass (a switch, or the literal "none" when the ' +
-					"circuit has no bypass switch -- an absent field cannot be told from an oversight).",
+				`audio: required by schema ${INTERCHANGE_SCHEMA_V4}. Declare audio.input ` +
+					"(or audio.inputs / audio.outputs for a multi-channel port), and audio.bypass " +
+					'(a switch, or the literal "none" when the circuit has no bypass switch -- an ' +
+					"absent field cannot be told from an oversight).",
 			);
 		}
 		return undefined;
@@ -632,9 +634,32 @@ function parseAudio(
 			engagedPosition: engaged,
 		};
 	}
+	const inputsValue = audio.inputs;
+	const outputsValue = audio.outputs;
+	let input: CircuitAudioPortRef;
+	let output: CircuitAudioPortRef;
+	let inputs: readonly AudioChannel[] | undefined;
+	let outputs: readonly AudioChannel[] | undefined;
+	if (inputsValue !== undefined) {
+		// The labelled multi-channel form wins over the legacy single field. `input`/`output`
+		// are still set to the channel ids so a consumer that only reads the legacy field keeps
+		// working; the serializer prefers `inputs`/`outputs` when both are present.
+		inputs = parseAudioChannels(inputsValue, "audio.inputs");
+		input = channelsToPortRef(inputs);
+	} else {
+		input = parseAudioPortRef(audio.input, "audio.input");
+	}
+	if (outputsValue !== undefined) {
+		outputs = parseAudioChannels(outputsValue, "audio.outputs");
+		output = channelsToPortRef(outputs);
+	} else {
+		output = parseAudioPortRef(audio.output, "audio.output");
+	}
 	return {
-		input: parseAudioPortRef(audio.input, "audio.input"),
-		output: parseAudioPortRef(audio.output, "audio.output"),
+		input,
+		output,
+		...(inputs === undefined ? {} : { inputs }),
+		...(outputs === undefined ? {} : { outputs }),
 		bypass,
 	};
 }
@@ -677,6 +702,66 @@ function parseAudioPortRef(
 		);
 	}
 	return value;
+}
+
+/**
+ * A MULTI-CHANNEL port declared as an ordered array of `{ id, label? }` objects -- the labelled
+ * form a multi-input pedal (a four-input mixer, say) uses to name each of its jacks. `id` is a
+ * component id and `label` is the optional panel-facing name printed beside the jack.
+ *
+ * Order is channel order, so a repeated id is the same defect the scalar form refuses: the same
+ * jack declared twice is not a stereo pair, it is a mistake, and saying so here is cheaper than
+ * rendering it.
+ */
+function parseAudioChannels(
+	value: YamlValue | undefined,
+	path: string,
+): readonly AudioChannel[] {
+	if (!Array.isArray(value)) {
+		throw new Error(
+			`${path}: expected an array of { id, label? } objects, one per channel, in channel order`,
+		);
+	}
+	if (value.length === 0) {
+		throw new Error(
+			`${path}: an array must declare at least one channel; use a single id or omit the port`,
+		);
+	}
+	const seen = new Set<string>();
+	const channels: AudioChannel[] = [];
+	for (let index = 0; index < value.length; index += 1) {
+		const entry = value[index];
+		const object = expectObject(entry, `${path}[${index}]`);
+		const id = expectString(object.id, `${path}[${index}].id`);
+		if (seen.has(id)) {
+			throw new Error(
+				`${path}: duplicate component id "${id}". Array order is CHANNEL order, so the same jack twice is a defect rather than a pair.`,
+			);
+		}
+		seen.add(id);
+		const label = object.label;
+		if (label !== undefined && typeof label !== "string") {
+			throw new Error(
+				`${path}[${index}].label: expected a string naming the panel label, got "${String(label)}"`,
+			);
+		}
+		channels.push(label === undefined ? { id } : { id, label });
+	}
+	return channels;
+}
+
+/**
+ * A channel list read back as the legacy `input`/`output` ref: a single id when there is one
+ * channel, an ordered array of ids when there are several. This is what keeps a document that
+ * declared `audio.inputs` readable by a consumer that only knows `audio.input`.
+ */
+function channelsToPortRef(
+	channels: readonly AudioChannel[],
+): CircuitAudioPortRef {
+	if (channels.length === 1) {
+		return (channels[0] as AudioChannel).id;
+	}
+	return channels.map((channel) => channel.id) as [string, ...string[]];
 }
 
 function rejectV3OnlyTopLevelFields(root: YamlObject): void {

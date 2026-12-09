@@ -21,6 +21,11 @@ struct V2WasmContext {
     Engine engine;
     std::vector<float> inputBuffer;
     std::vector<float> outputBuffer;
+    // One Float32 buffer per input channel, sized to the program's input-channel count at
+    // load. `v2_engine_get_input_buffer_for_channel` hands these to the caller; the
+    // single-input `inputBuffer` above is untouched, so `processBlock`/`process_internal`
+    // stay bit-identical for every existing program.
+    std::vector<std::vector<float>> inputBuffers;
     std::string lastError;
     bool lobattoAuto = true; // the default: Lobatto where the program qualifies at factor 1, else the trapezoid
     bool lobatto = false;
@@ -46,6 +51,11 @@ V2_EXPORT int32_t v2_engine_load_json(void* handle, const char* jsonStr) {
     if (!handle || !jsonStr) return 0;
     auto* ctx = static_cast<V2WasmContext*>(handle);
     bool ok = ctx->engine.loadProgramJson(jsonStr, &ctx->lastError);
+    if (ok) {
+        // Size the per-channel input staging to the program's input-channel count, so
+        // `v2_engine_get_input_buffer_for_channel` can hand back one buffer per channel.
+        ctx->inputBuffers.assign(ctx->engine.inputChannelCount(), std::vector<float>(2048, 0.0f));
+    }
     return ok ? 1 : 0;
 }
 
@@ -319,6 +329,48 @@ V2_EXPORT void v2_engine_process_internal(void* handle, int32_t numFrames) {
     if (frames > ctx->inputBuffer.size()) frames = ctx->inputBuffer.size();
     if (frames > ctx->outputBuffer.size()) frames = ctx->outputBuffer.size();
     ctx->engine.processBlock(ctx->inputBuffer.data(), ctx->outputBuffer.data(), frames);
+}
+
+// One input buffer per channel: the engine owns a Float32 buffer per input channel, and
+// the caller fills each with that channel's samples before running the block with
+// `v2_engine_process_block_multi`. `channel` must be < the program's input-channel count
+// (`v2_engine_get_input_buffer_for_channel` returns nullptr otherwise), and the buffer is
+// grown to `maxFrames` if needed -- so a view built over the returned pointer stays valid
+// only until the next grow; re-fetch after any larger block.
+V2_EXPORT float* v2_engine_get_input_buffer_for_channel(void* handle, int32_t channel, int32_t maxFrames) {
+    if (!handle || channel < 0 || maxFrames < 0) return nullptr;
+    auto* ctx = static_cast<V2WasmContext*>(handle);
+    if (static_cast<size_t>(channel) >= ctx->inputBuffers.size()) return nullptr;
+    if (static_cast<size_t>(maxFrames) > ctx->inputBuffers[static_cast<size_t>(channel)].size()) {
+        ctx->inputBuffers[static_cast<size_t>(channel)].resize(static_cast<size_t>(maxFrames));
+    }
+    return ctx->inputBuffers[static_cast<size_t>(channel)].data();
+}
+
+// Render one MULTI-CHANNEL block from the per-channel input buffers. Writes only the
+// FIRST output buffer (`outputBuffer`, the same one `v2_engine_get_output_buffer` returns):
+// a multi-channel program with one output jack has a single output, exactly like
+// ReferenceRuntime.processBlockMulti, which writes only outputs[0]. Returns 0 on success;
+// otherwise a refusal code whose reason is in `v2_engine_get_last_error`: 1 bad arguments,
+// 2 more channels than the program declares, 3 the engine is not on the held path
+// (per-channel resampling / Lobatto are not implemented -- this never silently drops a
+// channel).
+V2_EXPORT int32_t v2_engine_process_block_multi(void* handle, int32_t numChannels, int32_t numFrames) {
+    if (!handle || numChannels <= 0 || numFrames <= 0) return 1;
+    auto* ctx = static_cast<V2WasmContext*>(handle);
+    if (static_cast<size_t>(numChannels) > ctx->inputBuffers.size()) return 2;
+    size_t frames = static_cast<size_t>(numFrames);
+    for (int32_t c = 0; c < numChannels; ++c) {
+        if (frames > ctx->inputBuffers[static_cast<size_t>(c)].size()) frames = ctx->inputBuffers[static_cast<size_t>(c)].size();
+    }
+    if (frames > ctx->outputBuffer.size()) frames = ctx->outputBuffer.size();
+    try {
+        ctx->engine.processBlockMulti(ctx->inputBuffers, static_cast<size_t>(numChannels), frames, ctx->outputBuffer.data());
+        return 0;
+    } catch (const std::exception& e) {
+        ctx->lastError = e.what();
+        return 3;
+    }
 }
 
 V2_EXPORT int32_t v2_engine_get_last_iteration_count(void* handle) {

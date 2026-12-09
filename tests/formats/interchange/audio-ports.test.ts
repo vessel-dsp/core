@@ -235,4 +235,119 @@ describe("audio port declaration", () => {
 			/audio: required by schema circuit-interchange\/v4/,
 		);
 	});
+
+	/**
+	 * LABELLED MULTI-CHANNEL PORTS. A four-input mixer names each jack on the enclosure
+	 * ("INPUT 1".."INPUT 4"), so the format carries a label beside each id. The labelled form is an
+	 * ordered array of `{ id, label? }` objects; the legacy single-id field stays valid and means a
+	 * one-element list, and a legacy document still serializes with `input`/`output` byte-identically.
+	 */
+	const AUDIO_MULTI_IN = `audio:
+  inputs:
+    - id: IN1
+      label: "1"
+    - id: IN2
+      label: "2"
+  outputs:
+    - id: OUT
+      label: "A"
+  bypass: none
+`;
+
+	test("a labelled multi-channel input parses into ordered channels", () => {
+		const doc = parseInterchangeYaml(
+			withAudio("circuit-interchange/v4", AUDIO_MULTI_IN),
+		);
+		expect(doc.audio?.inputs).toEqual([
+			{ id: "IN1", label: "1" },
+			{ id: "IN2", label: "2" },
+		]);
+		expect(doc.audio?.outputs).toEqual([{ id: "OUT", label: "A" }]);
+		// The legacy field is still set, to the channel ids, for a consumer that only reads it.
+		expect(doc.audio?.input).toEqual(["IN1", "IN2"]);
+		expect(doc.audio?.output).toBe("OUT");
+	});
+
+	test("a single-channel labelled port sets the legacy ref to a bare id", () => {
+		const doc = parseInterchangeYaml(
+			withAudio(
+				"circuit-interchange/v4",
+				'audio:\n  inputs:\n    - id: IN1\n      label: "1"\n  outputs:\n    - id: OUT\n  bypass: none\n',
+			),
+		);
+		expect(doc.audio?.inputs).toEqual([{ id: "IN1", label: "1" }]);
+		expect(doc.audio?.input).toBe("IN1");
+		expect(doc.audio?.outputs).toEqual([{ id: "OUT" }]);
+		expect(doc.audio?.output).toBe("OUT");
+	});
+
+	test("a labelled multi-channel port round-trips unchanged", () => {
+		const once = serializeInterchangeYaml(
+			parseInterchangeYaml(withAudio("circuit-interchange/v4", AUDIO_MULTI_IN)),
+		);
+		const twice = serializeInterchangeYaml(parseInterchangeYaml(once));
+		expect(once).toBe(twice);
+		expect(once).toContain("inputs:");
+		expect(once).toContain("outputs:");
+		const round = parseInterchangeYaml(once);
+		expect(round.audio?.inputs).toEqual([
+			{ id: "IN1", label: "1" },
+			{ id: "IN2", label: "2" },
+		]);
+		expect(round.audio?.outputs).toEqual([{ id: "OUT", label: "A" }]);
+	});
+
+	test("a legacy document still serializes with input/output, never inputs/outputs", () => {
+		const once = serializeInterchangeYaml(
+			parseInterchangeYaml(withAudio("circuit-interchange/v4", AUDIO_NONE)),
+		);
+		expect(once).toContain("input: IN");
+		expect(once).toContain("output: OUT");
+		expect(once).not.toContain("inputs:");
+		expect(once).not.toContain("outputs:");
+	});
+
+	test("an empty inputs array is refused", () => {
+		expect(() =>
+			parseInterchangeYaml(
+				withAudio(
+					"circuit-interchange/v4",
+					"audio:\n  inputs: []\n  output: OUT\n  bypass: none\n",
+				),
+			),
+		).toThrow(/at least one channel/);
+	});
+
+	test("a duplicate id in inputs is refused", () => {
+		expect(() =>
+			parseInterchangeYaml(
+				withAudio(
+					"circuit-interchange/v4",
+					"audio:\n  inputs:\n    - id: IN\n    - id: IN\n  output: OUT\n  bypass: none\n",
+				),
+			),
+		).toThrow(/duplicate component id "IN"/);
+	});
+
+	test("a non-string id in inputs is refused", () => {
+		expect(() =>
+			parseInterchangeYaml(
+				withAudio(
+					"circuit-interchange/v4",
+					"audio:\n  inputs:\n    - id: 42\n  output: OUT\n  bypass: none\n",
+				),
+			),
+		).toThrow(/audio\.inputs\[0\]\.id: expected string/);
+	});
+
+	test("a non-string label is refused", () => {
+		expect(() =>
+			parseInterchangeYaml(
+				withAudio(
+					"circuit-interchange/v4",
+					"audio:\n  inputs:\n    - id: IN\n      label: 42\n  output: OUT\n  bypass: none\n",
+				),
+			),
+		).toThrow(/label: expected a string/);
+	});
 });
