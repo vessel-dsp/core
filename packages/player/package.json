@@ -65,7 +65,7 @@
   "dependencies": {
     "@vessel-dsp/chain": "0.1.50",
     "@vessel-dsp/compiler": "0.25.0",
-    "@vessel-dsp/core": "0.20.0",
+    "@vessel-dsp/core": "0.21.0",
     "@vessel-dsp/runtime": "0.23.0"
   },
   "publishConfig": {

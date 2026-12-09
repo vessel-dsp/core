@@ -1,5 +1,21 @@
 # Changelog
 
+## core 0.21.0
+
+**A part added in the editor carries its terminals' roles (editor).** `buildComponent` wrote each new terminal with a name and a position only. A BJT added in the editor therefore reached the compiler with no electrodes: the catalog lists it collector, base, emitter, the compiler read it by position as base, collector, emitter, and the circuit was silently dead (0.004 V rms against 0.55 V rms in the one case measured). The catalog now declares each terminal's role as data (`SchxTerminalLocal.role`) and the `add-component` command copies it. Roles are declared for the BJT, JFET, MOSFET (drain, gate, source, bulk), triode, pentode, diode, tube diode, LED, op-amp, OTA, the sources and the generic IC pins. A kind with no declared role (resistor, capacitor, inductor, pots, switches, jacks, transformer, regulator, LM386, analog switch, flip-flop, rail, ground, port) gets exactly the terminals it had before, with no `role` key. The role is copied from the catalog and never guessed from a terminal's name. The SCHX importer and exporter share the catalog, and their tests pass with no assertion changed.
+
+**Not covered.** A project saved before this change, with a transistor added in the editor and no roles, is not repaired. No end-to-end compile of an editor-added BJT was run: the effect is inferred from the one real case, where adding the roles by hand made the circuit work.
+
+**Moving a part keeps each terminal's role (editor).** `move-component` and `tidy-layout` rebuilt each terminal from its name and position alone, which dropped its role and any other field, so a document that compiled before a move could stop compiling after it. They now spread the terminal and replace only the position.
+
+**A lead that runs over a sibling pin is not a leg (connectivity).** A wire that ends on a lead's axis taps that pin, but on a DIP package the axis from one pin to the package origin passes over its neighbours, so a wire from one pin's outward end tied the neighbouring pins to it. When a lead's line runs over a sibling pin, the terminal now gets no lead tap. This changes which nets a drawn document joins, so a document with such a wire can compile differently. The engine-shift gate has not been run on it.
+
+**Labelled multi-channel audio ports (format).** `audio.inputs` and `audio.outputs` declare ordered ports as `{ id, label? }` objects (the new `AudioChannel` type, and `CircuitAudioPorts.inputs` and `.outputs`). The legacy `audio.input` and `audio.output` stay valid as one-element lists, and the labelled form wins when both are present. The compiler and runtime changes that read these fields are in the repository and are not part of this release: compiler 0.25.0 and runtime 0.23.0 do not use them.
+
+**A control's `defaultPosition` is read and written (interchange).** A switch's or footswitch's position number, or a knob's 0 to 1 position, was dropped when a document was parsed and saved. It is now read as an optional number and written back.
+
+stompbox, compiler, chain and player re-pin core 0.21.0 exactly in the source tree, with no version change of their own. Their published versions (compiler 0.25.0, chain 0.1.50, player 0.2.48) still pin core 0.20.0.
+
 ## compiler 0.25.0 / runtime 0.23.0 / chain 0.1.50 / player 0.2.48
 
 **The NE555 timer executes (compiler 0.25.0, runtime 0.23.0, both consoles).** Before, a circuit with an NE555 compiled without the chip's model and was refused as `unsupported` ("integrated circuit has no model"). The chip is now one `timer-555` operator: two comparators, an SR latch, a discharge switch and an output stage, per TI SLFS022K. The thresholds are 2/3 and 1/3 of the solved VCC-to-GND voltage, or the solved CONTROL node when a source holds it, and RESET overrides TRIG overrides THRES. The pins are found by whole role token or package pin number. A pin that cannot be resolved, or a CONTROL pin loaded by anything but a source or a capacitor (the datasheet states no divider resistance), compiles the chip open with a named reason; nothing is defaulted. The NE555 and the TI orderable names NE555D, NE555DR, NE555DR1G4, NE555DRG4, NE555P, NE555PE4, NE555PS, NE555PSR, NE555PW and NE555PWR are registered; the CMOS 555s (TLC555, LMC555, ICM7555) are not, because their output and thresholds differ, and they are still refused.

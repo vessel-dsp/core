@@ -897,15 +897,15 @@ describe("release metadata", () => {
 		const controlUiDistIndex = await readControlUiDistIndexJs();
 		const controlUiDistTypes = await readControlUiDistIndexDts();
 
-		expect(core.version).toBe("0.20.0");
+		expect(core.version).toBe("0.21.0");
 		expect(stompbox.version).toBe("0.6.17");
 		expect(controlUi.version).toBe("0.6.15");
 		expect(visualEffects.version).toBe("0.6.15");
 		expect(amp.version).toBe("0.6.15");
 		expect(cabinet.version).toBe("0.6.15");
-		expect(VERSION).toBe("0.20.0");
-		expect(distIndex).toContain('export const VERSION = "0.20.0";');
-		expect(distTypes).toContain('export declare const VERSION = "0.20.0";');
+		expect(VERSION).toBe("0.21.0");
+		expect(distIndex).toContain('export const VERSION = "0.21.0";');
+		expect(distTypes).toContain('export declare const VERSION = "0.21.0";');
 		expect(distTypes).toContain("DeviceInterfaceAudioBinding");
 		expect(stompboxDistIndex).toContain("createStompboxDrillLayoutFromVdsp");
 		expect(stompboxDistIndex).toContain(
@@ -951,8 +951,9 @@ describe("release metadata", () => {
 		expect(controlUiDistTypes).toContain("ControlSurface");
 		expect(controlUiDistTypes).toContain("ControlUiThemeProvider");
 		expect(controlUiDistTypes).toContain("createControlUiState");
-		expect(changelog).toStartWith(
-			"# Changelog\n\n## compiler 0.25.0 / runtime 0.23.0 / chain 0.1.50 / player 0.2.48\n\n",
+		expect(changelog).toStartWith("# Changelog\n\n## core 0.21.0\n\n");
+		expect(changelog).toContain(
+			"## compiler 0.25.0 / runtime 0.23.0 / chain 0.1.50 / player 0.2.48",
 		);
 		expect(changelog).toContain("## runtime 0.22.1 / chain 0.1.49 / player 0.2.47");
 		expect(changelog).toContain("## runtime 0.22.0 / chain 0.1.48 / player 0.2.46");
