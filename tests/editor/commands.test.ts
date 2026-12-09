@@ -743,4 +743,46 @@ describe("applyDocumentCommand", () => {
 		});
 		expect(next).toBe(doc);
 	});
+
+	test("add-component builds a BJT whose terminals carry collector/base/emitter roles", () => {
+		for (const sourceTypeName of [
+			undefined,
+			"Circuit.NpnBjt, Circuit",
+			"Circuit.PnpBjt, Circuit",
+		]) {
+			const next = applyDocumentCommand({ ...EMPTY_DOCUMENT }, {
+				type: "add-component",
+				kind: "bjt",
+				origin: { x: 0, y: 0 },
+				...(sourceTypeName === undefined ? {} : { sourceTypeName }),
+			});
+			const q = next.components[0]!;
+			expect(q.kind).toBe("bjt");
+			expect(q.terminals.map((t) => [t.name, t.role])).toEqual([
+				["collector", "collector"],
+				["base", "base"],
+				["emitter", "emitter"],
+			]);
+		}
+	});
+
+	test("add-component then move-component keeps the BJT's terminal roles", () => {
+		const added = applyDocumentCommand({ ...EMPTY_DOCUMENT }, {
+			type: "add-component",
+			kind: "bjt",
+			origin: { x: 0, y: 0 },
+		});
+		const moved = applyDocumentCommand(added, {
+			type: "move-component",
+			componentId: added.components[0]!.id,
+			origin: { x: 40, y: 20 },
+		});
+		const q = moved.components[0]!;
+		expect(q.origin).toEqual({ x: 40, y: 20 });
+		expect(q.terminals.map((t) => [t.name, t.role])).toEqual([
+			["collector", "collector"],
+			["base", "base"],
+			["emitter", "emitter"],
+		]);
+	});
 });

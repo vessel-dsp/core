@@ -1,6 +1,10 @@
 import type { ComponentKind, Point } from "../../model/types";
 
-export type SchxTerminalLocal = Readonly<{ name: string; local: Point }>;
+export type SchxTerminalLocal = Readonly<{
+	name: string;
+	role?: string;
+	local: Point;
+}>;
 
 export type SchxComponentDef = Readonly<{
 	shortType: string;
@@ -15,13 +19,23 @@ const TWO_TERMINAL_AB: readonly SchxTerminalLocal[] = [
 ];
 
 const TWO_TERMINAL_DIODE: readonly SchxTerminalLocal[] = [
-	{ name: "anode", local: { x: 0, y: 20 } },
-	{ name: "cathode", local: { x: 0, y: -20 } },
+	{ name: "anode", role: "anode", local: { x: 0, y: 20 } },
+	{ name: "cathode", role: "cathode", local: { x: 0, y: -20 } },
+];
+
+// TubeDiode is a vacuum rectifier: its anode-side electrode is the tube's
+// plate. The role vocabulary has no `anode` for this kind -- `plate` is the
+// word for a tube's anode (the survey's tube-diode declarations are all
+// plate/heater/cathode spellings, never `anode`) -- so the anode pin
+// declares `plate` and the cathode pin declares `cathode`.
+const TUBE_DIODE_TERMINALS: readonly SchxTerminalLocal[] = [
+	{ name: "anode", role: "plate", local: { x: 0, y: 20 } },
+	{ name: "cathode", role: "cathode", local: { x: 0, y: -20 } },
 ];
 
 const TWO_TERMINAL_SOURCE: readonly SchxTerminalLocal[] = [
-	{ name: "+", local: { x: 0, y: 20 } },
-	{ name: "-", local: { x: 0, y: -20 } },
+	{ name: "+", role: "positive", local: { x: 0, y: 20 } },
+	{ name: "-", role: "negative", local: { x: 0, y: -20 } },
 ];
 
 const SINGLE_TERMINAL: readonly SchxTerminalLocal[] = [
@@ -29,9 +43,9 @@ const SINGLE_TERMINAL: readonly SchxTerminalLocal[] = [
 ];
 
 const BJT_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "collector", local: { x: 0, y: 20 } },
-	{ name: "base", local: { x: -20, y: 0 } },
-	{ name: "emitter", local: { x: 10, y: -20 } },
+	{ name: "collector", role: "collector", local: { x: 0, y: 20 } },
+	{ name: "base", role: "base", local: { x: -20, y: 0 } },
+	{ name: "emitter", role: "emitter", local: { x: 10, y: -20 } },
 ];
 
 const SPDT_TERMINALS: readonly SchxTerminalLocal[] = [
@@ -56,44 +70,44 @@ const SP4T_TERMINALS: readonly SchxTerminalLocal[] = [
 ];
 
 const JFET_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "drain", local: { x: 0, y: 20 } },
-	{ name: "gate", local: { x: -20, y: 0 } },
-	{ name: "source", local: { x: 0, y: -20 } },
+	{ name: "drain", role: "drain", local: { x: 0, y: 20 } },
+	{ name: "gate", role: "gate", local: { x: -20, y: 0 } },
+	{ name: "source", role: "source", local: { x: 0, y: -20 } },
 ];
 
 const LIVE_SPICE_JUNCTION_FET_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "drain", local: { x: 10, y: 20 } },
-	{ name: "gate", local: { x: -20, y: 0 } },
-	{ name: "source", local: { x: 10, y: -20 } },
+	{ name: "drain", role: "drain", local: { x: 10, y: 20 } },
+	{ name: "gate", role: "gate", local: { x: -20, y: 0 } },
+	{ name: "source", role: "source", local: { x: 10, y: -20 } },
 ];
 
 const MOSFET_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "drain", local: { x: 0, y: 20 } },
-	{ name: "gate", local: { x: -20, y: 0 } },
-	{ name: "source", local: { x: 0, y: -20 } },
-	{ name: "body", local: { x: 10, y: 0 } },
+	{ name: "drain", role: "drain", local: { x: 0, y: 20 } },
+	{ name: "gate", role: "gate", local: { x: -20, y: 0 } },
+	{ name: "source", role: "source", local: { x: 0, y: -20 } },
+	{ name: "body", role: "bulk", local: { x: 10, y: 0 } },
 ];
 
 const OPAMP_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "vin+", local: { x: -30, y: 10 } },
-	{ name: "vin-", local: { x: -30, y: -10 } },
-	{ name: "vout", local: { x: 30, y: 0 } },
-	{ name: "vcc", local: { x: 0, y: 20 } },
-	{ name: "vee", local: { x: 0, y: -20 } },
+	{ name: "vin+", role: "nonInverting", local: { x: -30, y: 10 } },
+	{ name: "vin-", role: "inverting", local: { x: -30, y: -10 } },
+	{ name: "vout", role: "output", local: { x: 30, y: 0 } },
+	{ name: "vcc", role: "supplyPositive", local: { x: 0, y: 20 } },
+	{ name: "vee", role: "supplyNegative", local: { x: 0, y: -20 } },
 ];
 
 const TRIODE_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "plate", local: { x: 0, y: 20 } },
-	{ name: "grid", local: { x: -20, y: 0 } },
-	{ name: "cathode", local: { x: -10, y: -20 } },
+	{ name: "plate", role: "plate", local: { x: 0, y: 20 } },
+	{ name: "grid", role: "grid", local: { x: -20, y: 0 } },
+	{ name: "cathode", role: "cathode", local: { x: -10, y: -20 } },
 ];
 
 const PENTODE_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "plate", local: { x: 0, y: 20 } },
-	{ name: "screen", local: { x: 10, y: 10 } },
-	{ name: "grid", local: { x: -20, y: 0 } },
-	{ name: "cathode", local: { x: -10, y: -20 } },
-	{ name: "suppressor", local: { x: 10, y: -10 } },
+	{ name: "plate", role: "plate", local: { x: 0, y: 20 } },
+	{ name: "screen", role: "screen", local: { x: 10, y: 10 } },
+	{ name: "grid", role: "grid", local: { x: -20, y: 0 } },
+	{ name: "cathode", role: "cathode", local: { x: -10, y: -20 } },
+	{ name: "suppressor", role: "suppressor", local: { x: 10, y: -10 } },
 ];
 
 const POT_TERMINALS: readonly SchxTerminalLocal[] = [
@@ -137,12 +151,12 @@ const THREE_PDT_TERMINALS: readonly SchxTerminalLocal[] = [
 // LM13700-style OTA: differential inputs + bias current + output. Two amps per package
 // are modeled as separate symbols sharing the same supply.
 const OTA_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "vin+", local: { x: -30, y: 10 } },
-	{ name: "vin-", local: { x: -30, y: -10 } },
-	{ name: "ibias", local: { x: -30, y: 20 } },
-	{ name: "iout", local: { x: 30, y: 0 } },
-	{ name: "vcc", local: { x: 0, y: 20 } },
-	{ name: "vee", local: { x: 0, y: -20 } },
+	{ name: "vin+", role: "nonInverting", local: { x: -30, y: 10 } },
+	{ name: "vin-", role: "inverting", local: { x: -30, y: -10 } },
+	{ name: "ibias", role: "bias", local: { x: -30, y: 20 } },
+	{ name: "iout", role: "output", local: { x: 30, y: 0 } },
+	{ name: "vcc", role: "supplyPositive", local: { x: 0, y: 20 } },
+	{ name: "vee", role: "supplyNegative", local: { x: 0, y: -20 } },
 ];
 
 // Bucket-brigade delay (MN3007/3008/3205 family). Symmetric balanced outputs.
@@ -306,17 +320,19 @@ const FLIPFLOP_TERMINALS: readonly SchxTerminalLocal[] = [
 // Generic opaque IC fallback (4 + 4 pins, DIP-8 layout). Used when no specific catalog
 // entry exists — preserves the source type name for round-tripping.
 const GENERIC_IC_TERMINALS: readonly SchxTerminalLocal[] = [
-	{ name: "p1", local: { x: -20, y: 15 } },
-	{ name: "p2", local: { x: -20, y: 5 } },
-	{ name: "p3", local: { x: -20, y: -5 } },
-	{ name: "p4", local: { x: -20, y: -15 } },
-	{ name: "p5", local: { x: 20, y: -15 } },
-	{ name: "p6", local: { x: 20, y: -5 } },
-	{ name: "p7", local: { x: 20, y: 5 } },
-	{ name: "p8", local: { x: 20, y: 15 } },
+	{ name: "p1", role: "pin", local: { x: -20, y: 15 } },
+	{ name: "p2", role: "pin", local: { x: -20, y: 5 } },
+	{ name: "p3", role: "pin", local: { x: -20, y: -5 } },
+	{ name: "p4", role: "pin", local: { x: -20, y: -15 } },
+	{ name: "p5", role: "pin", local: { x: 20, y: -15 } },
+	{ name: "p6", role: "pin", local: { x: 20, y: -5 } },
+	{ name: "p7", role: "pin", local: { x: 20, y: 5 } },
+	{ name: "p8", role: "pin", local: { x: 20, y: 15 } },
 ];
 
-const DEFS: readonly SchxComponentDef[] = [
+// The catalog's component definitions, exported so tests can iterate every
+// kind the editor can add rather than a hand-picked list.
+export const SCHX_CATALOG_DEFS: readonly SchxComponentDef[] = [
 	{
 		shortType: "Resistor",
 		kind: "resistor",
@@ -356,7 +372,7 @@ const DEFS: readonly SchxComponentDef[] = [
 	{
 		shortType: "TubeDiode",
 		kind: "tube-diode",
-		terminals: TWO_TERMINAL_DIODE,
+		terminals: TUBE_DIODE_TERMINALS,
 		quantityProps: [],
 	},
 	{
@@ -658,10 +674,10 @@ const DEFS: readonly SchxComponentDef[] = [
 ];
 
 const BY_SHORT_TYPE = new Map<string, SchxComponentDef>(
-	DEFS.map((d) => [d.shortType, d]),
+	SCHX_CATALOG_DEFS.map((d) => [d.shortType, d]),
 );
 const BY_KIND = new Map<ComponentKind, SchxComponentDef>(
-	DEFS.reduce<Array<[ComponentKind, SchxComponentDef]>>((acc, def) => {
+	SCHX_CATALOG_DEFS.reduce<Array<[ComponentKind, SchxComponentDef]>>((acc, def) => {
 		if (!acc.some(([k]) => k === def.kind)) {
 			acc.push([def.kind, def]);
 		}

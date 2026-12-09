@@ -16,10 +16,16 @@ export type CreateComponentArgs = Readonly<{
 
 export function buildComponent(args: CreateComponentArgs): Component {
 	const def = resolveDef(args.kind, args.sourceTypeName ?? null);
-	const terminals = def.terminals.map((t) => ({
-		name: t.name,
-		position: mapTerminal(t.local, args.origin, 0, false),
-	}));
+	// A catalog terminal may declare its role; copy it onto the new terminal so
+	// an added part reaches the compiler with the electrodes it means. A kind
+	// with no declared role keeps the exact shape it has today -- no `role`
+	// key is added for it.
+	const terminals = def.terminals.map((t) => {
+		const position = mapTerminal(t.local, args.origin, 0, false);
+		return t.role === undefined
+			? { name: t.name, position }
+			: { name: t.name, role: t.role, position };
+	});
 	const id = args.name ?? uniqueId(args.kind, args.existingIds ?? new Set());
 	return {
 		id,
@@ -143,8 +149,8 @@ const EDITOR_DEFAULT_DEFS: Partial<Record<ComponentKind, SchxComponentDef>> = {
 		shortType: "LED",
 		kind: "led",
 		terminals: [
-			{ name: "anode", local: { x: 0, y: 20 } },
-			{ name: "cathode", local: { x: 0, y: -20 } },
+			{ name: "anode", role: "anode", local: { x: 0, y: 20 } },
+			{ name: "cathode", role: "cathode", local: { x: 0, y: -20 } },
 		],
 		quantityProps: [],
 	},
