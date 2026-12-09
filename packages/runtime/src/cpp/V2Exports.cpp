@@ -26,6 +26,8 @@ struct V2WasmContext {
     // single-input `inputBuffer` above is untouched, so `processBlock`/`process_internal`
     // stay bit-identical for every existing program.
     std::vector<std::vector<float>> inputBuffers;
+    /** Output channels after the first (the first is `outputBuffer`): one buffer per declared output jack past the first. */
+    std::vector<std::vector<float>> extraOutputBuffers;
     std::string lastError;
     bool lobattoAuto = true; // the default: Lobatto where the program qualifies at factor 1, else the trapezoid
     bool lobatto = false;
@@ -55,6 +57,7 @@ V2_EXPORT int32_t v2_engine_load_json(void* handle, const char* jsonStr) {
         // Size the per-channel input staging to the program's input-channel count, so
         // `v2_engine_get_input_buffer_for_channel` can hand back one buffer per channel.
         ctx->inputBuffers.assign(ctx->engine.inputChannelCount(), std::vector<float>(2048, 0.0f));
+        ctx->extraOutputBuffers.assign(ctx->engine.outputChannelCount() - 1, std::vector<float>(2048, 0.0f));
     }
     return ok ? 1 : 0;
 }
@@ -347,10 +350,27 @@ V2_EXPORT float* v2_engine_get_input_buffer_for_channel(void* handle, int32_t ch
     return ctx->inputBuffers[static_cast<size_t>(channel)].data();
 }
 
-// Render one MULTI-CHANNEL block from the per-channel input buffers. Writes only the
-// FIRST output buffer (`outputBuffer`, the same one `v2_engine_get_output_buffer` returns):
-// a multi-channel program with one output jack has a single output, exactly like
-// ReferenceRuntime.processBlockMulti, which writes only outputs[0]. Returns 0 on success;
+// The buffer of output channel `channel` (>= 1; channel 0 is `v2_engine_get_output_buffer`), grown
+// to `maxFrames`. Null for a channel the program does not declare.
+V2_EXPORT float* v2_engine_get_output_buffer_for_channel(void* handle, int32_t channel, int32_t maxFrames) {
+    if (!handle || channel < 1 || maxFrames < 0) return nullptr;
+    auto* ctx = static_cast<V2WasmContext*>(handle);
+    const size_t at = static_cast<size_t>(channel) - 1;
+    if (at >= ctx->extraOutputBuffers.size()) return nullptr;
+    if (static_cast<size_t>(maxFrames) > ctx->extraOutputBuffers[at].size()) {
+        ctx->extraOutputBuffers[at].resize(static_cast<size_t>(maxFrames));
+    }
+    return ctx->extraOutputBuffers[at].data();
+}
+
+V2_EXPORT int32_t v2_engine_get_output_channel_count(void* handle) {
+    if (!handle) return 0;
+    return static_cast<int32_t>(static_cast<V2WasmContext*>(handle)->engine.outputChannelCount());
+}
+
+// Render one MULTI-CHANNEL block from the per-channel input buffers. Fills every declared
+// output: `outputBuffer` (what `v2_engine_get_output_buffer` returns) is output 0 and
+// `v2_engine_get_output_buffer_for_channel` gives the rest. Returns 0 on success;
 // otherwise a refusal code whose reason is in `v2_engine_get_last_error`: 1 bad arguments,
 // 2 more channels than the program declares, 3 the engine is not on the held path
 // (per-channel resampling / Lobatto are not implemented -- this never silently drops a
@@ -364,8 +384,13 @@ V2_EXPORT int32_t v2_engine_process_block_multi(void* handle, int32_t numChannel
         if (frames > ctx->inputBuffers[static_cast<size_t>(c)].size()) frames = ctx->inputBuffers[static_cast<size_t>(c)].size();
     }
     if (frames > ctx->outputBuffer.size()) frames = ctx->outputBuffer.size();
+    std::vector<float*> outputs{ctx->outputBuffer.data()};
+    for (auto& extra : ctx->extraOutputBuffers) {
+        if (frames > extra.size()) frames = extra.size();
+        outputs.push_back(extra.data());
+    }
     try {
-        ctx->engine.processBlockMulti(ctx->inputBuffers, static_cast<size_t>(numChannels), frames, ctx->outputBuffer.data());
+        ctx->engine.processBlockMulti(ctx->inputBuffers, static_cast<size_t>(numChannels), frames, outputs);
         return 0;
     } catch (const std::exception& e) {
         ctx->lastError = e.what();

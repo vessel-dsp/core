@@ -1481,6 +1481,22 @@ bool Engine::loadProgram(Program program, std::string* error) {
     inputChannelCount_ = std::max<size_t>(1, maxInputChannel);
     inputValues_.assign(inputChannelCount_, 0.0);
 
+    // Output jacks: a program that declares several says where each is read. Output 0 stays the
+    // block's primary output; the others are read from their block's solution after the sample.
+    outputChannelCount_ = 1;
+    outputLocations_.clear();
+    if (program_.outputChannels.size() > 1) {
+        outputChannelCount_ = program_.outputChannels.size();
+        for (const auto& ch : program_.outputChannels) {
+            auto it = blockIndexById_.find(ch.blockId);
+            if (it == blockIndexById_.end() || ch.row < 0) {
+                if (error) *error = "output channel " + ch.blockId + ":" + std::to_string(ch.row) + " is not a block row";
+                return false;
+            }
+            outputLocations_.emplace_back(it->second, ch.row);
+        }
+    }
+
     prepared_ = false;
     return true;
 }
@@ -8948,7 +8964,11 @@ void Engine::processBlock(const float* input, float* output, size_t numFrames) {
     }
 }
 
-void Engine::processBlockMulti(const std::vector<std::vector<float>>& inputs, size_t numChannels, size_t numFrames, float* output) {
+void Engine::processBlockMulti(const std::vector<std::vector<float>>& inputs, size_t numChannels, size_t numFrames, const std::vector<float*>& outputs) {
+    if (outputs.size() != outputChannelCount_) {
+        throw std::runtime_error("processBlockMulti: program declares " + std::to_string(outputChannelCount_) +
+                                 " output channel(s) but " + std::to_string(outputs.size()) + " output buffer(s) were given");
+    }
     // Multi-channel rendering is correct ONLY on the held path. Per-channel resampling
     // and per-channel Lobatto would mean duplicating the whole half-band cascade /
     // staged-matrix machinery per input channel; that is not implemented, and rendering
@@ -8975,7 +8995,12 @@ void Engine::processBlockMulti(const std::vector<std::vector<float>>& inputs, si
             inputValues_[c] = (i < inputs[c].size()) ? static_cast<double>(inputs[c][i]) : 0.0;
         }
         const double scalar = (inputs.empty() || i >= inputs[0].size()) ? 0.0 : static_cast<double>(inputs[0][i]);
-        output[i] = static_cast<float>(processSample(scalar));
+        outputs[0][i] = static_cast<float>(processSample(scalar));
+        for (size_t c = 1; c < outputLocations_.size(); ++c) {
+            const auto& at = outputLocations_[c];
+            const auto& solved = blockOperatingPoints_[at.first];
+            outputs[c][i] = (static_cast<size_t>(at.second) < solved.size()) ? static_cast<float>(solved[static_cast<size_t>(at.second)]) : 0.0f;
+        }
     }
 }
 

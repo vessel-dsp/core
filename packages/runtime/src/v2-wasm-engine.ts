@@ -332,8 +332,8 @@ export class V2WasmEngine {
 	 * one channel while pretending it is multi-channel is worse than refusing -- so an
 	 * unsupported combination fails loudly here rather than silently dropping channels.
 	 *
-	 * Only `outputs[0]` is written, exactly like `ReferenceRuntime.processBlockMulti`: a
-	 * multi-channel program with one output jack has a single output.
+	 * `outputs` has one buffer per declared output jack (`outputChannels`; one when the program
+	 * declares fewer than two); another count throws, like the reference.
 	 */
 	public processBlockMulti(inputs: Float32Array[], outputs: Float32Array[]): void {
 		const declared = this.program?.inputChannels?.length;
@@ -361,9 +361,24 @@ export class V2WasmEngine {
 			if (available > 0) view.set(inputs[c].subarray(0, available), 0);
 			if (available < frames) view.fill(0, available, frames);
 		}
-		// Outputs: write only the FIRST output buffer, like the reference. A multi-channel
-		// program with one output jack has a single output.
+		// Outputs: one buffer per declared output jack (one when the program declares fewer than
+		// two). Output 0 is the engine's main output buffer, the rest are per-channel buffers.
+		const declaredOutputs = this.program?.outputChannels?.length ?? 0;
+		const expectedOutputs = declaredOutputs > 1 ? declaredOutputs : 1;
+		if (outputs.length !== expectedOutputs) {
+			throw new RuntimeError(
+				`processBlockMulti: program declares ${expectedOutputs} output channel(s) but ${outputs.length} output buffer(s) were given`,
+			);
+		}
 		const outPtr = this.mod._v2_engine_get_output_buffer(this.handle, frames);
+		const extraPtrs: number[] = [];
+		for (let c = 1; c < expectedOutputs; c += 1) {
+			const ptr = this.mod._v2_engine_get_output_buffer_for_channel(this.handle, c, frames);
+			if (!ptr) {
+				throw new RuntimeError(`processBlockMulti: output channel ${c} has no buffer`);
+			}
+			extraPtrs.push(ptr);
+		}
 		const code = this.mod._v2_engine_process_block_multi(this.handle, inputs.length, frames);
 		if (code !== 0) {
 			const reason =
@@ -374,9 +389,16 @@ export class V2WasmEngine {
 						: this.getLastError() || "processBlockMulti: the engine refused the block";
 			throw new RuntimeError(reason);
 		}
+		// The heap can have grown while the buffers were fetched: view it only now.
 		const outView = new Float32Array(heapBuffer(), outPtr, frames);
 		const writable = Math.min(outputs[0].length, frames);
 		if (writable > 0) outputs[0].set(outView.subarray(0, writable), 0);
+		extraPtrs.forEach((ptr, i) => {
+			const view = new Float32Array(heapBuffer(), ptr, frames);
+			const out = outputs[i + 1] as Float32Array;
+			const n = Math.min(out.length, frames);
+			if (n > 0) out.set(view.subarray(0, n), 0);
+		});
 	}
 
 	public getLastIterationCount(): number {

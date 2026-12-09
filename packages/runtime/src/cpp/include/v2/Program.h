@@ -844,6 +844,16 @@ struct Program {
     std::vector<Block> blocks;
     std::vector<std::string> order;
     std::vector<Control> controls;
+    /**
+     * Where each output jack is read, for a program that declares two or more (`outputChannels`
+     * on the compiled program). Empty for a one-output program, whose single output is the
+     * block's `outputNode`.
+     */
+    struct OutputChannel {
+        std::string blockId;
+        int32_t row = -1;
+    };
+    std::vector<OutputChannel> outputChannels;
     Ports ports;
     std::string supplyReference;
     struct PortFullScaleVolts {

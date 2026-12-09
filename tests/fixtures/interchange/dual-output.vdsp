@@ -1,0 +1,245 @@
+schema: circuit-interchange/v3
+metadata:
+  name: "Dual-Output RC Splitter"
+  description: "One input jack feeding two passive taps off the same node: an RC low-pass (R1/C1) tapped at JOUTA and an RC high-pass (C2/R2) tapped at JOUTB. Both corners sit at 1/(2*pi*1k*100n) = 1591.5 Hz, so a 100 Hz tone passes JOUTA and is rejected by JOUTB, and a 10 kHz tone is rejected by JOUTA and passes JOUTB. No active parts: the input node is held by the input-source stamp, so the two taps do not load each other."
+  partNumber: ""
+source: {}
+audio:
+  input: JIN
+  outputs:
+    - id: JOUTA
+      label: "A"
+    - id: JOUTB
+      label: "B"
+  bypass: none
+components:
+  - id: R1
+    kind: resistor
+    name: R1
+    sourceTypeName: null
+    origin:
+      x: 100
+      y: 100
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 1
+        position:
+          x: 80
+          y: 100
+      - name: cathode
+        role: end
+        node: 2
+        position:
+          x: 120
+          y: 100
+    properties:
+      Resistance: "1k"
+      Name: R1
+  - id: C1
+    kind: capacitor
+    name: C1
+    sourceTypeName: null
+    origin:
+      x: 200
+      y: 160
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 2
+        position:
+          x: 180
+          y: 160
+      - name: cathode
+        role: end
+        node: 0
+        position:
+          x: 220
+          y: 160
+    properties:
+      Capacitance: "100n"
+      Name: C1
+  - id: C2
+    kind: capacitor
+    name: C2
+    sourceTypeName: null
+    origin:
+      x: 100
+      y: 220
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 1
+        position:
+          x: 80
+          y: 220
+      - name: cathode
+        role: end
+        node: 3
+        position:
+          x: 120
+          y: 220
+    properties:
+      Capacitance: "100n"
+      Name: C2
+  - id: R2
+    kind: resistor
+    name: R2
+    sourceTypeName: null
+    origin:
+      x: 200
+      y: 280
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 3
+        position:
+          x: 180
+          y: 280
+      - name: cathode
+        role: end
+        node: 0
+        position:
+          x: 220
+          y: 280
+    properties:
+      Resistance: "1k"
+      Name: R2
+  - id: JIN
+    kind: jack
+    name: JIN
+    sourceTypeName: Circuit.Input
+    origin:
+      x: 20
+      y: 160
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 1
+        position:
+          x: 20
+          y: 140
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 20
+          y: 180
+    properties:
+      Name: JIN
+  - id: JOUTA
+    kind: jack
+    name: JOUTA
+    sourceTypeName: Circuit.Output
+    origin:
+      x: 300
+      y: 100
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 2
+        position:
+          x: 300
+          y: 80
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 300
+          y: 120
+    properties:
+      Name: JOUTA
+  - id: JOUTB
+    kind: jack
+    name: JOUTB
+    sourceTypeName: Circuit.Output
+    origin:
+      x: 300
+      y: 220
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 3
+        position:
+          x: 300
+          y: 200
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 300
+          y: 240
+    properties:
+      Name: JOUTB
+  - id: GND1
+    kind: ground
+    name: GND
+    sourceTypeName: null
+    origin:
+      x: 200
+      y: 320
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 200
+          y: 320
+    properties:
+      Name: GND1
+nodes:
+  - id: 0
+    role: ground
+    members:
+      - componentId: C1
+        terminalName: cathode
+      - componentId: R2
+        terminalName: cathode
+      - componentId: GND1
+        terminalName: t
+  - id: 1
+    role: signal
+    members:
+      - componentId: JIN
+        terminalName: anode
+      - componentId: R1
+        terminalName: anode
+      - componentId: C2
+        terminalName: anode
+  - id: 2
+    role: signal
+    members:
+      - componentId: R1
+        terminalName: cathode
+      - componentId: C1
+        terminalName: anode
+      - componentId: JOUTA
+        terminalName: anode
+  - id: 3
+    role: signal
+    members:
+      - componentId: C2
+        terminalName: cathode
+      - componentId: R2
+        terminalName: anode
+      - componentId: JOUTB
+        terminalName: anode
+wires: []
+directives: []
+diagnostics: []
+rawAttributes: {}

@@ -4605,6 +4605,23 @@ export class ReferenceRuntime {
 			this.settlePivotOrders();
 			if (this.lobatto) this.primeLobattoOutput();
 		}
+		const declaredOutputs = this.program.outputChannels;
+		const located: ({ blockId: string; row: number } | undefined)[] = [];
+		if (declaredOutputs !== undefined && declaredOutputs.length > 1) {
+			if (outputs.length !== declaredOutputs.length) {
+				throw new RuntimeError(
+					`processBlockMulti: program declares ${declaredOutputs.length} output channel(s) but ${outputs.length} output buffer(s) were given`,
+				);
+			}
+			// Output 0 stays the block's primary output (what a one-output reading gives); the rest
+			// are read at their own nodes.
+			for (const [c, channel] of declaredOutputs.entries()) {
+				located[c] =
+					c > 0 && channel.blockId !== undefined && channel.row !== undefined
+						? { blockId: channel.blockId, row: channel.row }
+						: undefined;
+			}
+		}
 		const frames = inputs[0]?.length ?? 0;
 		this.samples += frames;
 		for (let t = 0; t < frames; t += 1) {
@@ -4623,6 +4640,13 @@ export class ReferenceRuntime {
 				result = this.processResampledSample(inputs[0][t] ?? 0);
 			}
 			(outputs[0] as Float64Array)[t] = result;
+			// A program with several output jacks: each one is read from its own node after the
+			// solve (the held path leaves the last sub-sample's solution in `nodeVoltages`).
+			for (let c = 0; c < located.length; c += 1) {
+				const at = located[c];
+				if (at === undefined) continue;
+				(outputs[c] as Float64Array)[t] = this.nodeVoltages.get(at.blockId)?.[at.row] ?? 0;
+			}
 		}
 	}
 

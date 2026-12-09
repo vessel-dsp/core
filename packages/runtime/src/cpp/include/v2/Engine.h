@@ -590,8 +590,10 @@ public:
      * them is worse than refusing. `inputChannelCount()` reports how many input channels
      * the loaded program declares.
      */
-    void processBlockMulti(const std::vector<std::vector<float>>& inputs, size_t numChannels, size_t numFrames, float* output);
+    void processBlockMulti(const std::vector<std::vector<float>>& inputs, size_t numChannels, size_t numFrames, const std::vector<float*>& outputs);
     size_t inputChannelCount() const { return inputChannelCount_; }
+    /** How many output buffers `processBlockMulti` fills: the program's declared output jacks, 1 when it declares fewer than two. */
+    size_t outputChannelCount() const { return outputChannelCount_; }
 
     // Telemetry & state inspection
     const Program& program() const { return program_; }
@@ -819,6 +821,9 @@ private:
     std::vector<double> inputValues_;
     /** How many input channels the loaded program declares (>= 1; sizes `inputValues_`). */
     size_t inputChannelCount_ = 1;
+    /** The output jacks (>= 1) and, for each after the first, the block index and row it is read at. */
+    size_t outputChannelCount_ = 1;
+    std::vector<std::pair<size_t, int32_t>> outputLocations_;
     /** Telemetry: samples whose direct solve failed and a cut rescued, and sub-steps spent. */
     int64_t freeNewtonRescues_ = 0;
     int32_t lastRescueIterations_ = 0;

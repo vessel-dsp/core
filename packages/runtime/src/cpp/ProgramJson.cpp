@@ -1179,6 +1179,18 @@ ProgramLoadResult parseProgramJson(std::string_view json) {
             }
         }
 
+        const auto* outChArr = root.find("outputChannels");
+        if (outChArr && outChArr->isArray() && outChArr->arrayValue.size() > 1) {
+            for (const auto& el : outChArr->arrayValue) {
+                Program::OutputChannel ch;
+                if (el.isObject()) {
+                    ch.blockId = el.getString("blockId");
+                    ch.row = el.getInt("row", -1);
+                }
+                p.outputChannels.push_back(ch);
+            }
+        }
+
         const auto* ctrlArr = root.find("controls");
         if (ctrlArr && ctrlArr->isArray()) {
             for (const auto& el : ctrlArr->arrayValue) {

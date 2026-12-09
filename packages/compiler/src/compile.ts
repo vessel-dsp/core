@@ -232,6 +232,11 @@ function run(source: string, options: CompileOptions): CompileResult {
 						...(channel.label === undefined
 							? {}
 							: { label: channel.label }),
+						// Where each output is read, only when there are several to tell apart.
+						...(netlist.audioOutputs !== undefined &&
+						netlist.audioOutputs.length > 1
+							? outputLocationOf(scaledProgram, channel.node)
+							: {}),
 					})),
 				}
 			: {}),
@@ -329,6 +334,20 @@ function run(source: string, options: CompileOptions): CompileResult {
  * program can tell the host which input buffer feeds which jack. A declared input without a stamp
  * means a jack no block owns, which lowering never produces for an audio input.
  */
+function outputLocationOf(
+	program: Program,
+	node: NodeId,
+): { readonly blockId: string; readonly row: number } {
+	for (const block of program.blocks) {
+		if (block.kind !== "mna") continue;
+		const row = block.nodeIds.indexOf(node);
+		if (row >= 0) return { blockId: block.id, row };
+	}
+	throw new Error(
+		`internal: output node ${node} is in no mna block; the output jack cannot be read`,
+	);
+}
+
 function inputSourceIndexOf(program: Program, node: NodeId): number {
 	for (const block of program.blocks) {
 		if (block.kind !== "mna") continue;

@@ -3703,6 +3703,14 @@ export type Program = {
 	readonly outputChannels?: readonly {
 		readonly id: string;
 		readonly label?: string;
+		/**
+		 * Where the solver reads this output: the id of the `mna` block that owns its node and the
+		 * row in that block's `nodeIds` (the coordinates `outputNode` uses). Present on every
+		 * channel of a program with two or more outputs, absent on a one-output program (whose
+		 * single output is the block's `outputNode`, so its bytes do not change).
+		 */
+		readonly blockId?: string;
+		readonly row?: number;
 	}[];
 	/**
 	 * Which terminal of the supply this circuit references to ground, from the signs of its
