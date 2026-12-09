@@ -1,0 +1,2039 @@
+schema: circuit-interchange/v3
+metadata:
+  name: "Mini Mixer (General Guitar Gadgets)"
+  description: "A four-input mixer with a TL072: four level pots feed an inverting summer, a second inverting stage restores the phase, half-supply bias, and a power LED. JD Sleep's Mini Mixer (General Guitar Gadgets), redrawn from the picture."
+  partNumber: ""
+source: {}
+audio:
+  inputs:
+    - id: JIN1
+      label: "1"
+    - id: JIN2
+      label: "2"
+    - id: JIN3
+      label: "3"
+    - id: JIN4
+      label: "4"
+  outputs:
+    - id: JOUT
+      label: "A"
+  bypass: none
+appearance:
+  kind: stompbox
+  enclosure:
+    model: 1590b
+    color: "#4a4f57"
+controlGroups:
+  - id: mini-mixer-panel
+    name: "Mini Mixer panel"
+    role: source-panel
+    members:
+      - controlId: VOL1
+        order: 0
+      - controlId: VOL2
+        order: 1
+      - controlId: VOL3
+        order: 2
+      - controlId: VOL4
+        order: 3
+deviceInterface:
+  controls:
+    - id: VOL1
+      label: INPUT 1
+      kind: knob
+      role: input-level
+      audioBinding:
+        kind: control
+        controlName: VOL1
+    - id: VOL2
+      label: INPUT 2
+      kind: knob
+      role: input-level
+      audioBinding:
+        kind: control
+        controlName: VOL2
+    - id: VOL3
+      label: INPUT 3
+      kind: knob
+      role: input-level
+      audioBinding:
+        kind: control
+        controlName: VOL3
+    - id: VOL4
+      label: INPUT 4
+      kind: knob
+      role: input-level
+      audioBinding:
+        kind: control
+        controlName: VOL4
+    - id: D1
+      label: Power
+      kind: led
+      role: effect-status
+      description: "The post's power LED: a red LED and a 1k resistor from the supply."
+panel:
+  faces:
+    - id: top
+      label: Top
+      layout:
+        kind: stompbox-grid
+        rows: 3
+        columns: 2
+        indexing: one-based
+      elements:
+        - bind:
+            componentId: VOL1
+            controlId: VOL1
+          kind: knob
+          grid:
+            row: 1
+            column: 1
+          label: INPUT 1
+        - bind:
+            componentId: VOL2
+            controlId: VOL2
+          kind: knob
+          grid:
+            row: 1
+            column: 2
+          label: INPUT 2
+        - bind:
+            componentId: VOL3
+            controlId: VOL3
+          kind: knob
+          grid:
+            row: 2
+            column: 1
+          label: INPUT 3
+        - bind:
+            componentId: VOL4
+            controlId: VOL4
+          kind: knob
+          grid:
+            row: 2
+            column: 2
+          label: INPUT 4
+        - bind:
+            componentId: D1
+            controlId: D1
+          kind: led
+          grid:
+            row: 3
+            column: 1
+          interfaceControlId: D1
+components:
+  - id: C1
+    kind: capacitor
+    name: C1
+    sourceTypeName: null
+    origin:
+      x: 400
+      y: 140
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 1
+        position:
+          x: 380
+          y: 140
+      - name: cathode
+        role: end
+        node: 2
+        position:
+          x: 420
+          y: 140
+    properties:
+      Capacitance:
+        raw: "100n"
+        value: 1.0000000000000001e-7
+        unit: F
+      Name: C1
+  - id: R5
+    kind: resistor
+    name: R5
+    sourceTypeName: null
+    origin:
+      x: 540
+      y: 140
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 2
+        position:
+          x: 520
+          y: 140
+      - name: cathode
+        role: end
+        node: 3
+        position:
+          x: 560
+          y: 140
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R5
+  - id: C2
+    kind: capacitor
+    name: C2
+    sourceTypeName: null
+    origin:
+      x: 400
+      y: 280
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 4
+        position:
+          x: 380
+          y: 280
+      - name: cathode
+        role: end
+        node: 5
+        position:
+          x: 420
+          y: 280
+    properties:
+      Capacitance:
+        raw: "100n"
+        value: 1.0000000000000001e-7
+        unit: F
+      Name: C2
+  - id: R6
+    kind: resistor
+    name: R6
+    sourceTypeName: null
+    origin:
+      x: 540
+      y: 280
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 5
+        position:
+          x: 520
+          y: 280
+      - name: cathode
+        role: end
+        node: 3
+        position:
+          x: 560
+          y: 280
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R6
+  - id: C3
+    kind: capacitor
+    name: C3
+    sourceTypeName: null
+    origin:
+      x: 400
+      y: 420
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 6
+        position:
+          x: 380
+          y: 420
+      - name: cathode
+        role: end
+        node: 7
+        position:
+          x: 420
+          y: 420
+    properties:
+      Capacitance:
+        raw: "100n"
+        value: 1.0000000000000001e-7
+        unit: F
+      Name: C3
+  - id: R7
+    kind: resistor
+    name: R7
+    sourceTypeName: null
+    origin:
+      x: 540
+      y: 420
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 7
+        position:
+          x: 520
+          y: 420
+      - name: cathode
+        role: end
+        node: 3
+        position:
+          x: 560
+          y: 420
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R7
+  - id: C4
+    kind: capacitor
+    name: C4
+    sourceTypeName: null
+    origin:
+      x: 400
+      y: 560
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 8
+        position:
+          x: 380
+          y: 560
+      - name: cathode
+        role: end
+        node: 9
+        position:
+          x: 420
+          y: 560
+    properties:
+      Capacitance:
+        raw: "100n"
+        value: 1.0000000000000001e-7
+        unit: F
+      Name: C4
+  - id: R8
+    kind: resistor
+    name: R8
+    sourceTypeName: null
+    origin:
+      x: 540
+      y: 560
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 9
+        position:
+          x: 520
+          y: 560
+      - name: cathode
+        role: end
+        node: 3
+        position:
+          x: 560
+          y: 560
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R8
+  - id: R9
+    kind: resistor
+    name: R9
+    sourceTypeName: null
+    origin:
+      x: 820
+      y: 240
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 3
+        position:
+          x: 800
+          y: 240
+      - name: cathode
+        role: end
+        node: 10
+        position:
+          x: 840
+          y: 240
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R9
+  - id: R10
+    kind: resistor
+    name: R10
+    sourceTypeName: null
+    origin:
+      x: 1000
+      y: 380
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 10
+        position:
+          x: 980
+          y: 380
+      - name: cathode
+        role: end
+        node: 11
+        position:
+          x: 1020
+          y: 380
+    properties:
+      Resistance:
+        raw: "82k"
+        value: 82000
+        unit: "Ω"
+      Name: R10
+  - id: R13
+    kind: resistor
+    name: R13
+    sourceTypeName: null
+    origin:
+      x: 1200
+      y: 240
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 11
+        position:
+          x: 1180
+          y: 240
+      - name: cathode
+        role: end
+        node: 12
+        position:
+          x: 1220
+          y: 240
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R13
+  - id: R12
+    kind: resistor
+    name: R12
+    sourceTypeName: null
+    origin:
+      x: 1000
+      y: 560
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 13
+        position:
+          x: 1000
+          y: 540
+      - name: cathode
+        role: end
+        node: 14
+        position:
+          x: 1000
+          y: 580
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R12
+  - id: R11
+    kind: resistor
+    name: R11
+    sourceTypeName: null
+    origin:
+      x: 1100
+      y: 680
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 14
+        position:
+          x: 1100
+          y: 660
+      - name: cathode
+        role: end
+        node: 0
+        position:
+          x: 1100
+          y: 700
+    properties:
+      Resistance:
+        raw: "100k"
+        value: 100000
+        unit: "Ω"
+      Name: R11
+  - id: C6
+    kind: capacitor
+    name: C6
+    sourceTypeName: null
+    origin:
+      x: 1200
+      y: 680
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: positive
+        node: 14
+        position:
+          x: 1200
+          y: 660
+      - name: cathode
+        role: negative
+        node: 0
+        position:
+          x: 1200
+          y: 700
+    properties:
+      Capacitance:
+        raw: "2.2u"
+        value: 0.0000022
+        unit: F
+      Polarity: polarized
+      Name: C6
+  - id: C7
+    kind: capacitor
+    name: C7
+    sourceTypeName: null
+    origin:
+      x: 1000
+      y: 680
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: positive
+        node: 13
+        position:
+          x: 1000
+          y: 660
+      - name: cathode
+        role: negative
+        node: 0
+        position:
+          x: 1000
+          y: 700
+    properties:
+      Capacitance:
+        raw: "22u"
+        value: 0.000022
+        unit: F
+      Polarity: polarized
+      Name: C7
+  - id: C5
+    kind: capacitor
+    name: C5
+    sourceTypeName: null
+    origin:
+      x: 1380
+      y: 380
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: positive
+        node: 12
+        position:
+          x: 1360
+          y: 380
+      - name: cathode
+        role: negative
+        node: 15
+        position:
+          x: 1400
+          y: 380
+    properties:
+      Capacitance:
+        raw: "2.2u"
+        value: 0.0000022
+        unit: F
+      Polarity: polarized
+      Name: C5
+  - id: R14
+    kind: resistor
+    name: R14
+    sourceTypeName: null
+    origin:
+      x: 1500
+      y: 500
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 15
+        position:
+          x: 1500
+          y: 480
+      - name: cathode
+        role: end
+        node: 0
+        position:
+          x: 1500
+          y: 520
+    properties:
+      Resistance:
+        raw: "1M"
+        value: 1000000
+        unit: "Ω"
+      Name: R14
+  - id: R15
+    kind: resistor
+    name: R15
+    sourceTypeName: null
+    origin:
+      x: 1400
+      y: 560
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: end
+        node: 13
+        position:
+          x: 1400
+          y: 540
+      - name: cathode
+        role: end
+        node: 16
+        position:
+          x: 1400
+          y: 580
+    properties:
+      Resistance:
+        raw: "1k"
+        value: 1000
+        unit: "Ω"
+      Name: R15
+  - id: D1
+    kind: led
+    name: D1
+    sourceTypeName: Circuit.LED
+    origin:
+      x: 1400
+      y: 680
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: anode
+        node: 16
+        position:
+          x: 1400
+          y: 660
+      - name: cathode
+        role: cathode
+        node: 0
+        position:
+          x: 1400
+          y: 700
+    properties:
+      PartNumber: LED-RED
+      Color: red
+      Name: D1
+  - id: ICa
+    kind: opamp
+    name: ICa
+    sourceTypeName: Circuit.OpAmp
+    origin:
+      x: 820
+      y: 380
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: positive
+        role: nonInverting
+        node: 14
+        position:
+          x: 790
+          y: 370
+      - name: negative
+        role: inverting
+        node: 3
+        position:
+          x: 790
+          y: 390
+      - name: output
+        role: output
+        node: 10
+        position:
+          x: 850
+          y: 380
+      - name: vplus
+        role: supplyPositive
+        node: 13
+        position:
+          x: 820
+          y: 360
+      - name: vminus
+        role: supplyNegative
+        node: 0
+        position:
+          x: 820
+          y: 400
+    properties:
+      PartNumber: TL072
+      Name: ICa
+  - id: ICb
+    kind: opamp
+    name: ICb
+    sourceTypeName: Circuit.OpAmp
+    origin:
+      x: 1200
+      y: 380
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: positive
+        role: nonInverting
+        node: 14
+        position:
+          x: 1170
+          y: 370
+      - name: negative
+        role: inverting
+        node: 11
+        position:
+          x: 1170
+          y: 390
+      - name: output
+        role: output
+        node: 12
+        position:
+          x: 1230
+          y: 380
+      - name: vplus
+        role: supplyPositive
+        node: 13
+        position:
+          x: 1200
+          y: 360
+      - name: vminus
+        role: supplyNegative
+        node: 0
+        position:
+          x: 1200
+          y: 400
+    properties:
+      PartNumber: TL072
+      Name: ICb
+  - id: VOL1
+    kind: potentiometer
+    name: VOL1
+    sourceTypeName: Circuit.Potentiometer
+    origin:
+      x: 260
+      y: 140
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: cw
+        role: cw
+        node: 17
+        position:
+          x: 250
+          y: 100
+      - name: wiper
+        role: wiper
+        node: 1
+        position:
+          x: 270
+          y: 140
+      - name: ccw
+        role: ccw
+        node: 0
+        position:
+          x: 250
+          y: 180
+    properties:
+      Resistance:
+        raw: "10k"
+        value: 10000
+        unit: "Ω"
+      Taper: audio
+      Name: VOL1
+  - id: VOL2
+    kind: potentiometer
+    name: VOL2
+    sourceTypeName: Circuit.Potentiometer
+    origin:
+      x: 260
+      y: 280
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: cw
+        role: cw
+        node: 18
+        position:
+          x: 250
+          y: 240
+      - name: wiper
+        role: wiper
+        node: 4
+        position:
+          x: 270
+          y: 280
+      - name: ccw
+        role: ccw
+        node: 0
+        position:
+          x: 250
+          y: 320
+    properties:
+      Resistance:
+        raw: "10k"
+        value: 10000
+        unit: "Ω"
+      Taper: audio
+      Name: VOL2
+  - id: VOL3
+    kind: potentiometer
+    name: VOL3
+    sourceTypeName: Circuit.Potentiometer
+    origin:
+      x: 260
+      y: 420
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: cw
+        role: cw
+        node: 19
+        position:
+          x: 250
+          y: 380
+      - name: wiper
+        role: wiper
+        node: 6
+        position:
+          x: 270
+          y: 420
+      - name: ccw
+        role: ccw
+        node: 0
+        position:
+          x: 250
+          y: 460
+    properties:
+      Resistance:
+        raw: "10k"
+        value: 10000
+        unit: "Ω"
+      Taper: audio
+      Name: VOL3
+  - id: VOL4
+    kind: potentiometer
+    name: VOL4
+    sourceTypeName: Circuit.Potentiometer
+    origin:
+      x: 260
+      y: 560
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: cw
+        role: cw
+        node: 20
+        position:
+          x: 250
+          y: 520
+      - name: wiper
+        role: wiper
+        node: 8
+        position:
+          x: 270
+          y: 560
+      - name: ccw
+        role: ccw
+        node: 0
+        position:
+          x: 250
+          y: 600
+    properties:
+      Resistance:
+        raw: "10k"
+        value: 10000
+        unit: "Ω"
+      Taper: audio
+      Name: VOL4
+  - id: JIN1
+    kind: jack
+    name: JIN1
+    sourceTypeName: Circuit.Input
+    origin:
+      x: 120
+      y: 140
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 17
+        position:
+          x: 120
+          y: 120
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 120
+          y: 160
+    properties:
+      V0dBFS:
+        raw: "1 V"
+        value: 1
+        unit: V
+      Name: JIN1
+  - id: JIN2
+    kind: jack
+    name: JIN2
+    sourceTypeName: Circuit.Input
+    origin:
+      x: 120
+      y: 280
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 18
+        position:
+          x: 120
+          y: 260
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 120
+          y: 300
+    properties:
+      V0dBFS:
+        raw: "1 V"
+        value: 1
+        unit: V
+      Name: JIN2
+  - id: JIN3
+    kind: jack
+    name: JIN3
+    sourceTypeName: Circuit.Input
+    origin:
+      x: 120
+      y: 420
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 19
+        position:
+          x: 120
+          y: 400
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 120
+          y: 440
+    properties:
+      V0dBFS:
+        raw: "1 V"
+        value: 1
+        unit: V
+      Name: JIN3
+  - id: JIN4
+    kind: jack
+    name: JIN4
+    sourceTypeName: Circuit.Input
+    origin:
+      x: 120
+      y: 560
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 20
+        position:
+          x: 120
+          y: 540
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 120
+          y: 580
+    properties:
+      V0dBFS:
+        raw: "1 V"
+        value: 1
+        unit: V
+      Name: JIN4
+  - id: JOUT
+    kind: jack
+    name: JOUT
+    sourceTypeName: Circuit.Output
+    origin:
+      x: 1620
+      y: 400
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: tip
+        node: 15
+        position:
+          x: 1620
+          y: 380
+      - name: cathode
+        role: sleeve
+        node: 0
+        position:
+          x: 1620
+          y: 420
+    properties:
+      V0dBFS:
+        raw: "1 V"
+        value: 1
+        unit: V
+      Name: JOUT
+  - id: GND1
+    kind: ground
+    name: GND1
+    sourceTypeName: null
+    origin:
+      x: 1100
+      y: 720
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 1100
+          y: 720
+    properties:
+      Name: GND1
+  - id: GND2
+    kind: ground
+    name: GND2
+    sourceTypeName: null
+    origin:
+      x: 1200
+      y: 720
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 1200
+          y: 720
+    properties:
+      Name: GND2
+  - id: GND3
+    kind: ground
+    name: GND3
+    sourceTypeName: null
+    origin:
+      x: 1000
+      y: 720
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 1000
+          y: 720
+    properties:
+      Name: GND3
+  - id: GND4
+    kind: ground
+    name: GND4
+    sourceTypeName: null
+    origin:
+      x: 1500
+      y: 540
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 1500
+          y: 540
+    properties:
+      Name: GND4
+  - id: GND5
+    kind: ground
+    name: GND5
+    sourceTypeName: null
+    origin:
+      x: 1400
+      y: 720
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 1400
+          y: 720
+    properties:
+      Name: GND5
+  - id: GND6
+    kind: ground
+    name: GND6
+    sourceTypeName: null
+    origin:
+      x: 820
+      y: 420
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 820
+          y: 420
+    properties:
+      Name: GND6
+  - id: GND7
+    kind: ground
+    name: GND7
+    sourceTypeName: null
+    origin:
+      x: 1200
+      y: 420
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 1200
+          y: 420
+    properties:
+      Name: GND7
+  - id: GND8
+    kind: ground
+    name: GND8
+    sourceTypeName: null
+    origin:
+      x: 250
+      y: 200
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 250
+          y: 200
+    properties:
+      Name: GND8
+  - id: GND9
+    kind: ground
+    name: GND9
+    sourceTypeName: null
+    origin:
+      x: 250
+      y: 340
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 250
+          y: 340
+    properties:
+      Name: GND9
+  - id: GND10
+    kind: ground
+    name: GND10
+    sourceTypeName: null
+    origin:
+      x: 250
+      y: 480
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 250
+          y: 480
+    properties:
+      Name: GND10
+  - id: GND11
+    kind: ground
+    name: GND11
+    sourceTypeName: null
+    origin:
+      x: 250
+      y: 620
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 250
+          y: 620
+    properties:
+      Name: GND11
+  - id: GND12
+    kind: ground
+    name: GND12
+    sourceTypeName: null
+    origin:
+      x: 120
+      y: 180
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 120
+          y: 180
+    properties:
+      Name: GND12
+  - id: GND13
+    kind: ground
+    name: GND13
+    sourceTypeName: null
+    origin:
+      x: 120
+      y: 320
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 120
+          y: 320
+    properties:
+      Name: GND13
+  - id: GND14
+    kind: ground
+    name: GND14
+    sourceTypeName: null
+    origin:
+      x: 120
+      y: 460
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 120
+          y: 460
+    properties:
+      Name: GND14
+  - id: GND15
+    kind: ground
+    name: GND15
+    sourceTypeName: null
+    origin:
+      x: 120
+      y: 600
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 120
+          y: 600
+    properties:
+      Name: GND15
+  - id: GND16
+    kind: ground
+    name: GND16
+    sourceTypeName: null
+    origin:
+      x: 1620
+      y: 440
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: t
+        node: 0
+        position:
+          x: 1620
+          y: 440
+    properties:
+      Name: GND16
+  - id: VP1
+    kind: rail
+    name: "+9V"
+    sourceTypeName: Circuit.Rail
+    origin:
+      x: 770
+      y: 330
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        role: positive
+        node: 13
+        position:
+          x: 770
+          y: 330
+    properties:
+      Voltage:
+        raw: "9 V"
+        value: 9
+        unit: V
+      Name: "+9V"
+nodes:
+  - id: 0
+    role: ground
+    members:
+      - componentId: R11
+        terminalName: cathode
+      - componentId: C6
+        terminalName: cathode
+      - componentId: C7
+        terminalName: cathode
+      - componentId: R14
+        terminalName: cathode
+      - componentId: D1
+        terminalName: cathode
+      - componentId: ICa
+        terminalName: vminus
+      - componentId: ICb
+        terminalName: vminus
+      - componentId: VOL1
+        terminalName: ccw
+      - componentId: VOL2
+        terminalName: ccw
+      - componentId: VOL3
+        terminalName: ccw
+      - componentId: VOL4
+        terminalName: ccw
+      - componentId: JIN1
+        terminalName: cathode
+      - componentId: JIN2
+        terminalName: cathode
+      - componentId: JIN3
+        terminalName: cathode
+      - componentId: JIN4
+        terminalName: cathode
+      - componentId: JOUT
+        terminalName: cathode
+      - componentId: GND1
+        terminalName: t
+      - componentId: GND2
+        terminalName: t
+      - componentId: GND3
+        terminalName: t
+      - componentId: GND4
+        terminalName: t
+      - componentId: GND5
+        terminalName: t
+      - componentId: GND6
+        terminalName: t
+      - componentId: GND7
+        terminalName: t
+      - componentId: GND8
+        terminalName: t
+      - componentId: GND9
+        terminalName: t
+      - componentId: GND10
+        terminalName: t
+      - componentId: GND11
+        terminalName: t
+      - componentId: GND12
+        terminalName: t
+      - componentId: GND13
+        terminalName: t
+      - componentId: GND14
+        terminalName: t
+      - componentId: GND15
+        terminalName: t
+      - componentId: GND16
+        terminalName: t
+  - id: 1
+    role: signal
+    members:
+      - componentId: C1
+        terminalName: anode
+      - componentId: VOL1
+        terminalName: wiper
+  - id: 2
+    role: signal
+    members:
+      - componentId: C1
+        terminalName: cathode
+      - componentId: R5
+        terminalName: anode
+  - id: 3
+    role: signal
+    members:
+      - componentId: R5
+        terminalName: cathode
+      - componentId: R6
+        terminalName: cathode
+      - componentId: R7
+        terminalName: cathode
+      - componentId: R8
+        terminalName: cathode
+      - componentId: R9
+        terminalName: anode
+      - componentId: ICa
+        terminalName: negative
+  - id: 4
+    role: signal
+    members:
+      - componentId: C2
+        terminalName: anode
+      - componentId: VOL2
+        terminalName: wiper
+  - id: 5
+    role: signal
+    members:
+      - componentId: C2
+        terminalName: cathode
+      - componentId: R6
+        terminalName: anode
+  - id: 6
+    role: signal
+    members:
+      - componentId: C3
+        terminalName: anode
+      - componentId: VOL3
+        terminalName: wiper
+  - id: 7
+    role: signal
+    members:
+      - componentId: C3
+        terminalName: cathode
+      - componentId: R7
+        terminalName: anode
+  - id: 8
+    role: signal
+    members:
+      - componentId: C4
+        terminalName: anode
+      - componentId: VOL4
+        terminalName: wiper
+  - id: 9
+    role: signal
+    members:
+      - componentId: C4
+        terminalName: cathode
+      - componentId: R8
+        terminalName: anode
+  - id: 10
+    role: signal
+    members:
+      - componentId: R9
+        terminalName: cathode
+      - componentId: R10
+        terminalName: anode
+      - componentId: ICa
+        terminalName: output
+  - id: 11
+    role: signal
+    members:
+      - componentId: R10
+        terminalName: cathode
+      - componentId: R13
+        terminalName: anode
+      - componentId: ICb
+        terminalName: negative
+  - id: 12
+    role: signal
+    members:
+      - componentId: R13
+        terminalName: cathode
+      - componentId: C5
+        terminalName: anode
+      - componentId: ICb
+        terminalName: output
+  - id: 13
+    role: signal
+    members:
+      - componentId: R12
+        terminalName: anode
+      - componentId: C7
+        terminalName: anode
+      - componentId: R15
+        terminalName: anode
+      - componentId: ICa
+        terminalName: vplus
+      - componentId: ICb
+        terminalName: vplus
+      - componentId: VP1
+        terminalName: terminal
+  - id: 14
+    role: signal
+    members:
+      - componentId: R12
+        terminalName: cathode
+      - componentId: R11
+        terminalName: anode
+      - componentId: C6
+        terminalName: anode
+      - componentId: ICa
+        terminalName: positive
+      - componentId: ICb
+        terminalName: positive
+  - id: 15
+    role: signal
+    members:
+      - componentId: C5
+        terminalName: cathode
+      - componentId: R14
+        terminalName: anode
+      - componentId: JOUT
+        terminalName: anode
+  - id: 16
+    role: signal
+    members:
+      - componentId: R15
+        terminalName: cathode
+      - componentId: D1
+        terminalName: anode
+  - id: 17
+    role: signal
+    members:
+      - componentId: VOL1
+        terminalName: cw
+      - componentId: JIN1
+        terminalName: anode
+  - id: 18
+    role: signal
+    members:
+      - componentId: VOL2
+        terminalName: cw
+      - componentId: JIN2
+        terminalName: anode
+  - id: 19
+    role: signal
+    members:
+      - componentId: VOL3
+        terminalName: cw
+      - componentId: JIN3
+        terminalName: anode
+  - id: 20
+    role: signal
+    members:
+      - componentId: VOL4
+        terminalName: cw
+      - componentId: JIN4
+        terminalName: anode
+wires:
+  - id: wire-1
+    points:
+      - x: 1100
+        y: 700
+      - x: 1100
+        y: 720
+  - id: wire-2
+    points:
+      - x: 1200
+        y: 700
+      - x: 1200
+        y: 720
+  - id: wire-3
+    points:
+      - x: 1000
+        y: 700
+      - x: 1000
+        y: 720
+  - id: wire-4
+    points:
+      - x: 1500
+        y: 520
+      - x: 1500
+        y: 540
+  - id: wire-5
+    points:
+      - x: 1400
+        y: 700
+      - x: 1400
+        y: 720
+  - id: wire-6
+    points:
+      - x: 820
+        y: 400
+      - x: 820
+        y: 420
+  - id: wire-7
+    points:
+      - x: 1200
+        y: 400
+      - x: 1200
+        y: 420
+  - id: wire-8
+    points:
+      - x: 250
+        y: 180
+      - x: 250
+        y: 200
+  - id: wire-9
+    points:
+      - x: 250
+        y: 320
+      - x: 250
+        y: 340
+  - id: wire-10
+    points:
+      - x: 250
+        y: 460
+      - x: 250
+        y: 480
+  - id: wire-11
+    points:
+      - x: 250
+        y: 600
+      - x: 250
+        y: 620
+  - id: wire-12
+    points:
+      - x: 120
+        y: 160
+      - x: 120
+        y: 180
+  - id: wire-13
+    points:
+      - x: 120
+        y: 300
+      - x: 120
+        y: 320
+  - id: wire-14
+    points:
+      - x: 120
+        y: 440
+      - x: 120
+        y: 460
+  - id: wire-15
+    points:
+      - x: 120
+        y: 580
+      - x: 120
+        y: 600
+  - id: wire-16
+    points:
+      - x: 1620
+        y: 420
+      - x: 1620
+        y: 440
+  - id: wire-17
+    points:
+      - x: 1400
+        y: 580
+      - x: 1400
+        y: 660
+  - id: wire-18
+    points:
+      - x: 420
+        y: 140
+      - x: 520
+        y: 140
+  - id: wire-19
+    points:
+      - x: 420
+        y: 280
+      - x: 520
+        y: 280
+  - id: wire-20
+    points:
+      - x: 420
+        y: 420
+      - x: 520
+        y: 420
+  - id: wire-21
+    points:
+      - x: 420
+        y: 560
+      - x: 520
+        y: 560
+  - id: wire-22
+    points:
+      - x: 270
+        y: 140
+      - x: 380
+        y: 140
+  - id: wire-23
+    points:
+      - x: 270
+        y: 280
+      - x: 380
+        y: 280
+  - id: wire-24
+    points:
+      - x: 270
+        y: 420
+      - x: 380
+        y: 420
+  - id: wire-25
+    points:
+      - x: 270
+        y: 560
+      - x: 380
+        y: 560
+  - id: wire-26
+    points:
+      - x: 120
+        y: 100
+      - x: 250
+        y: 100
+  - id: wire-27
+    points:
+      - x: 120
+        y: 100
+      - x: 120
+        y: 120
+  - id: wire-28
+    points:
+      - x: 120
+        y: 240
+      - x: 250
+        y: 240
+  - id: wire-29
+    points:
+      - x: 120
+        y: 240
+      - x: 120
+        y: 260
+  - id: wire-30
+    points:
+      - x: 120
+        y: 380
+      - x: 250
+        y: 380
+  - id: wire-31
+    points:
+      - x: 120
+        y: 380
+      - x: 120
+        y: 400
+  - id: wire-32
+    points:
+      - x: 120
+        y: 520
+      - x: 250
+        y: 520
+  - id: wire-33
+    points:
+      - x: 120
+        y: 520
+      - x: 120
+        y: 540
+  - id: wire-34
+    points:
+      - x: 840
+        y: 240
+      - x: 850
+        y: 240
+  - id: wire-35
+    points:
+      - x: 850
+        y: 380
+      - x: 980
+        y: 380
+  - id: wire-36
+    points:
+      - x: 850
+        y: 240
+      - x: 850
+        y: 380
+  - id: wire-37
+    points:
+      - x: 1220
+        y: 240
+      - x: 1230
+        y: 240
+  - id: wire-38
+    points:
+      - x: 1230
+        y: 380
+      - x: 1360
+        y: 380
+  - id: wire-39
+    points:
+      - x: 1230
+        y: 240
+      - x: 1230
+        y: 380
+  - id: wire-40
+    points:
+      - x: 1160
+        y: 240
+      - x: 1180
+        y: 240
+  - id: wire-41
+    points:
+      - x: 1160
+        y: 390
+      - x: 1170
+        y: 390
+  - id: wire-42
+    points:
+      - x: 1020
+        y: 380
+      - x: 1160
+        y: 380
+  - id: wire-43
+    points:
+      - x: 1160
+        y: 240
+      - x: 1160
+        y: 380
+  - id: wire-44
+    points:
+      - x: 1160
+        y: 380
+      - x: 1160
+        y: 390
+  - id: wire-45
+    points:
+      - x: 1400
+        y: 380
+      - x: 1500
+        y: 380
+  - id: wire-46
+    points:
+      - x: 1500
+        y: 380
+      - x: 1620
+        y: 380
+  - id: wire-47
+    points:
+      - x: 1500
+        y: 380
+      - x: 1500
+        y: 480
+  - id: wire-48
+    points:
+      - x: 560
+        y: 240
+      - x: 800
+        y: 240
+  - id: wire-49
+    points:
+      - x: 560
+        y: 390
+      - x: 790
+        y: 390
+  - id: wire-50
+    points:
+      - x: 560
+        y: 140
+      - x: 560
+        y: 240
+  - id: wire-51
+    points:
+      - x: 560
+        y: 240
+      - x: 560
+        y: 390
+  - id: wire-52
+    points:
+      - x: 560
+        y: 390
+      - x: 560
+        y: 560
+  - id: wire-53
+    points:
+      - x: 780
+        y: 370
+      - x: 790
+        y: 370
+  - id: wire-54
+    points:
+      - x: 1150
+        y: 370
+      - x: 1170
+        y: 370
+  - id: wire-55
+    points:
+      - x: 780
+        y: 580
+      - x: 1100
+        y: 580
+  - id: wire-56
+    points:
+      - x: 1100
+        y: 580
+      - x: 1150
+        y: 580
+  - id: wire-57
+    points:
+      - x: 1150
+        y: 580
+      - x: 1200
+        y: 580
+  - id: wire-58
+    points:
+      - x: 1100
+        y: 580
+      - x: 1100
+        y: 660
+  - id: wire-59
+    points:
+      - x: 1200
+        y: 580
+      - x: 1200
+        y: 660
+  - id: wire-60
+    points:
+      - x: 780
+        y: 370
+      - x: 780
+        y: 580
+  - id: wire-61
+    points:
+      - x: 1150
+        y: 370
+      - x: 1150
+        y: 580
+  - id: wire-62
+    points:
+      - x: 1000
+        y: 530
+      - x: 1020
+        y: 530
+  - id: wire-63
+    points:
+      - x: 1400
+        y: 530
+      - x: 1420
+        y: 530
+  - id: wire-64
+    points:
+      - x: 1000
+        y: 650
+      - x: 1020
+        y: 650
+  - id: wire-65
+    points:
+      - x: 770
+        y: 350
+      - x: 820
+        y: 350
+  - id: wire-66
+    points:
+      - x: 1200
+        y: 350
+      - x: 1240
+        y: 350
+  - id: wire-67
+    points:
+      - x: 770
+        y: 750
+      - x: 1020
+        y: 750
+  - id: wire-68
+    points:
+      - x: 1020
+        y: 750
+      - x: 1240
+        y: 750
+  - id: wire-69
+    points:
+      - x: 1240
+        y: 750
+      - x: 1420
+        y: 750
+  - id: wire-70
+    points:
+      - x: 1000
+        y: 530
+      - x: 1000
+        y: 540
+  - id: wire-71
+    points:
+      - x: 1000
+        y: 650
+      - x: 1000
+        y: 660
+  - id: wire-72
+    points:
+      - x: 1020
+        y: 530
+      - x: 1020
+        y: 650
+  - id: wire-73
+    points:
+      - x: 1020
+        y: 650
+      - x: 1020
+        y: 750
+  - id: wire-74
+    points:
+      - x: 1400
+        y: 530
+      - x: 1400
+        y: 540
+  - id: wire-75
+    points:
+      - x: 1420
+        y: 530
+      - x: 1420
+        y: 750
+  - id: wire-76
+    points:
+      - x: 820
+        y: 350
+      - x: 820
+        y: 360
+  - id: wire-77
+    points:
+      - x: 770
+        y: 350
+      - x: 770
+        y: 750
+  - id: wire-78
+    points:
+      - x: 1200
+        y: 350
+      - x: 1200
+        y: 360
+  - id: wire-79
+    points:
+      - x: 1240
+        y: 350
+      - x: 1240
+        y: 750
+  - id: wire-80
+    points:
+      - x: 770
+        y: 350
+      - x: 770
+        y: 330
+directives: []
+diagnostics: []
+rawAttributes: {}

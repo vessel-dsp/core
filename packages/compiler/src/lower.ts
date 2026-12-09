@@ -91,7 +91,7 @@ const POWER_AMP_TRANSCONDUCTANCE = 100;
 export function lowerRegion(
 	region: Region,
 	lawed: LawedNetlist,
-	inputNode: number,
+	inputNodes: readonly number[],
 	outputNode: number,
 	/**
 	 * Computed once by `lower` rather than per region: the rule is a pairwise scan over
@@ -1667,13 +1667,24 @@ export function lowerRegion(
 	// Only the region that actually contains the input jack is driven by the signal.
 	// Regions are independent subcircuits, not a chain: a dangling supply must not be
 	// handed the input, and must not be read for the output.
-	const ownsInput = region.nodes.includes(inputNode);
+	//
+	// Each declared input channel drives its OWN input source: one stamp per input jack's node,
+	// each with its own aux slot and (for a multi-channel document) its own `channel` index. A
+	// one-input pedal has a single-element `inputNodes`, so it emits exactly the one input-source
+	// it always has and carries no `channel` field -- its program is byte-identical to one
+	// compiled before multi-channel inputs existed.
+	const ownedInputs = inputNodes.filter((n) => region.nodes.includes(n));
+	const ownsInput = ownedInputs.length > 0;
 	const ownsOutput = region.nodes.includes(outputNode);
-	if (ownsInput) {
+	for (const [channel, inNode] of inputNodes.entries()) {
+		if (!region.nodes.includes(inNode)) {
+			continue;
+		}
 		stamps.push({
 			kind: "input-source",
-			node: inputNode,
+			node: inNode,
 			sourceIndex: auxCount,
+			...(inputNodes.length > 1 ? { channel } : {}),
 		});
 		auxCount += 1;
 	}
@@ -1782,7 +1793,7 @@ export function lowerRegion(
 		...(lawed.netlist.convergenceOptIn
 			? { convergenceOptIn: true }
 			: {}),
-		inputNode: ownsInput ? row(inputNode) : null,
+		inputNode: ownsInput ? row(ownedInputs[0]!) : null,
 		outputNode: ownsOutput ? row(outputNode) : null,
 		operatingPointSeeds: operatingPointSeeds.map((seed) => ({
 			...seed,
@@ -1828,6 +1839,10 @@ export function lower(
 	lawed: LawedNetlist,
 ): readonly Block[] {
 	const { input, output } = lawed.netlist.ports;
+	// A multi-channel document (`audio.inputs`) drives one input source per declared input; a
+	// legacy document (no `audio.inputs`) keeps its single input. Either way this is never empty,
+	// so `lowerRegion` always emits at least the one input-source a single-input pedal has.
+	const inputNodes = lawed.netlist.audioInputs?.map((a) => a.node) ?? [input];
 	const latchSeeds = findLatchSeeds(lawed.netlist);
 	const latches = findBistableLatches(lawed.netlist);
 	const quietDistance = quietDistances(lawed.netlist);
@@ -1839,7 +1854,7 @@ export function lower(
 		lowerRegion(
 			region,
 			lawed,
-			input,
+			inputNodes,
 			output,
 			latchSeeds,
 			latches,

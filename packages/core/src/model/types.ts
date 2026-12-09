@@ -1509,11 +1509,38 @@ export type CircuitInterchangeSchema =
  */
 export type CircuitAudioPortRef = string | readonly [string, ...string[]];
 
+/**
+ * One declared audio channel: the component id of its jack, plus an optional panel-facing label
+ * (the silkscreen number or letter printed beside the jack, e.g. "1" or "A").
+ *
+ * **Why a label and not just an id.** A multi-input pedal such as a four-input mixer names its
+ * jacks on the enclosure ("INPUT 1".."INPUT 4"), and a host that renders the panel needs that
+ * naming to line the declared channels up with the printed ones. The id is the circuit fact; the
+ * label is the panel fact carried alongside it.
+ */
+export type AudioChannel = Readonly<{
+	/** The component id of the jack this channel declares. */
+	id: string;
+	/** The panel-facing label for this channel, when the document states one. */
+	label?: string;
+}>;
+
 export type CircuitAudioPorts = Readonly<{
 	/** The audio input, or the ordered channels of a multi-channel input. */
 	input: CircuitAudioPortRef;
 	/** The audio output, or the ordered channels of a multi-channel output. */
 	output: CircuitAudioPortRef;
+	/**
+	 * The ordered input channels, when the document declares `audio.inputs` (the labelled,
+	 * multi-channel form). Absent when the document used the legacy `audio.input` field, which
+	 * means a one-element channel list. Array order is channel order.
+	 */
+	inputs?: readonly AudioChannel[];
+	/**
+	 * The ordered output channels, when the document declares `audio.outputs`. Absent when the
+	 * document used the legacy `audio.output` field. Array order is channel order.
+	 */
+	outputs?: readonly AudioChannel[];
 	/** The bypass switch and the position at which the effect is ENGAGED, or an explicit absence. */
 	bypass: "none" | Readonly<{ switch: string; engagedPosition: string | number }>;
 }>;

@@ -204,7 +204,38 @@ function run(source: string, options: CompileOptions): CompileResult {
 		netlist,
 		options.registry ?? emptyRegistry,
 	);
-	const program: Program = scaled.program;
+	const scaledProgram = scaled.program;
+	// Attach the ordered input/output channel declarations when the document declared the
+	// labelled multi-channel form (`audio.inputs`/`audio.outputs`). A one-input / one-output
+	// program declares neither, so it carries no `inputChannels`/`outputChannels` and its bytes
+	// are identical to one compiled before multi-channel audio existed.
+	const program: Program = {
+		...scaledProgram,
+		...(netlist.audioInputs
+			? {
+					inputChannels: netlist.audioInputs.map((channel) => ({
+						id: channel.id,
+						...(channel.label === undefined
+							? {}
+							: { label: channel.label }),
+						sourceIndex: inputSourceIndexOf(
+							scaledProgram,
+							channel.node,
+						),
+					})),
+				}
+			: {}),
+		...(netlist.audioOutputs
+			? {
+					outputChannels: netlist.audioOutputs.map((channel) => ({
+						id: channel.id,
+						...(channel.label === undefined
+							? {}
+							: { label: channel.label }),
+					})),
+				}
+			: {}),
+	};
 	// A program with no blocks has nothing to execute, so calling it `ok` reports a
 	// compiled pedal that can only ever render silence. `boss-ps-2` reaches here: its
 	// jacks and ground are wired and its 223 electrically active parts declare no
@@ -289,6 +320,27 @@ function run(source: string, options: CompileOptions): CompileResult {
 		...scaled.warnings,
 		],
 	};
+}
+
+/**
+ * The `sourceIndex` of the `input-source` stamp that drives `node`. Multi-channel programs list
+ * every declared input, and each input jack carries exactly one input-source stamp emitted by
+ * `lower`; the stamp's `sourceIndex` is the row index the runtime writes its samples into, so the
+ * program can tell the host which input buffer feeds which jack. A declared input without a stamp
+ * means a jack no block owns, which lowering never produces for an audio input.
+ */
+function inputSourceIndexOf(program: Program, node: NodeId): number {
+	for (const block of program.blocks) {
+		if (block.kind !== "mna") continue;
+		for (const stamp of block.stamps) {
+			if (stamp.kind === "input-source" && stamp.node === node) {
+				return stamp.sourceIndex;
+			}
+		}
+	}
+	throw new Error(
+		`internal: no input-source stamp for input node ${node}; multi-channel lowering must be broken`,
+	);
 }
 
 /**

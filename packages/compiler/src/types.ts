@@ -485,6 +485,18 @@ export type Ports = {
 	readonly output: NodeId;
 };
 
+/**
+ * One declared audio channel resolved to its jack's signal node: the component id and optional
+ * panel label from `audio.inputs`/`audio.outputs`, plus the node the compiler resolved that id to.
+ * Emitted on the `Netlist` only when the document declares the labelled multi-channel form; a
+ * legacy document (bare `audio.input`/`audio.output`) carries none and keeps its single port.
+ */
+export type AudioPortChannel = {
+	readonly id: string;
+	readonly label?: string;
+	readonly node: NodeId;
+};
+
 export type NetlistBypass =
 	| { readonly declared: "none" }
 	| {
@@ -515,6 +527,14 @@ export type Netlist = {
 	readonly devices: readonly Device[];
 	readonly controls: readonly Control[];
 	readonly ports: Ports;
+	/**
+	 * Ordered input channels resolved from `audio.inputs`, when the document declares the labelled
+	 * multi-channel form. Absent for a legacy document (bare `audio.input`/`audio.output`), which
+	 * keeps its single `ports.input` and the one input-source it has always produced.
+	 */
+	readonly audioInputs?: readonly AudioPortChannel[];
+	/** Ordered output channels resolved from `audio.outputs`. Absent for a legacy document. */
+	readonly audioOutputs?: readonly AudioPortChannel[];
 	readonly bypass: NetlistBypass;
 	/** What each port's own jack declares, for the chain's seam divider. `null` where absent. */
 	readonly portImpedanceOhms: {
@@ -2313,6 +2333,14 @@ export type Stamp =
 			readonly kind: "input-source";
 			readonly node: NodeId;
 			readonly sourceIndex: number;
+			/**
+			 * The index into the program's `inputChannels` list that drives this source. Set only
+			 * when the document declares MORE THAN ONE input channel; a one-input program omits it,
+			 * so a single-input pedal's compiled program stays byte-identical to one compiled before
+			 * multi-channel inputs existed. The runtime reads `inputs[stamp.channel]` for this
+			 * source instead of the single input buffer.
+			 */
+			readonly channel?: number;
 	  }
 	| {
 			readonly kind: "ideal-opamp";
@@ -3655,6 +3683,27 @@ export type Program = {
 	 * rate-independent and is given a rate at initialization.
 	 */
 	readonly ports: Ports;
+	/**
+	 * The ordered input channels of a multi-channel program: each declared input's id, optional
+	 * panel label, and the `sourceIndex` of the `input-source` stamp that drives it. Absent on a
+	 * one-input program, whose program is byte-identical to one compiled before multi-channel
+	 * inputs existed. A host (the Lab player) reads this to lay the compiled pedal's inputs out
+	 * against the panel.
+	 */
+	readonly inputChannels?:
+		readonly {
+			readonly id: string;
+			readonly label?: string;
+			readonly sourceIndex: number;
+		}[];
+	/**
+	 * The ordered output channels of a multi-channel program: each declared output's id and
+	 * optional panel label. Absent on a one-output program (byte-identical to before).
+	 */
+	readonly outputChannels?: readonly {
+		readonly id: string;
+		readonly label?: string;
+	}[];
 	/**
 	 * Which terminal of the supply this circuit references to ground, from the signs of its
 	 * lowered `dc-source` stamps. See `../compiler/supply-reference.ts` for the derivation and

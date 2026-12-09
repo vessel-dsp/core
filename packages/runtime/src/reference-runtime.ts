@@ -2158,6 +2158,14 @@ export class ReferenceRuntime {
 	private foldReseedCount = 0;
 	/** Series ohms of whatever drives the input jack -- see `prepare()`'s option. */
 	private inputSourceOhms = 0;
+	/**
+	 * The per-channel input values for the sample being solved, indexed by the input-source
+	 * stamp's `channel`. Only read by an `input-source` stamp that carries a `channel` (i.e. a
+	 * multi-channel program driven through `processBlockMulti`); a single-input program's
+	 * input-source carries no `channel` and keeps reading the scalar `input` it has always read,
+	 * so its render is bit-identical to one produced before multi-channel inputs existed.
+	 */
+	private inputValues: number[] = [0];
 
 	/**
 	 * Seconds since `prepare`, for the sample being processed. The program's only clock.
@@ -4562,6 +4570,60 @@ export class ReferenceRuntime {
 			}
 		}
 		return output;
+	}
+
+	/**
+	 * Render a MULTI-CHANNEL program: `inputs[c]` is the time series for input channel `c`, and
+	 * each `input-source` stamp carries the `channel` it is driven from, so channel `c`'s samples
+	 * reach exactly the jack `c` declares. `outputs[o]` receives output channel `o`.
+	 *
+	 * This is the multi-input counterpart to `process()`. A one-channel program driven through
+	 * here behaves exactly as `process()` does. The per-sample input vector is staged into
+	 * `inputValues` before each sub-sample solve, and the `input-source` stamp reads
+	 * `inputValues[stamp.channel]` for a multi-channel stamp (the scalar `input` for a
+	 * single-input stamp, which carries no `channel`), so a single-input render is bit-identical.
+	 *
+	 * LIMITATION: the band-limited (resampled) and Lobatto paths interpolate ONE input signal.
+	 * Multi-channel rendering is therefore correct on the held path (`oversample: 1`, or a
+	 * non-power-of-two factor that holds); per-channel interpolation across those two paths is
+	 * future work. Prepare the console with `oversample: 1` and a trapezoid integrator to render
+	 * a multi-channel program.
+	 */
+	processBlockMulti(inputs: Float64Array[], outputs: Float64Array[]): void {
+		if (this.sampleRate === null) {
+			throw new RuntimeError("prepare(sampleRate) was never called");
+		}
+		const declared = this.program.inputChannels?.length;
+		if (declared !== undefined && inputs.length !== declared) {
+			throw new RuntimeError(
+				`processBlockMulti: program declares ${declared} input channel(s) but ${inputs.length} input buffer(s) were given`,
+			);
+		}
+		if (this.operatingPointPending) {
+			this.operatingPointPending = false;
+			this.solveOperatingPoint();
+			this.settlePivotOrders();
+			if (this.lobatto) this.primeLobattoOutput();
+		}
+		const frames = inputs[0]?.length ?? 0;
+		this.samples += frames;
+		for (let t = 0; t < frames; t += 1) {
+			for (let c = 0; c < inputs.length; c += 1) {
+				this.inputValues[c] = inputs[c][t] ?? 0;
+			}
+			// The scalar handed to the solve path is the primary channel; a multi-channel
+			// program's input-sources all carry `channel` and read `inputValues`, so this scalar
+			// only drives a one-channel program rendered through here.
+			let result = 0;
+			if (this.lobatto) {
+				result = this.processLobattoSample(inputs[0][t] ?? 0);
+			} else if (this.resampleUp.length === 0) {
+				result = this.processHeldSample(inputs[0][t] ?? 0);
+			} else {
+				result = this.processResampledSample(inputs[0][t] ?? 0);
+			}
+			(outputs[0] as Float64Array)[t] = result;
+		}
 	}
 
 	/**
@@ -9468,7 +9530,13 @@ export class ReferenceRuntime {
 				(matrix[row] as number[])[stamp.node] = 1;
 				(matrix[stamp.node] as number[])[row] = 1;
 				(matrix[row] as number[])[row] = -this.inputSourceOhms;
-				rhs[row] = input;
+				// A multi-channel program's input-source carries `channel` and is driven by that
+				// channel's current sample; a single-input program's carries none and keeps the
+				// scalar `input` it has always read, so its render is bit-for-bit unchanged.
+				rhs[row] =
+					stamp.channel !== undefined
+						? (this.inputValues[stamp.channel] ?? 0)
+						: input;
 				break;
 			}
 			case "ideal-opamp": {

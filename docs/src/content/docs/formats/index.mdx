@@ -70,6 +70,49 @@ audio:
     engagedPosition: on
 ```
 
+### Multi-channel ports: `audio.inputs` / `audio.outputs`
+
+A multi-input pedal (a four-input mixer, say) declares each jack by name with
+`audio.inputs` / `audio.outputs`: an ordered array of `{ id, label? }` objects,
+one per channel, in channel order. `id` is a component id; `label` is the
+optional panel-facing name printed beside the jack. As with the scalar form, a
+repeated id is refused — array order is channel order, so the same jack twice is
+a defect, not a stereo pair.
+
+```yaml
+audio:
+  inputs:
+    - id: JIN1
+      label: "1"
+    - id: JIN2
+      label: "2"
+    - id: JIN3
+      label: "3"
+    - id: JIN4
+      label: "4"
+  outputs:
+    - id: JOUT
+      label: "A"
+  bypass: none
+```
+
+The labelled form wins over the legacy scalar field when both are present: the
+parser still sets `input`/`output` to the channel ids, so a consumer that only
+knows the scalar field keeps working, and the serializer prefers `inputs` /
+`outputs` when reserializing.
+
+A one-input / one-output pedal declares neither, so its compiled program carries
+no `inputChannels` / `outputChannels` and is byte-identical to a program compiled
+before multi-channel audio existed. A multi-channel program's runtime renders
+through `processBlockMulti(inputs, outputs)` (each input channel's samples reach
+exactly the jack that channel declares). This is supported on the held solve path
+(`oversample: 1`, or a non-power-of-two factor that holds); the band-limited
+(resampled) and Lobatto paths interpolate one signal and are not yet per-channel.
+The WASM engine does not yet expose `processBlockMulti`: its C++ `InputSource`
+stamp reads a scalar input, so multi-channel rendering there needs the input
+vector threaded through the solver and a rebuilt binary — the reference runtime
+is the supported multi-channel path today.
+
 A parsed document carries its schema in `CircuitDocument.interchangeSchema`,
 so it reserializes with the same schema string: v2 stays v2, v3 stays v3, v4
 stays v4. A constructed document has no parsed schema, so the serializer

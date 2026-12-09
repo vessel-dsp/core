@@ -6,6 +6,7 @@ import {
 } from "../../model/connectivity";
 import { isParsedQuantity, isPropertyObject } from "../../model/properties";
 import type {
+	AudioChannel,
 	CircuitAudioPorts,
 	CircuitDocument,
 	CircuitDocumentDevice,
@@ -100,9 +101,23 @@ export function serializeInterchangeYaml(
 		// collapse this field was widened to prevent.
 		const portRef = (ref: CircuitAudioPorts["input"]): YamlValue =>
 			typeof ref === "string" ? ref : [...ref];
+		// The labelled multi-channel form is emitted as an array of `{ id, label? }` objects, in
+		// channel order. A legacy document (no `inputs`/`outputs`) emits the single `input`/
+		// `output` field exactly as before, so an existing file round-trips byte-identically.
+		const channelBlock = (channel: AudioChannel): MutableYamlObject => {
+			const block: MutableYamlObject = { id: channel.id };
+			if (channel.label !== undefined) {
+				block.label = channel.label;
+			}
+			return block;
+		};
 		root.audio = {
-			input: portRef(doc.audio.input),
-			output: portRef(doc.audio.output),
+			...(doc.audio.inputs !== undefined
+				? { inputs: doc.audio.inputs.map(channelBlock) }
+				: { input: portRef(doc.audio.input) }),
+			...(doc.audio.outputs !== undefined
+				? { outputs: doc.audio.outputs.map(channelBlock) }
+				: { output: portRef(doc.audio.output) }),
 			bypass:
 				doc.audio.bypass === "none"
 					? "none"
