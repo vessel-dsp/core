@@ -49,6 +49,8 @@
 		"packages/player/**/*",
 		"tests/player/**/*",
 		"tests/simulation.test.ts",
+		"tests/multi-channel-audio.test.ts",
+		"tests/multi-output.test.ts",
 		"tests/temperature-parity.test.ts",
 		"tests/diptrace-taper-convention.test.ts",
 		"tests/formats/diptrace/merge-tone.test.ts"
