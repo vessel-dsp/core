@@ -216,6 +216,53 @@ export class RuntimeNode implements ChainNode {
 		return base;
 	}
 
+	/** How many input jacks the program declares: 1 for a pedal that declares no list. */
+	get inputChannelCount(): number {
+		return this.program.inputChannels?.length ?? 1;
+	}
+
+	/**
+	 * One block of a pedal with several input jacks: `inputs[c]` drives input channel `c`, in the order
+	 * the program declares them (`program.inputChannels`). Bypassed, the first input passes through,
+	 * since a bypassed pedal is the wire from its first jack. A wrong number of buffers throws.
+	 *
+	 * Several inputs render only at oversample 1 (the reference runtime interpolates one signal on the
+	 * other paths), so a node prepared at another factor refuses rather than render one input and
+	 * drop the rest.
+	 */
+	processMulti(
+		inputs: ReadonlyArray<Float64Array | Float32Array>,
+	): Float64Array {
+		const first = inputs[0];
+		const length = first?.length ?? 0;
+		const inputs64 = inputs.map((i) =>
+			i instanceof Float64Array ? i : new Float64Array(i),
+		);
+		if (this.bypassed) {
+			return new Float64Array(inputs64[0] ?? length);
+		}
+		if (this.oversample !== 1) {
+			throw new Error(
+				`processMulti: several inputs render only at oversample 1, and this node is prepared at ${this.oversample}`,
+			);
+		}
+		const wet = new Float64Array(length);
+		this.runtime.processBlockMulti(inputs64, [wet]);
+
+		if (this.mix >= 0.999) {
+			return wet;
+		}
+
+		const output = new Float64Array(length);
+		const wetMix = this.mix;
+		const dryMix = 1.0 - wetMix;
+		const dry = inputs64[0];
+		for (let i = 0; i < length; i++) {
+			output[i] = dryMix * (dry?.[i] ?? 0) + wetMix * (wet[i] ?? 0);
+		}
+		return output;
+	}
+
 	process(input: Float64Array | Float32Array): Float64Array {
 		const length = input.length;
 		const input64 =
