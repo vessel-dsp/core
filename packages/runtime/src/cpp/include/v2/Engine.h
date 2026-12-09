@@ -576,6 +576,22 @@ public:
 
     double processSample(double inputSample);
     void processBlock(const float* input, float* output, size_t numFrames);
+    /**
+     * Render a MULTI-CHANNEL program: `inputs[c]` is input channel `c`'s time series
+     * (each `numFrames` long) and `output` receives the single output channel. Each
+     * channel's current sample is staged into `inputValues_` before the host sample is
+     * solved, so an `input-source` stamp carrying a `channel` reads its own channel while
+     * a stamp without one (every single-input program) reads the scalar `inputs[0]` --
+     * a one-channel program rendered here is bit-identical to `processBlock`.
+     *
+     * Throws unless the engine is on the held path (`oversample: 1` with a trapezoid
+     * integrator, or an "auto" that resolved to trapezoid): per-channel resampling and
+     * Lobatto are NOT implemented, and silently rendering one channel instead of all of
+     * them is worse than refusing. `inputChannelCount()` reports how many input channels
+     * the loaded program declares.
+     */
+    void processBlockMulti(const std::vector<std::vector<float>>& inputs, size_t numChannels, size_t numFrames, float* output);
+    size_t inputChannelCount() const { return inputChannelCount_; }
 
     // Telemetry & state inspection
     const Program& program() const { return program_; }
@@ -793,6 +809,16 @@ private:
     std::vector<BlockSnapshot> rescueSnapshots_;
     /** The previous host sample's input, for the sub-step source ramp. */
     double lastHostInput_ = 0.0;
+    /**
+     * Per-input-channel values for the sample being solved, indexed by the input-source
+     * stamp's `channel`. Only read by an `input-source` stamp carrying a `channel` (a
+     * multi-channel program rendered through `processBlockMulti`); a single-input
+     * program's stamp carries none and keeps reading the scalar `input`, so its render
+     * is bit-identical to one produced before multi-channel inputs existed.
+     */
+    std::vector<double> inputValues_;
+    /** How many input channels the loaded program declares (>= 1; sizes `inputValues_`). */
+    size_t inputChannelCount_ = 1;
     /** Telemetry: samples whose direct solve failed and a cut rescued, and sub-steps spent. */
     int64_t freeNewtonRescues_ = 0;
     int32_t lastRescueIterations_ = 0;

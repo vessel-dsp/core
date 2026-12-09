@@ -1465,6 +1465,22 @@ bool Engine::loadProgram(Program program, std::string* error) {
         controlPositions_[ctrl.id] = ctrl.defaultPosition;
     }
 
+    // Size the per-channel input staging to the program's input-source stamps: the
+    // highest `channel` any input-source carries, plus one (at least one channel). A
+    // single-input program's stamps carry no `channel`, so this stays 1 and the stamps
+    // keep reading the scalar `input` -- the render is bit-identical to before.
+    size_t maxInputChannel = 0;
+    for (const auto& block : program_.blocks) {
+        if (block.kind != BlockKind::Mna) continue;
+        for (const auto& stamp : block.stamps) {
+            if (stamp.kind == StampKind::InputSource && stamp.inputChannel >= 0) {
+                maxInputChannel = std::max(maxInputChannel, static_cast<size_t>(stamp.inputChannel) + 1);
+            }
+        }
+    }
+    inputChannelCount_ = std::max<size_t>(1, maxInputChannel);
+    inputValues_.assign(inputChannelCount_, 0.0);
+
     prepared_ = false;
     return true;
 }
@@ -2102,7 +2118,15 @@ void Engine::prepareResolved(const EngineOptions& options) {
             } else if (st.kind == StampKind::Inductor) {
                 scratch.fastSampleInds.push_back({st.a, st.b, st.stateIndex, st.henries, dt / (2.0 * st.henries)});
             } else if (st.kind == StampKind::InputSource) {
-                scratch.fastSampleInputRows.push_back(block.nodeCount + st.sourceIndex);
+                // A multi-channel stamp reads inputValues_[channel] per sample, which
+                // this precomputed fast path cannot feed from a single scalar; fall back
+                // to the full applyStamp path for the block. A one-input stamp carries no
+                // `channel` and keeps the fast path exactly as before.
+                if (st.inputChannel >= 0) {
+                    scratch.fastSampleEligible = false;
+                } else {
+                    scratch.fastSampleInputRows.push_back(block.nodeCount + st.sourceIndex);
+                }
             } else {
                 scratch.fastSampleEligible = false;
             }
@@ -5252,7 +5276,16 @@ void Engine::applyStamp(
             matrix[row * size + node] = 1.0;
             matrix[node * size + row] = 1.0;
             matrix[row * size + row] = -options_.inputSourceOhms;
-            rhs[row] = input;
+            // A stamp carrying a `channel` (a multi-channel program) reads its own
+            // channel's staged sample; a stamp without one (every pre-existing
+            // single-input program) reads the scalar `input` it has always read, so
+            // its render is bit-for-bit unchanged. `inputValues_` is sized to the
+            // highest channel any input-source carries, so the bounds guard is a
+            // belt-and-braces clamp that never fires for a compiler-emitted program.
+            rhs[row] = (stamp.inputChannel >= 0 &&
+                        stamp.inputChannel < static_cast<int32_t>(inputValues_.size()))
+                ? inputValues_[static_cast<size_t>(stamp.inputChannel)]
+                : input;
             break;
         }
 
@@ -8369,7 +8402,15 @@ void Engine::prepareLobatto() {
         for (int32_t sIdx : lob.plainSampleStamps) {
             const auto& st = block.stamps[static_cast<size_t>(sIdx)];
             if (st.kind == StampKind::InputSource) {
-                lob.fastInputRows.push_back(block.nodeCount + st.sourceIndex);
+                // Same rule as the trapezoid fast path: a multi-channel stamp reads
+                // inputValues_[channel], which this precomputed path cannot feed from a
+                // single scalar, so a block carrying one falls back to the full
+                // applyStamp path. A one-input stamp keeps the fast path unchanged.
+                if (st.inputChannel >= 0) {
+                    lob.fastMatrixEligible = false;
+                } else {
+                    lob.fastInputRows.push_back(block.nodeCount + st.sourceIndex);
+                }
             } else {
                 lob.fastMatrixEligible = false;
             }
@@ -8904,6 +8945,37 @@ void Engine::processBlock(const float* input, float* output, size_t numFrames) {
         double in = input ? static_cast<double>(input[i]) : 0.0;
         double out = processSample(in);
         output[i] = static_cast<float>(out);
+    }
+}
+
+void Engine::processBlockMulti(const std::vector<std::vector<float>>& inputs, size_t numChannels, size_t numFrames, float* output) {
+    // Multi-channel rendering is correct ONLY on the held path. Per-channel resampling
+    // and per-channel Lobatto would mean duplicating the whole half-band cascade /
+    // staged-matrix machinery per input channel; that is not implemented, and rendering
+    // one channel and calling it multi-channel is worse than refusing -- so refuse the
+    // unsupported combination loudly instead of silently dropping channels.
+    if (!prepared_) {
+        throw std::runtime_error("processBlockMulti: prepare(sampleRate) was never called");
+    }
+    if (!lobatto_.empty() || !resampleUp_.empty()) {
+        throw std::runtime_error(
+            "processBlockMulti: multi-channel rendering requires the held path "
+            "(oversample 1 with a trapezoid integrator, or an \"auto\" that resolved to "
+            "trapezoid); per-channel resampling and Lobatto are not implemented");
+    }
+    const size_t channels = (numChannels < inputs.size()) ? numChannels : inputs.size();
+    for (size_t i = 0; i < numFrames; ++i) {
+        // Stage this host sample's per-channel values so each input-source stamp that
+        // carries a `channel` reads its own channel. A one-channel program has a single
+        // input-source stamp with NO `channel`, so it reads the scalar `inputs[0][i]`
+        // below -- bit-identical to processBlock. A channel buffer shorter than the block
+        // reads 0, the same `?? 0` the reference applies to a missing sample.
+        const size_t toStage = (channels < inputValues_.size()) ? channels : inputValues_.size();
+        for (size_t c = 0; c < toStage; ++c) {
+            inputValues_[c] = (i < inputs[c].size()) ? static_cast<double>(inputs[c][i]) : 0.0;
+        }
+        const double scalar = (inputs.empty() || i >= inputs[0].size()) ? 0.0 : static_cast<double>(inputs[0][i]);
+        output[i] = static_cast<float>(processSample(scalar));
     }
 }
 
