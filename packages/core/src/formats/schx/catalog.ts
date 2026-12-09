@@ -677,12 +677,15 @@ const BY_SHORT_TYPE = new Map<string, SchxComponentDef>(
 	SCHX_CATALOG_DEFS.map((d) => [d.shortType, d]),
 );
 const BY_KIND = new Map<ComponentKind, SchxComponentDef>(
-	SCHX_CATALOG_DEFS.reduce<Array<[ComponentKind, SchxComponentDef]>>((acc, def) => {
-		if (!acc.some(([k]) => k === def.kind)) {
-			acc.push([def.kind, def]);
-		}
-		return acc;
-	}, []),
+	SCHX_CATALOG_DEFS.reduce<Array<[ComponentKind, SchxComponentDef]>>(
+		(acc, def) => {
+			if (!acc.some(([k]) => k === def.kind)) {
+				acc.push([def.kind, def]);
+			}
+			return acc;
+		},
+		[],
+	),
 );
 
 export function shortenSchxType(fullType: string): string {

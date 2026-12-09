@@ -750,12 +750,15 @@ describe("applyDocumentCommand", () => {
 			"Circuit.NpnBjt, Circuit",
 			"Circuit.PnpBjt, Circuit",
 		]) {
-			const next = applyDocumentCommand({ ...EMPTY_DOCUMENT }, {
-				type: "add-component",
-				kind: "bjt",
-				origin: { x: 0, y: 0 },
-				...(sourceTypeName === undefined ? {} : { sourceTypeName }),
-			});
+			const next = applyDocumentCommand(
+				{ ...EMPTY_DOCUMENT },
+				{
+					type: "add-component",
+					kind: "bjt",
+					origin: { x: 0, y: 0 },
+					...(sourceTypeName === undefined ? {} : { sourceTypeName }),
+				},
+			);
 			const q = next.components[0]!;
 			expect(q.kind).toBe("bjt");
 			expect(q.terminals.map((t) => [t.name, t.role])).toEqual([
@@ -767,11 +770,14 @@ describe("applyDocumentCommand", () => {
 	});
 
 	test("add-component then move-component keeps the BJT's terminal roles", () => {
-		const added = applyDocumentCommand({ ...EMPTY_DOCUMENT }, {
-			type: "add-component",
-			kind: "bjt",
-			origin: { x: 0, y: 0 },
-		});
+		const added = applyDocumentCommand(
+			{ ...EMPTY_DOCUMENT },
+			{
+				type: "add-component",
+				kind: "bjt",
+				origin: { x: 0, y: 0 },
+			},
+		);
 		const moved = applyDocumentCommand(added, {
 			type: "move-component",
 			componentId: added.components[0]!.id,
