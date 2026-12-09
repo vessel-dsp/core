@@ -118,4 +118,19 @@ describe("tidyDocumentLayout", () => {
 			}
 		}
 	});
+
+	test("tidying keeps each terminal's role", () => {
+		const a = component("A", { x: 0, y: 0 });
+		const b = {
+			...component("B", { x: 10, y: 0 }),
+			terminals: [
+				{ name: "a", role: "end", position: { x: 10, y: -20 } },
+				{ name: "b", role: "end", position: { x: 10, y: 20 } },
+			],
+		} satisfies Component;
+		const next = tidyDocumentLayout({ ...EMPTY_DOCUMENT, components: [a, b] });
+		const moved = next.components.find((c) => c.id === "B");
+		expect(moved?.origin).not.toEqual({ x: 10, y: 0 });
+		expect(moved?.terminals.map((t) => t.role)).toEqual(["end", "end"]);
+	});
 });

@@ -224,6 +224,28 @@ describe("applyDocumentCommand", () => {
 		expect(moved.terminals[1]?.position).toEqual({ x: 50, y: 50 });
 	});
 
+	test("move-component keeps each terminal's role", () => {
+		const opamp: Component = {
+			...makeComponent("U1", "opamp"),
+			terminals: [
+				{ name: "in+", role: "nonInverting", position: { x: -20, y: 10 } },
+				{ name: "in-", role: "inverting", position: { x: -20, y: -10 } },
+				{ name: "out", role: "output", position: { x: 20, y: 0 } },
+			],
+		};
+		const doc = { ...EMPTY_DOCUMENT, components: [opamp] };
+		const next = applyDocumentCommand(doc, {
+			type: "move-component",
+			componentId: "U1",
+			origin: { x: 40, y: 20 },
+		});
+		expect(next.components[0]?.terminals).toEqual([
+			{ name: "in+", role: "nonInverting", position: { x: 20, y: 30 } },
+			{ name: "in-", role: "inverting", position: { x: 20, y: 10 } },
+			{ name: "out", role: "output", position: { x: 60, y: 20 } },
+		]);
+	});
+
 	test("move-component returns same reference when target equals current origin", () => {
 		const doc = {
 			...EMPTY_DOCUMENT,

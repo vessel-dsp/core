@@ -123,8 +123,10 @@ function moveComponent(
 		if (c.id !== componentId) {
 			return c;
 		}
+		// Spread the terminal: it carries a `role` (and more) that a move must not drop, or a
+		// document that compiled before the move no longer does.
 		const terminals = c.terminals.map((t) => ({
-			name: t.name,
+			...t,
 			position: terminalMoves.get(pointKey(t.position)) ?? {
 				x: t.position.x + dx,
 				y: t.position.y + dy,

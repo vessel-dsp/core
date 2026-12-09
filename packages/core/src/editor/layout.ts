@@ -147,7 +147,7 @@ function moveComponents(
 		const terminals = component.terminals.map((terminal) => {
 			const moved = shiftPoint(terminal.position, dx, dy);
 			terminalMoves.set(pointKey(terminal.position), moved);
-			return { name: terminal.name, position: moved };
+			return { ...terminal, position: moved };
 		});
 		return { ...component, origin, terminals };
 	});
