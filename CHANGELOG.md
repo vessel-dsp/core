@@ -1,5 +1,9 @@
 # Changelog
 
+## compiler 0.26.1 / runtime 0.24.1 / chain 0.1.52 / player 0.2.50
+
+**The Belton BTDR-3 reverb brick compiles (compiler 0.26.1; runtime, chain and player re-pin; core 0.21.0 unchanged).** `BTDR-3`, `BTDR-3H` and `BTDR-3V` join the BTDR-2 entry, so a circuit with the 10-pin brick is no longer `unsupported`. The Belton BTDR-3 datasheet gives pins 1 to 6 as the BTDR-2's (+5 V, power ground, input, signal ground, outputs 2 and 1) with the same supply, gain, impedances and input limit, and four decay-pot pins (7 to 10, "adjustable via 2 external resistors or 1 dual pot") with no decay time and no resistance-to-decay curve. **The model reads only the audio pins: the decay stays at the medium figure whatever the pot does.** BTDR-1 is still not registered. No existing program changes.
+
 ## compiler 0.26.0 / runtime 0.24.0 / chain 0.1.51 / player 0.2.49
 
 **A pedal with several audio inputs and outputs renders all of them (compiler 0.26.0, runtime 0.24.0, chain 0.1.51; player 0.2.49 re-pins; core 0.21.0 unchanged).** The `.vdsp` `audio.inputs` and `audio.outputs` lists were already in the format; now the engine honours them. The compiled `Program` has `inputChannels` (each with its `sourceIndex`) and, only when the circuit declares two or more outputs, `outputChannels` whose entries carry the `blockId` and `row` the jack is read from. Both consoles take `processBlockMulti(inputs, outputs)`: one buffer per input and one per output (output 0 is the block's primary output, the others are read from the block's own solution), and both throw on a wrong channel or buffer count. The WASM console gains the exports `_v2_engine_get_output_buffer_for_channel` and `_v2_engine_get_output_channel_count`. `@vessel-dsp/chain`'s `RuntimeNode.processMulti` renders several inputs; it still renders only the first output, so a host that wants every output calls the runtime directly.
