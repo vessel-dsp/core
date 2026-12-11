@@ -194,6 +194,26 @@ describe("compile: refusal is a result, not an exception", () => {
 	});
 });
 
+describe("the Belton BTDR-3 brick resolves to the same reverb model as the BTDR-2", () => {
+	// The BTDR-3 datasheet gives the BTDR-2's pins 1 to 6, gain and impedances, and adds four
+	// decay-pot pins (7 to 10) that it gives no curve for, so the entry serves both families and
+	// reads only the audio pins. Every id must compile, to the same executed model as the BTDR-2.
+	const modelIds = (source: string) => executedModelIds(programFor(source, pedalPartCatalog));
+	it("compiles BTDR-3, BTDR-3H and BTDR-3V to the BTDR-2H's model", () => {
+		const expected = modelIds(beltonBrickReverb);
+		expect(expected.length).toBeGreaterThan(0);
+		for (const id of ["BTDR-3", "BTDR-3H", "BTDR-3V"]) {
+			expect(modelIds(beltonBrickReverb.replace(/BTDR-2H/g, id))).toEqual(expected);
+		}
+	});
+	it("does not take BTDR-1, which no datasheet was read for", () => {
+		const result = compile(beltonBrickReverb.replace(/BTDR-2H/g, "BTDR-1"), {
+			registry: pedalPartCatalog,
+		});
+		expect(result.status).toBe("unsupported");
+	});
+});
+
 describe("netlist and laws: the stages a consumer may call on their own", () => {
 	it("readNetlist yields devices on nodes the netlist owns, with ports among them", () => {
 		const netlist = readNetlist(resistorDivider);

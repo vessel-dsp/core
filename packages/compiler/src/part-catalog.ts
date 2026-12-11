@@ -3272,12 +3272,27 @@ const entries: readonly PartEntry[] = [
 	// that runs from 5 V -- a 4.86 V pin would otherwise be multiplied by the combs' ~68x DC
 	// gain. See `docs/troubleshootings/a-reverb-module-is-opened-silently-so-the-reverb-vanishes.md`.
 	//
-	// Registered for the BTDR-2 family only. BTDR-1 and BTDR-3 are different modules and this
-	// datasheet does not cover them.
+	// **BTDR-3 (added with the Madbean Ping).** The Belton BTDR-3 datasheet (the 3-page "DIGI-LOG
+	// REVERB MODULE (BTDR-3)", belton.co.kr `downfile.php?seq=15`, read 2026-12-11) gives the same
+	// supply (5 V, 60 mA typ), -3 dB gain per output, 10 kOhm input, 220 Ohm output and 1.5 V peak
+	// input limit as the BTDR-2, and a ten-pin pinout: 1 +5V, 2 Power GND, 3 Input, 4 Signal GND,
+	// 5 Output 2, 6 Output 1, 7 Pot 1A, 8 Pot 1B, 9 Pot 2A, 10 Pot 2B (pins 2 and 4 internally
+	// connected). Pins 1-6 are the BTDR-2's, so the same entry serves it. **Pins 7-10 are the
+	// decay ("depth") control, "adjustable via 2 external resistors or 1 dual pot", designed for
+	// 10 kOhm; the datasheet gives no decay time and no resistance-to-decay curve, so this model
+	// does not read them: the decay stays the medium figure above whatever the pot does.** A pedal
+	// that turns the Room pot hears nothing change in the simulation. The ordering code names the
+	// decay letters (S/M/L) only for BTDR-1 and 2, so a BTDR-3 has no variant to pick.
+	//
+	// Registered for the BTDR-2 and BTDR-3 families. BTDR-1 is a different module and no
+	// datasheet for it was read.
 	{
 		"partIds": [
 			"BTDR-2H",
-			"BTDR-2"
+			"BTDR-2",
+			"BTDR-3H",
+			"BTDR-3V",
+			"BTDR-3"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [],
