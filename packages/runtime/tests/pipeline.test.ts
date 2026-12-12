@@ -5635,7 +5635,7 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 			(macro as Extract<Block, { kind: "macro" } | { kind: "composed" }>)
 				.parameters.decaySeconds,
 		).toBe(2.5);
-		expect((macro as Extract<Block, { kind: "macro" } | { kind: "composed" }>).parameters.outputGain).toBe(0.9205);
+		expect((macro as Extract<Block, { kind: "macro" } | { kind: "composed" }>).parameters.outputGain).toBe(0.2389);
 		// Scheduled, not merely present: `order` holds block ids, and a macro missing from it
 		// executes never.
 		expect(program.order).toContain((macro as Extract<Block, { kind: "macro" } | { kind: "composed" }>).id);
@@ -5647,8 +5647,9 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		const halfSecondLater = windowRms(rendered, 0.5);
 		// A dry shell would be silent the sample after the burst ends. This one is not: half a
 		// second later it is still at 2.9e-2, some 30 dB above anything called inaudible.
-		expect(atStop).toBeGreaterThan(1e-2);
-		expect(halfSecondLater).toBeGreaterThan(1e-2);
+		// (Thresholds were 1e-2 at outputGain 0.9205; scaled by the 0.2389 / 0.9205 recalibration.)
+		expect(atStop).toBeGreaterThan(2e-3);
+		expect(halfSecondLater).toBeGreaterThan(2e-3);
 		// And it is a tail, not a hung oscillator: it decays.
 		expect(halfSecondLater).toBeLessThan(atStop);
 	});
@@ -5678,7 +5679,7 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		// runtime folded gain into the comb feedback, halving it would shorten the tail too.
 		const datasheet = renderBurstAndTail(compileReverb());
 		const halved = renderBurstAndTail(
-			compileReverb({ outputGain: 0.9205 / 2 }),
+			compileReverb({ outputGain: 0.2389 / 2 }),
 		);
 		expect(windowRms(halved, 0) / windowRms(datasheet, 0)).toBeCloseTo(0.5, 4);
 		const decayDb = (rendered: Float64Array): number =>
@@ -5751,6 +5752,38 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		return result.program;
 	};
 
+	it("has the datasheet's -3 dB voltage gain for broadband input", () => {
+		// **What this pins.** The datasheet's "voltage gain -3 dB each output" is a level
+		// statement, and a sine cannot read it: four combs ring on a tone, so one frequency reads
+		// +10 dB and the next -25 dB. Broadband noise through the whole network reads the gain
+		// the way the datasheet means it. The calibration was first made this way (2026-08-28,
+		// -3.00 dB) and nothing held it: it had drifted to about +8 dB by 2026-12-12 without a
+		// test failing, because the other tests here pin decay and ratios of `outputGain`.
+		//
+		// The shell is the DC-coupled one (pin 3 sees the jack, no divider), so the output
+		// reads the module's own gain less the 220R / 10k output divider (-0.19 dB).
+		const program = compileFixture(dcCoupledBrick);
+		const seconds = 12;
+		const length = Math.round(seconds * RATE);
+		let state = 12_345;
+		const input = new Float64Array(length);
+		for (let index = 0; index < length; index += 1) {
+			state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+			input[index] = 0.1 * (state / 2 ** 32 - 0.5);
+		}
+		const runtime = new ReferenceRuntime(program);
+		runtime.prepare(RATE, TRAPEZOID);
+		const rendered = runtime.process(input);
+		const from = 4 * RATE;
+		const gainDb =
+			20 *
+			Math.log10(
+				windowAcRms(rendered, from, length) / windowAcRms(input, from, length),
+			);
+		const outputDividerDb = 20 * Math.log10(10_000 / 10_220);
+		expect(Math.abs(gainDb - outputDividerDb - -3)).toBeLessThan(0.5);
+	}, 60_000);
+
 	it("rejects DC at its input pin instead of multiplying it by the combs", () => {
 		// **The defect this pins, measured on the unfixed model** (compiler 0.23.8 /
 		// runtime 0.20.10, this same circuit and drive): the four combs feed back through
@@ -5788,10 +5821,13 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		// Measured after the fix: 0.5558796 V (-0.011 dB), 0.2008563 V (+0.001 dB) and
 		// 0.1034643 V (+0.003 dB).
 		const program = compileFixture(dcCoupledBrick);
+		// Those levels were taken at outputGain 0.9205; the catalog's is 0.2389 since the
+		// -3 dB recalibration, and a gain is linear, so the reference scales with it.
+		const recalibration = 0.2389 / 0.9205;
 		const before: Readonly<Record<number, number>> = {
-			82: 0.5565715,
-			220: 0.2008426,
-			1000: 0.1034317,
+			82: 0.5565715 * recalibration,
+			220: 0.2008426 * recalibration,
+			1000: 0.1034317 * recalibration,
 		};
 		for (const hz of [82, 220, 1000]) {
 			const rendered = renderBrickInput(program, 0, hz, 0.15, 2);

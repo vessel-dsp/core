@@ -3255,7 +3255,13 @@ const entries: readonly PartEntry[] = [
 	// naming it here keeps the number visible and citable instead of hidden in a kernel. A packet
 	// that states its variant should override this rather than inherit it.
 	//
-	// `outputGain` is the datasheet's -3 dB as a ratio. `audioPortImpedanceOhms` are its stated
+	// `outputGain` is a CALIBRATION CONSTANT, not the ratio 10^(-3/20) = 0.708: it is the number that
+	// makes this Schroeder network's broadband (noise) voltage gain the datasheet's -3 dB. It was
+	// 0.9205 from 2026-08-28 (calibrated against the first kernel's -2.28 dB intrinsic gain) and had
+	// drifted to +8.7 dB by 2026-12-12 because later kernel changes moved the intrinsic gain and no
+	// test held the figure; it is 0.2389 since, and `pipeline.test.ts` ("has the datasheet's -3 dB
+	// voltage gain for broadband input") now fails when it moves. Recalibrate by running that test
+	// and scaling by the printed difference. `audioPortImpedanceOhms` are its stated
 	// Z_in and Z_out, so unlike the MN-series entries above this part needs no estimate: Belton
 	// published both.
 	//
@@ -3302,7 +3308,7 @@ const entries: readonly PartEntry[] = [
 				"modelId": "digital-reverb-module",
 				"parameters": {
 					"decaySeconds": 2.5,
-					"outputGain": 0.9205
+					"outputGain": 0.2389
 				},
 				"ports": {
 					"audioIn": [
