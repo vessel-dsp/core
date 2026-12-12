@@ -794,6 +794,15 @@ static PrimitiveOp parsePrimitiveOp(const JsonValue& obj, const std::string& blo
     op.line = obj.getString("line", "");
     op.index = obj.getInt("index", 0);
     op.decaySeconds = obj.getDouble("decaySeconds", 0.0);
+    const auto* decaySweepObj = obj.find("decaySweep");
+    if (decaySweepObj && decaySweepObj->isObject()) {
+        op.decayControl = decaySweepObj->getString("controlId");
+        op.decayMin = decaySweepObj->getDouble("min", 0.0);
+        op.decayMax = decaySweepObj->getDouble("max", 0.0);
+        if (op.decayControl.empty()) {
+            throw std::runtime_error("composed block \"" + blockId + "\" has a comb decay sweep naming no control");
+        }
+    }
     op.ratio = obj.getDouble("ratio", 0.0);
     op.out = obj.getInt("out", 0);
 

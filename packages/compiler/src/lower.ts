@@ -152,6 +152,9 @@ export function lowerRegion(
 				? { clockLawParams: macro.clockLawParams }
 				: {}),
 			clockControl: macro.clockControl ?? null,
+			...(macro.reverbDepth !== undefined && macro.reverbDepth !== null
+				? { reverbDepth: macro.reverbDepth }
+				: {}),
 			delayProvenance: macro.delayProvenance ?? null,
 			delayDeclaredReason: macro.delayDeclaredReason ?? null,
 			// A declared composition rides the macro road as far as composition; `couple.ts`

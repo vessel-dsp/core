@@ -1,6 +1,6 @@
 {
   "name": "@vessel-dsp/player",
-  "version": "0.2.51",
+  "version": "0.2.52",
   "description": "Embeddable HTML Custom Element (<vessel-player>) and Web Audio player for VesselDSP circuits, guitar profiling, NAM, and cabinet IRs.",
   "keywords": [
     "guitar-pedal",
@@ -63,10 +63,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@vessel-dsp/chain": "0.1.53",
-    "@vessel-dsp/compiler": "0.26.2",
+    "@vessel-dsp/chain": "0.1.54",
+    "@vessel-dsp/compiler": "0.27.0",
     "@vessel-dsp/core": "0.21.0",
-    "@vessel-dsp/runtime": "0.24.2"
+    "@vessel-dsp/runtime": "0.25.0"
   },
   "publishConfig": {
     "access": "public"

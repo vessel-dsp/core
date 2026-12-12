@@ -1791,6 +1791,7 @@ void Engine::prepareResolved(const EngineOptions& options) {
                     comb.buffer.assign(len, 0.0);
                     comb.index = 0;
                     comb.gain = reverbCombGain(seconds, op.decaySeconds);
+                    comb.seconds = seconds;
                     comb.dcPole = std::exp((-2.0 * M_PI * REVERB_DC_BLOCK_HZ) / composedRate());
                     filters.combs.push_back(std::move(comb));
                     } else if (op.op == PrimitiveOp::Op::Allpass) {
@@ -1946,6 +1947,7 @@ void Engine::prepareResolved(const EngineOptions& options) {
         scratch.composedLineMaps.clear();
         scratch.composedOpLines.clear();
         scratch.composedOpGateIdx.clear();
+        scratch.composedOpDecayIdx.clear();
         scratch.composedMixTermIdx.clear();
         scratch.composedFilterPtrs.clear();
         scratch.composedPitchPtrs.clear();
@@ -2415,6 +2417,7 @@ void Engine::prepareResolved(const EngineOptions& options) {
         scratch.composedLineMaps.assign(nPos, nullptr);
         scratch.composedOpLines.assign(nPos, {});
         scratch.composedOpGateIdx.assign(nPos, {});
+        scratch.composedOpDecayIdx.assign(nPos, {});
         scratch.composedMixTermIdx.assign(nPos, {});
         scratch.composedFilterPtrs.assign(nPos, nullptr);
         scratch.composedPitchPtrs.assign(nPos, nullptr);
@@ -2436,6 +2439,7 @@ void Engine::prepareResolved(const EngineOptions& options) {
             const auto& position = block.positions[posIdx];
             scratch.composedOpLines[posIdx].assign(position.ops.size(), nullptr);
             scratch.composedOpGateIdx[posIdx].assign(position.ops.size(), -1);
+            scratch.composedOpDecayIdx[posIdx].assign(position.ops.size(), -1);
             scratch.composedMixTermIdx[posIdx].assign(position.ops.size(), {});
             for (size_t oIdx = 0; oIdx < position.ops.size(); ++oIdx) {
                 const auto& op = position.ops[oIdx];
@@ -2484,6 +2488,11 @@ void Engine::prepareResolved(const EngineOptions& options) {
                     auto gIt = controlIndexByName_.find(op.gateControl);
                     scratch.composedOpGateIdx[posIdx][oIdx] =
                         (gIt != controlIndexByName_.end()) ? gIt->second : -1;
+                }
+                if (!op.decayControl.empty()) {
+                    auto dIt = controlIndexByName_.find(op.decayControl);
+                    scratch.composedOpDecayIdx[posIdx][oIdx] =
+                        (dIt != controlIndexByName_.end()) ? dIt->second : -1;
                 }
                 if (!op.terms.empty()) {
                     auto& termIdx = scratch.composedMixTermIdx[posIdx][oIdx];
@@ -7886,6 +7895,8 @@ void Engine::processComposedBlock(size_t blockIdx) {
         ? &scratch.composedOpLines[static_cast<size_t>(posIdx)] : nullptr;
     const std::vector<int32_t>* opGateIdx = (static_cast<size_t>(posIdx) < scratch.composedOpGateIdx.size())
         ? &scratch.composedOpGateIdx[static_cast<size_t>(posIdx)] : nullptr;
+    const std::vector<int32_t>* opDecayIdx = (static_cast<size_t>(posIdx) < scratch.composedOpDecayIdx.size())
+        ? &scratch.composedOpDecayIdx[static_cast<size_t>(posIdx)] : nullptr;
     const std::vector<std::vector<int32_t>>* mixTermIdx = (static_cast<size_t>(posIdx) < scratch.composedMixTermIdx.size())
         ? &scratch.composedMixTermIdx[static_cast<size_t>(posIdx)] : nullptr;
     auto readControlByIdx = [&](int32_t idx, const std::string& fallbackId) -> double {
@@ -8194,6 +8205,18 @@ void Engine::processComposedBlock(size_t blockIdx) {
             if (filterPtr == nullptr) return;
             if (op.index < 0 || op.index >= static_cast<int32_t>(filterPtr->combs.size())) return;
             auto& st = filterPtr->combs[op.index];
+            // A Depth knob sets this comb's decay. Re-derived only when the position has moved:
+            // it costs a pow, and the knob changes far slower than audio. Same reading as the TS
+            // console: the position through the control's own taper, spread across min..max.
+            if (!op.decayControl.empty()) {
+                int32_t decayIdx = (opDecayIdx != nullptr && oIdx < opDecayIdx->size()) ? (*opDecayIdx)[oIdx] : -1;
+                double position = readControlByIdx(decayIdx, op.decayControl);
+                if (position != st.depthPosition) {
+                    st.depthPosition = position;
+                    double decay = op.decayMin + controlTaperFraction(taperOf(decayIdx), tableOf(decayIdx), position) * (op.decayMax - op.decayMin);
+                    st.gain = reverbCombGain(st.seconds, decay);
+                }
+            }
             // The tank's input coupling, as in the TS console: a 5 V brick
             // cannot carry a steady DC level into its echo memory, where it
             // would be multiplied by 1 / (1 - gain).

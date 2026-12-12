@@ -3,6 +3,7 @@
 #include "v2/GeneratedKernels.h"
 #include "v2/Program.h"
 #include "v2/Resample.h"
+#include <limits>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -157,6 +158,10 @@ struct ComposedComb {
     double dcY1 = 0.0;
     double dcPole = 0.0;
     bool primed = false;
+    // This comb's own delay, and the knob position its gain was last set for (a comb whose
+    // decay a Depth knob sweeps re-derives its gain only when the position moves).
+    double seconds = 0.0;
+    double depthPosition = std::numeric_limits<double>::quiet_NaN();
 };
 struct ComposedAllpass {
     std::vector<double> buffer;
@@ -377,6 +382,7 @@ struct BlockScratch {
     std::vector<std::unordered_map<std::string, ComposedLine>*> composedLineMaps;
     std::vector<std::vector<ComposedLine*>> composedOpLines;
     std::vector<std::vector<int32_t>> composedOpGateIdx;
+    std::vector<std::vector<int32_t>> composedOpDecayIdx;
     std::vector<std::vector<std::vector<int32_t>>> composedMixTermIdx;
     std::vector<ComposedFilter*> composedFilterPtrs;
     std::vector<std::unordered_map<int32_t, ComposedPitch>*> composedPitchPtrs;

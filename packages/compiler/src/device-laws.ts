@@ -18,6 +18,7 @@
 
 import { resolveCd4046Timing } from "./cd4046";
 import { resolveNe555Pins } from "./ne555";
+import { deriveReverbDepthSweeps } from "./reverb-depth";
 import { checkDeclaredProgram } from "./declared-program";
 import {
 	bjtPartRegisteredAsSections,
@@ -67,6 +68,7 @@ import type { JunctionMaterial } from "./registry-data/schema";
 import { GROUND } from "./types";
 import { LED_COLOUR_RECORD_ID } from "./registry-data/led";
 import type {
+	ComposedGainSweep,
 	ComposedLineSweep,
 	Block,
 	ControlId,
@@ -1924,6 +1926,16 @@ function resolveMacroInner(
 		}
 	}
 
+	// The BTDR-3's Depth gangs, when a pot sits across pins 7-8 or 9-10. Only a reverb module
+	// reads them, and only when the document wired them, so every other program is unchanged.
+	let reverbDepth: readonly (ComposedGainSweep | null)[] | null = null;
+	if (macro.modelId === "digital-reverb-module" && netlist !== undefined) {
+		const sweeps = deriveReverbDepthSweeps(device, netlist);
+		if (sweeps.some((sweep) => sweep !== null)) {
+			reverbDepth = sweeps;
+		}
+	}
+
 	const needsDelayTime =
 		macro.modelId === "bucket-brigade-delay-line" ||
 		macro.modelId === "digital-delay-line";
@@ -1961,6 +1973,7 @@ function resolveMacroInner(
 			...clockLawFields,
 			...clockedLineFields,
 			clockControl,
+			...(reverbDepth !== null ? { reverbDepth } : {}),
 			delayProvenance,
 			delayDeclaredReason:
 				delayProvenance === "derived" || delayProvenance === "pin-current"
@@ -5488,6 +5501,20 @@ export function decomposeDigitalReverbModule(
 	}
 	const decaySeconds = block.parameters.decaySeconds ?? 0;
 	const outputGain = block.parameters.outputGain ?? 1;
+	// A Depth gang drives two of the four combs (0-1 and 2-3); a gang with no pot leaves its
+	// combs on the entry's fixed decay.
+	const depth = block.reverbDepth ?? null;
+	const combOp = (index: number) => {
+		const sweep = depth?.[index >> 1] ?? null;
+		return {
+			op: "comb" as const,
+			index,
+			decaySeconds: sweep === null ? decaySeconds : sweep.min,
+			...(sweep === null ? {} : { decaySweep: sweep }),
+			input: { kind: "input" as const },
+			out: index,
+		};
+	};
 	return {
 		kind: "composed",
 		modelSource: "registry",
@@ -5505,10 +5532,10 @@ export function decomposeDigitalReverbModule(
 			{
 				id: "default",
 			ops: [
-				{ op: "comb", index: 0, decaySeconds, input: { kind: "input" }, out: 0 },
-				{ op: "comb", index: 1, decaySeconds, input: { kind: "input" }, out: 1 },
-				{ op: "comb", index: 2, decaySeconds, input: { kind: "input" }, out: 2 },
-				{ op: "comb", index: 3, decaySeconds, input: { kind: "input" }, out: 3 },
+				combOp(0),
+				combOp(1),
+				combOp(2),
+				combOp(3),
 				{
 					op: "mix",
 					terms: [

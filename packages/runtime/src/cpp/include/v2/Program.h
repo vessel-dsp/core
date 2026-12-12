@@ -595,6 +595,11 @@ struct PrimitiveOp {
     int32_t out = 0;
     int32_t index = 0;
     double decaySeconds = 0.0;
+    /** A knob that sweeps a comb's decay (the BTDR-3's Depth pot): `decayMin` seconds at the
+     *  control's taper fraction 0, `decayMax` at 1. Empty means fixed at `decaySeconds`. */
+    std::string decayControl;
+    double decayMin = 0.0;
+    double decayMax = 0.0;
     double ratio = 1.0;
     /** Open-OX2 law constants carried by a `clock-law` length mode. */
     double clockLawROhms = 0.0;

@@ -1856,6 +1856,13 @@ export type MacroModel = {
 	 */
 	readonly clockControl?: MacroClockControl | null;
 	/**
+	 * The BTDR-3's Depth ("Room") gangs, one entry per pin pair: the control that moves the
+	 * resistance across it and the decay (seconds) at the control's taper fraction 0 and 1, or
+	 * null when no pot sits across that pair. Absent unless the part is a reverb module.
+	 * See `reverb-depth.ts` for what is the datasheet's and what is chosen.
+	 */
+	readonly reverbDepth?: readonly (ComposedGainSweep | null)[] | null;
+	/**
 	 * The VCO pin a fixed-function clocked line holds, and the chip terminal it holds it
 	 * against (the part's own analog ground), resolved from the registry entry's
 	 * `clockedLine` declaration. The pin itself is the `parameter` terminal; what this adds
@@ -2980,6 +2987,8 @@ export type Block =
 			 */
 			readonly modulation?: ModulationPort | null;
 			readonly clockControl?: MacroClockControl | null;
+			/** See `MacroModel.reverbDepth`; the reverb decomposition reads it. */
+			readonly reverbDepth?: readonly (ComposedGainSweep | null)[] | null;
 			/**
 			 * The pin-current port: which solved block owns the stamp that holds the VCO pin,
 			 * and the row of that source's branch current in the block's solution. Set by
@@ -3387,6 +3396,12 @@ export type PrimitiveOp =
 			readonly op: "comb";
 			readonly index: number;
 			readonly decaySeconds: number;
+			/**
+			 * A knob that sweeps this comb's decay: `min` seconds at the control's taper fraction 0,
+			 * `max` at 1, read through the control's own taper. **Absent means fixed** at
+			 * `decaySeconds`, which is every program that has no Depth pot, so those are unchanged.
+			 */
+			readonly decaySweep?: ComposedGainSweep;
 			readonly input: ComposedSource;
 			readonly out: number;
 	  }

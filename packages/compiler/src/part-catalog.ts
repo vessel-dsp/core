@@ -3285,9 +3285,12 @@ const entries: readonly PartEntry[] = [
 	// 5 Output 2, 6 Output 1, 7 Pot 1A, 8 Pot 1B, 9 Pot 2A, 10 Pot 2B (pins 2 and 4 internally
 	// connected). Pins 1-6 are the BTDR-2's, so the same entry serves it. **Pins 7-10 are the
 	// decay ("depth") control, "adjustable via 2 external resistors or 1 dual pot", designed for
-	// 10 kOhm; the datasheet gives no decay time and no resistance-to-decay curve, so this model
-	// does not read them: the decay stays the medium figure above whatever the pot does.** A pedal
-	// that turns the Room pot hears nothing change in the simulation. The ordering code names the
+	// 10 kOhm; the datasheet gives no decay time and no resistance-to-decay curve.** Since
+	// 2026-12-12 a pot (or rheostat) wired across pins 7-8 and/or 9-10 sweeps the decay of two of
+	// the four combs per gang (`reverb-depth.ts`, which says which numbers are a builder's blog
+	// and builder reports and which are this model's choice: 0.5 s at no resistance to 3.2 s at
+	// 10 kOhm, longer with more resistance). A pin pair with nothing across it keeps the medium
+	// figure above, and so does a BTDR-2, which has no such pins. The ordering code names the
 	// decay letters (S/M/L) only for BTDR-1 and 2, so a BTDR-3 has no variant to pick.
 	//
 	// Registered for the BTDR-2 and BTDR-3 families. BTDR-1 is a different module and no

@@ -167,6 +167,21 @@ export function findInertControls(
  * Neither changes the conductance matrix, so every structural test in this file calls them
  * dead. They are not: the control reaches the program by another road.
  */
+/** The controls a composed block's comb decays are swept by (the BTDR-3's Depth pot). */
+function combDecayControls(block: { readonly kind: string }): readonly ControlId[] {
+	if (block.kind !== "composed") return [];
+	const composed = block as Extract<Program["blocks"][number], { kind: "composed" }>;
+	const ids: ControlId[] = [];
+	for (const position of composed.positions) {
+		for (const op of position.ops) {
+			if (op.op === "comb" && op.decaySweep !== undefined) {
+				ids.push(op.decaySweep.controlId);
+			}
+		}
+	}
+	return ids;
+}
+
 function controlsReadThroughPorts(program: Program): ReadonlySet<ControlId> {
 	const ported = new Set<ControlId>();
 	for (const block of program.blocks) {
@@ -188,6 +203,9 @@ function controlsReadThroughPorts(program: Program): ReadonlySet<ControlId> {
 		if (block.kind === "composed") {
 			for (const position of block.positions) {
 				for (const op of position.ops) {
+					if (op.op === "comb" && op.decaySweep !== undefined) {
+						ported.add(op.decaySweep.controlId);
+					}
 					if (op.op !== "mix") continue;
 					for (const term of op.terms) {
 						if (term.sweep !== undefined) ported.add(term.sweep.controlId);
@@ -212,6 +230,12 @@ function controlsOnlyInUnscheduledBlocks(
 				stampedAnywhere.add(controlId);
 				if (scheduled.has(block.id)) {
 					stampedInScheduled.add(controlId);
+				}
+			}
+			for (const depthControl of combDecayControls(block)) {
+				stampedAnywhere.add(depthControl);
+				if (scheduled.has(block.id)) {
+					stampedInScheduled.add(depthControl);
 				}
 			}
 			continue;
@@ -252,6 +276,9 @@ function controlsInScheduledBlocks(
 			const controlId = block.clockControl?.controlId;
 			if (controlId !== undefined) {
 				inScheduled.add(controlId);
+			}
+			for (const depthControl of combDecayControls(block)) {
+				inScheduled.add(depthControl);
 			}
 			continue;
 		}

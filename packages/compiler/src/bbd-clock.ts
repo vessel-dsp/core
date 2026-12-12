@@ -423,7 +423,7 @@ const PASSIVE_HOP_KINDS: ReadonlySet<DeviceKind> = new Set<DeviceKind>([
 	"rheostat",
 ]);
 
-const TIMING_RESISTANCE_KINDS: ReadonlySet<DeviceKind> = new Set<DeviceKind>([
+export const TIMING_RESISTANCE_KINDS: ReadonlySet<DeviceKind> = new Set<DeviceKind>([
 	"resistor",
 	"potentiometer",
 	"rheostat",
@@ -818,7 +818,7 @@ function resolveMn310xPins(
  *
  * Returns null when the two nodes are not resistively connected, which is a refusal, not a zero.
  */
-function resistanceBetween(
+export function resistanceBetween(
 	devices: readonly Device[],
 	from: NodeId,
 	to: NodeId,

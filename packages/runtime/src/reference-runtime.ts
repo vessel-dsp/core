@@ -2059,6 +2059,9 @@ export class ReferenceRuntime {
 				dcY1: number;
 				dcPole: number;
 				primed: boolean;
+				/** Seconds of this comb's own delay, and the knob position its gain was last set for. */
+				seconds: number;
+				depthPosition: number;
 			}[];
 			allpasses: { buffer: Float64Array; index: number }[];
 		}
@@ -3177,6 +3180,8 @@ export class ReferenceRuntime {
 						dcY1: number;
 						dcPole: number;
 						primed: boolean;
+						seconds: number;
+						depthPosition: number;
 					}[] = [];
 					const allpasses: { buffer: Float64Array; index: number }[] = [];
 					for (const op of program.ops) {
@@ -3203,6 +3208,8 @@ export class ReferenceRuntime {
 									(-2 * Math.PI * REVERB_DC_BLOCK_HZ) / composedHz,
 								),
 								primed: false,
+								seconds,
+								depthPosition: Number.NaN,
 							});
 						} else if (op.op === "allpass") {
 							if (op.index < 0 || op.index >= REVERB_ALLPASS_SECONDS.length) {
@@ -5861,6 +5868,24 @@ export class ReferenceRuntime {
 				const st = filters.combs[op.index];
 				if (st === undefined) {
 					return;
+				}
+				// A Depth knob sets this comb's decay: the gain is re-derived only when the knob has
+				// moved, because it costs a `pow` and the position changes far slower than audio.
+				const depth = op.decaySweep;
+				if (depth !== undefined) {
+					const position = this.positions.get(depth.controlId) ?? 0.5;
+					if (position !== st.depthPosition) {
+						st.depthPosition = position;
+						const decay =
+							depth.min +
+							controlTaperFraction(
+								this.controlsById.get(depth.controlId),
+								"linear",
+								position,
+							) *
+								(depth.max - depth.min);
+						st.gain = reverbCombGain(st.seconds, decay);
+					}
 				}
 				// Schroeder feedback comb, exactly the kernel's order: read
 				// the delayed sample, write back input plus gain times
