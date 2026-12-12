@@ -1,5 +1,9 @@
 # Changelog
 
+## compiler 0.26.2 / runtime 0.24.2 / chain 0.1.53 / player 0.2.51
+
+**The Belton BTDR reverb brick now has the datasheet's -3 dB gain (compiler 0.26.2; runtime, chain and player re-pin; core 0.21.0 unchanged).** `outputGain` of the BTDR-2 / BTDR-3 entry was 0.9205, a calibration constant set on 2026-08-28 against the first kernel's -2.28 dB intrinsic gain; later kernel changes moved that gain and nothing held the figure, so the brick read +8.72 dB for broadband input, 11.72 dB above the datasheet. It is 0.2389 now, and a test ("has the datasheet's -3 dB voltage gain for broadband input") fails when it moves. **Every circuit with a BTDR-2 or BTDR-3 part gets 11.72 dB less wet signal** (engine-shift on the corpus: `belton-brick-reverb`, `eqd-ghost-echo` and `madbean-ping` shift, 168 programs identical, no degraded). Output 2 still carries a copy of output 1; the decay pins of the BTDR-3 are still not read.
+
 ## compiler 0.26.1 / runtime 0.24.1 / chain 0.1.52 / player 0.2.50
 
 **The Belton BTDR-3 reverb brick compiles (compiler 0.26.1; runtime, chain and player re-pin; core 0.21.0 unchanged).** `BTDR-3`, `BTDR-3H` and `BTDR-3V` join the BTDR-2 entry, so a circuit with the 10-pin brick is no longer `unsupported`. The Belton BTDR-3 datasheet gives pins 1 to 6 as the BTDR-2's (+5 V, power ground, input, signal ground, outputs 2 and 1) with the same supply, gain, impedances and input limit, and four decay-pot pins (7 to 10, "adjustable via 2 external resistors or 1 dual pot") with no decay time and no resistance-to-decay curve. **The model reads only the audio pins: the decay stays at the medium figure whatever the pot does.** BTDR-1 is still not registered. No existing program changes.
