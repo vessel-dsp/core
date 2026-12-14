@@ -492,7 +492,7 @@ The chain changes only its exact pins (compiler 0.8.0, core 0.17.0, runtime 0.6.
 ## compiler 0.7.0 / runtime 0.6.1 / chain 0.1.9 / player 0.2.7
 
 **The Electro-Harmonix Slap-Back Echo compiles, and its delay comes from its own clock.** Until now the document was refused at
-`IC3_SCL4013A` ("its part number "SCL4013A" matched no registry entry"). `SCL4013A` now rides the `CD4013AE` divider entry,
+`IC3_SCL4013A` ("its part number \"SCL4013A\" matched no registry entry"). `SCL4013A` now rides the `CD4013AE` divider entry,
 the same flip-flop with the strict `pin<N>_<role>` terminals that the `mxr-m117r-flanger` U3 uses. The echo time is derived
 from the circuit and not declared: `deriveUjtRelaxationClock` (`bbd-clock.ts`) recognises the 2N4871 relaxation oscillator by
 connectivity, typed roles and exact part ids, and gives delay = stages / f of the ideal relaxation law, 55.0 ms and 38.2 ms for
