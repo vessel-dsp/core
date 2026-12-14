@@ -2742,6 +2742,159 @@ function pumpInputVolts(
 }
 
 /**
+ * The voltage at a pump's supply-input terminal when it is fed through **exactly one series
+ * resistor** from a node the document holds at a positive voltage (a decoupling or current-limit
+ * resistor ahead of the chip). A resistor's drop is I*R at an unknown load, so the rail voltage
+ * is used as is -- nominal, the solve still decides where the node settles. Asked only for a
+ * pump that has already been recognised as a multiplier's clock driver; it is NOT part of the
+ * inverter/doubler input reading, so no other board's result moves.
+ */
+function resistorFedPumpVolts(
+	netlist: Netlist,
+	inputNode: NodeId,
+	nodeToVoltage: ReadonlyMap<NodeId, number>,
+): number | undefined {
+	const fed: number[] = [];
+	for (const candidate of netlist.devices) {
+		if (candidate.kind !== "resistor" || candidate.nodes.length !== 2) {
+			continue;
+		}
+		const [a, b] = candidate.nodes;
+		const other = a === inputNode ? b : b === inputNode ? a : undefined;
+		if (other === undefined || other === inputNode) {
+			continue;
+		}
+		const upstream = nodeToVoltage.get(other);
+		if (upstream !== undefined && upstream > 0) {
+			fed.push(upstream);
+		}
+	}
+	return fed.length === 1 ? (fed[0] as number) : undefined;
+}
+
+/**
+ * A diode/capacitor (Cockcroft-Walton) multiplier whose clock is a pump's CAP+ pin, or `null`.
+ *
+ * Read from connectivity, device kinds and typed terminal roles only:
+ *
+ *   1. CAP+ sits on a node that is not ground and not the input, touched by the pump and
+ *      capacitors only; each such capacitor's far node is a CLOCK node (not ground);
+ *   2. from the pump's supply-input node a single chain of forward diodes (anode to cathode,
+ *      each with a resolved forward drop -- no LED, no zener) alternates clock node, storage
+ *      node, clock node, ... where a storage node carries a capacitor to ground and no
+ *      clock capacitor; at every node there is exactly one diode leaving it;
+ *   3. the chain ends on a storage node (the output), after using every clock node, and the
+ *      output is touched by something besides its own diode and capacitor.
+ *
+ * With the clock swinging 0..V (V = the pump's supply) the ideal no-load output is
+ * `V + N*V - sum(diode drops)` for N clock nodes (each stage adds one clock swing and costs
+ * two diodes). The shape does not claim the doubler (N = 1 with a single diode pair is
+ * `pumpDoublerShape`'s, checked first).
+ */
+function pumpMultiplierShape(
+	netlist: Netlist,
+	registry: PartRegistry,
+	device: Device,
+	inputNode: NodeId,
+	capPlusIndex: number | null,
+	devicesTouchingNode: ReadonlyMap<NodeId, number>,
+	ambientKelvin: number,
+): {
+	readonly outputNode: NodeId;
+	readonly stages: number;
+	readonly diodeDropVolts: number;
+} | null {
+	if (capPlusIndex === null) {
+		return null;
+	}
+	const capNode = device.nodes[capPlusIndex];
+	if (capNode === undefined || capNode === 0 || capNode === inputNode) {
+		return null;
+	}
+	const clockNodes = new Set<NodeId>();
+	for (const candidate of netlist.devices) {
+		if (candidate === device || !candidate.nodes.includes(capNode)) {
+			continue;
+		}
+		if (candidate.kind !== "capacitor" || candidate.nodes.length !== 2) {
+			return null;
+		}
+		const far = candidate.nodes.find((node) => node !== capNode);
+		if (far === undefined || far === 0 || far === capNode) {
+			return null;
+		}
+		clockNodes.add(far);
+	}
+	if (clockNodes.size < 2) {
+		return null;
+	}
+	const hasGroundCap = (node: NodeId): boolean =>
+		netlist.devices.some(
+			(candidate) =>
+				candidate.kind === "capacitor" &&
+				candidate.nodes.length === 2 &&
+				candidate.nodes.includes(node) &&
+				candidate.nodes.includes(0),
+		);
+	let current = inputNode;
+	let steps = 0;
+	let drops = 0;
+	const seen = new Set<NodeId>([inputNode]);
+	for (;;) {
+		const leaving: { readonly next: NodeId; readonly drop: number }[] = [];
+		for (const candidate of netlist.devices) {
+			if (candidate.kind !== "diode") {
+				continue;
+			}
+			const roles = candidate.identity.terminalRoles;
+			const anode = terminalWithRole(roles, ["anode"]);
+			const cathode = terminalWithRole(roles, ["cathode"]);
+			if (anode === null || cathode === null) {
+				continue;
+			}
+			if (candidate.nodes[anode] !== current) {
+				continue;
+			}
+			const next = candidate.nodes[cathode];
+			const drop = forwardDiodeDropVolts(candidate, registry, ambientKelvin);
+			if (next === undefined || next === 0 || drop === null) {
+				return null;
+			}
+			leaving.push({ next, drop });
+		}
+		if (leaving.length === 0) {
+			break;
+		}
+		if (leaving.length !== 1) {
+			return null;
+		}
+		const { next, drop } = leaving[0] as { next: NodeId; drop: number };
+		if (seen.has(next) || next === capNode) {
+			return null;
+		}
+		seen.add(next);
+		steps += 1;
+		drops += drop;
+		const wantClock = steps % 2 === 1;
+		if (wantClock) {
+			if (!clockNodes.has(next) || hasGroundCap(next)) {
+				return null;
+			}
+		} else if (clockNodes.has(next) || !hasGroundCap(next)) {
+			return null;
+		}
+		current = next;
+	}
+	if (steps < 4 || steps % 2 !== 0 || steps / 2 !== clockNodes.size) {
+		return null;
+	}
+	if ((devicesTouchingNode.get(current) ?? 0) < 3) {
+		return null;
+	}
+	return { outputNode: current, stages: steps / 2, diodeDropVolts: drops };
+}
+
+/**
  * The positive-voltage doubler the connection draws around a pump, or `null`.
  *
  * Read from connectivity and the registry's pin roles only -- never a name, a label, a
@@ -3067,16 +3220,34 @@ function pumpDerivation(
 	if (doubler !== null && nodeToVoltage.has(doubler.outputNode)) {
 		return { kind: "backed" };
 	}
+	// The clock-driver multiplier, if the connection draws one: the inverted output is
+	// unused (nobody else touches it) and CAP+ clocks a diode/capacitor ladder.
+	const multiplier =
+		doubler === null &&
+		doublerOhms !== undefined &&
+		(devicesTouchingNode.get(outputNode) ?? 0) < 2
+			? pumpMultiplierShape(
+					netlist,
+					registry,
+					device,
+					inputNode,
+					capPlusIndex,
+					devicesTouchingNode,
+					ambientKelvin,
+				)
+			: null;
+	if (multiplier !== null && nodeToVoltage.has(multiplier.outputNode)) {
+		return { kind: "backed" };
+	}
 	// Declared, or one series diode above the input node (rule A). Applies to both outputs:
 	// a pump behind a reverse-polarity diode inverts and doubles what reaches it, not the
-	// rail the diode protects.
-	const inputVolts = pumpInputVolts(
-		netlist,
-		registry,
-		inputNode,
-		nodeToVoltage,
-		ambientKelvin,
-	);
+	// rail the diode protects. A multiplier's clock driver may also sit behind one series
+	// resistor from a declared rail.
+	const inputVolts =
+		pumpInputVolts(netlist, registry, inputNode, nodeToVoltage, ambientKelvin) ??
+		(multiplier !== null
+			? resistorFedPumpVolts(netlist, inputNode, nodeToVoltage)
+			: undefined);
 	if (inputVolts === undefined || inputVolts === 0) {
 		return { kind: "no-input" };
 	}
@@ -3109,6 +3280,21 @@ function pumpDerivation(
 			sections.push({
 				outputNode: doubler.outputNode,
 				volts: 2 * inputVolts - first - second,
+				sourceOhms: doublerOhms,
+			});
+		}
+	}
+	if (multiplier !== null && doublerOhms !== undefined && inputVolts > 0) {
+		// Ideal no-load output: the input plus one clock swing per stage, less every diode
+		// drop on the way. The source impedance is the chip's own printed output impedance
+		// (the doubler figure: CAP+ driving a diode ladder); the ladder's own 1/(f*C) terms
+		// are not added because the registry carries no oscillator frequency.
+		const volts =
+			inputVolts + multiplier.stages * inputVolts - multiplier.diodeDropVolts;
+		if (volts > 0) {
+			sections.push({
+				outputNode: multiplier.outputNode,
+				volts,
 				sourceOhms: doublerOhms,
 			});
 		}
