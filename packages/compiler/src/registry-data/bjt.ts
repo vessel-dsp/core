@@ -2015,6 +2015,43 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 		},
 	},
 	{
+		// Unsuffixed BC548: the family VBE(on) row (shared IS) and the family hFE
+		// row (unbinned BF), the same two rows the BC550 record is built from.
+		partIds: ["BC548"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 1.6350012e-14,
+				basis: "derived",
+				source:
+					"BC550/datasheets/onsemi-bc550-d.pdf (onsemi BC550/D, Feb 2026 Rev. 6, family " +
+					"sheet BC546/547/548/549/550), p2: 'Base-Emitter On Voltage VBE(on), VCE = 5 V, " +
+					"IC = 2 mA, MIN 580 TYP 660 MAX 700 mV' (one row for the family)",
+				derivation:
+					"Printed VBE(on) TYP 0.66 V at VCE = 5 V, IC = 2 mA; IS = IC * exp(-Vbe / Vt) " +
+					"with n = 1 (form 1): 0.002 * exp(-0.66 / 0.025852) = 1.6350012e-14.",
+			},
+			forwardBeta: {
+				value: 296.6479395,
+				basis: "derived",
+				corroboration:
+					"KiCad-Spice-Library (github.com/kicad-spice-library/KiCad-Spice-Library, user-collected " +
+					"mirror of published SPICE cards; pinned commit a8688952, read 2026-12-14): Intusoft BJT " +
+					"library (Copyright Intusoft 1988-1997), Models/Transistor/BJT/BJTN.LIB line 170, card " +
+					"'.MODEL BC548 NPN': 'BF=162' = 162 against this record's 296.6 (independent published " +
+					"fit, registry/card ratio 0.55); " +
+					"https://github.com/kicad-spice-library/KiCad-Spice-Library/blob/a8688952bcaab19f567bc4db237b60bde03ef310/Models/Transistor/BJT/BJTN.LIB#L170",
+				source:
+					"BC550/datasheets/onsemi-bc550-d.pdf (onsemi BC550/D, Feb 2026 Rev. 6), p2, " +
+					"family hFE row: MIN 110 MAX 800 at VCE = 5 V, IC = 2 mA (no bin for the " +
+					"unsuffixed label)",
+				derivation:
+					"Printed family hFE 110-800; geometric midpoint (form 2, gains): " +
+					"sqrt(110 * 800) = 296.6479395.",
+			},
+		},
+	},
+	{
 		// Wave 5. Fairchild BC184C/D (2002-08-06, title names BC184C) via the sm0vpo
 		// mirror of the Fairchild original. DC bin at 2 mA preferred over the
 		// small-signal 240-900 row (2N3904/2SC1815 precedent).
