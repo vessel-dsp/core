@@ -35,7 +35,7 @@ ${props}
 `;
 }
 
-function ladder(withPump: boolean): string {
+function ladder(withPump: boolean, pump = "ICL7660S"): string {
 	const parts: string[] = [
 		part("RAIL", "rail", [["t", "positive", 1]], `      Voltage:\n        raw: "9V"\n        value: 9\n        unit: V`, "Circuit.Rail"),
 		part("JIN", "jack", [["tip", "tip", 60], ["sleeve", "sleeve", 0]], "      Name: INPUT", "Circuit.Input"),
@@ -57,7 +57,7 @@ function ladder(withPump: boolean): string {
 					["pin7", null, 53],
 					["pin8", null, 1],
 				],
-				"      PartNumber: ICL7660S",
+				`      PartNumber: ${pump}`,
 				"Circuit.IC",
 			),
 		);
@@ -122,6 +122,13 @@ describe("a charge pump clocking a diode/capacitor multiplier", () => {
 		expect(found.map((rail) => rail.nodes)).toEqual([[OUT, 0]]);
 		expect(found[0]?.law.volts).toBeCloseTo(9 + 3 * 9 - 6 * VF, 9);
 		expect(found[0]?.law.sourceOhms).toBe(60);
+	});
+
+	it("covers the MAX1044 the same way, with its derived doubler impedance", () => {
+		const found = rails(ladder(true, "MAX1044"));
+		expect(found.map((rail) => rail.nodes)).toEqual([[OUT, 0]]);
+		expect(found[0]?.law.volts).toBeCloseTo(9 + 3 * 9 - 6 * VF, 9);
+		expect(found[0]?.law.sourceOhms).toBe(71);
 	});
 
 	it("derives nothing from the same ladder when no pump drives it", () => {

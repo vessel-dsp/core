@@ -20,8 +20,11 @@
 //   - TC1044S: DS21348A has no positive-doubling circuit at all -- not covered.
 //   - LT1054: SLVS033G Figure 20 draws the doubler and prints only
 //     `VOUT ~= 2VIN - (VL + 2VDiode)`, no doubler source impedance -- not covered.
-//   - TC7662B, LTC1144, MAX1044: their datasheets could not be retrieved and read at this
+//   - TC7662B, LTC1144: their datasheets could not be retrieved and read at this
 //     change (403 / timeouts), so no figure is claimed -- not covered.
+//   - MAX1044: Maxim 19-4667 Rev 3 (6/19) p10 draws the doubler (Figure 9) and says only that it
+//     'has higher output impedances resulting from the use of a common charge-pump driver',
+//     with no ohm figure, so the figure is DERIVED, not printed (see the MAX1044 record).
 // 
 // Provenance: transcribed at stage 1 from the datasheet rows the pre-registry entry
 // comments quote (document, page, condition). Basis `datasheet` throughout: every value
@@ -266,6 +269,21 @@ export const chargePumpRegistryRecords: readonly PartDataEntry[] = definePartDat
 					"Maxim 19-4667 p2: open-circuit conversion 97.0/99.9% at RL = infinity, so the loss " +
 					"term is 0.",
 				derivation: undefined,
+			},
+			doublerSourceOhms: {
+				value: 71,
+				basis: "derived",
+				source:
+					"Maxim 19-4667 Rev 3 (6/19) p10, 'Positive Voltage Doubler' (Figure 9): the doubler 'has " +
+					"higher output impedances resulting from the use of a common charge-pump driver', no " +
+					"figure printed. The Intersil ICL7660 doubler figure is Intersil FN3072 Rev 7.00 p10: " +
+					"60 ohm at V+ = 5 V, IOUT = 10 mA (see the ICL7660 record).",
+				derivation:
+					"The same 19-4667 table prints the inverter output resistance of both parts at IL = " +
+					"20 mA, fOSC = 5 kHz, V+ = 5 V, 25 C: MAX1044 65 ohm TYP, ICL7660 55 ohm TYP. The ICL7660's " +
+					"printed doubler figure (60 ohm) is scaled by that ratio: 60 x 65 / 55 = 70.9, " +
+					"rounded to 71 ohm. An estimate: the sheet states no doubler figure for the MAX1044, " +
+					"and the sheet says the doubler is higher than the inverter, so it is not a bound.",
 			},
 		},
 		note:
