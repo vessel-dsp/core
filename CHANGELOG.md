@@ -2,7 +2,7 @@
 
 ## compiler 0.27.2 / runtime 0.25.2 / chain 0.1.56 / player 0.2.54
 
-**The MAX1044 now gets the clock-driver multiplier rail too (compiler 0.27.2; runtime, chain and player re-pin; core 0.21.0 unchanged).** 0.27.1's rule needs a pump family that prints a doubler source impedance, and the MAX1044 had none. Its datasheet (Maxim 19-4667 Rev 3, 6/19, p10, Figure 9) draws the doubler and says only that it \"has higher output impedances resulting from the use of a common charge-pump driver\", with no figure, so the registry's MAX1044 record gets `doublerSourceOhms` 71 ohm as a **derived** value: the ICL7660's printed doubler figure (60 ohm at 5 V and 10 mA, Intersil FN3072 p10) scaled by the ratio of the two printed inverter rows in the same table (65 / 55 ohm TYP at 20 mA), 60 x 65 / 55 = 70.9. It is an estimate, not a printed value, and not a bound (the sheet says the doubler is higher than the inverter). It only sets the rail's droop under load; the no-load rail is unchanged. Only a circuit that draws the doubler or this multiplier around a MAX1044 changes. LT1054, TC1044S, TC7662B and LTC1144 are still not covered.
+**The MAX1044 now gets the clock-driver multiplier rail too (compiler 0.27.2; runtime, chain and player re-pin; core 0.21.0 unchanged).** 0.27.1's rule needs a pump family that prints a doubler source impedance, and the MAX1044 had none. Its datasheet (Maxim 19-4667 Rev 3, 6/19, p10, Figure 9) draws the doubler and says only that it "has higher output impedances resulting from the use of a common charge-pump driver", with no figure, so the registry's MAX1044 record gets `doublerSourceOhms` 71 ohm as a **derived** value: the ICL7660's printed doubler figure (60 ohm at 5 V and 10 mA, Intersil FN3072 p10) scaled by the ratio of the two printed inverter rows in the same table (65 / 55 ohm TYP at 20 mA), 60 x 65 / 55 = 70.9. It is an estimate, not a printed value, and not a bound (the sheet says the doubler is higher than the inverter). It only sets the rail's droop under load; the no-load rail is unchanged. Only a circuit that draws the doubler or this multiplier around a MAX1044 changes. LT1054, TC1044S, TC7662B and LTC1144 are still not covered.
 
 ## compiler 0.27.1 / runtime 0.25.1 / chain 0.1.55 / player 0.2.53
 
@@ -492,7 +492,7 @@ The chain changes only its exact pins (compiler 0.8.0, core 0.17.0, runtime 0.6.
 ## compiler 0.7.0 / runtime 0.6.1 / chain 0.1.9 / player 0.2.7
 
 **The Electro-Harmonix Slap-Back Echo compiles, and its delay comes from its own clock.** Until now the document was refused at
-`IC3_SCL4013A` ("its part number \"SCL4013A\" matched no registry entry"). `SCL4013A` now rides the `CD4013AE` divider entry,
+`IC3_SCL4013A` ("its part number "SCL4013A" matched no registry entry"). `SCL4013A` now rides the `CD4013AE` divider entry,
 the same flip-flop with the strict `pin<N>_<role>` terminals that the `mxr-m117r-flanger` U3 uses. The echo time is derived
 from the circuit and not declared: `deriveUjtRelaxationClock` (`bbd-clock.ts`) recognises the 2N4871 relaxation oscillator by
 connectivity, typed roles and exact part ids, and gives delay = stages / f of the ideal relaxation law, 55.0 ms and 38.2 ms for
