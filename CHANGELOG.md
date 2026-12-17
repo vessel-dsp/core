@@ -1,5 +1,9 @@
 # Changelog
 
+## compiler 0.27.5 / runtime 0.25.5 / chain 0.1.59 / player 0.2.57
+
+**Vishay Siliconix J111 and J112 now have registry rows (compiler 0.27.5; runtime, chain and player re-pin; core 0.21.0 unchanged).** `registry-data/jfet.ts`: both ran on the fet law's own defaults (the editor warned "J112 is not in the registry"). Each row carries Vt0 only, the midpoint of the VGS(off) range printed on the Vishay J/SST111 sheet (document 70232, Rev. E): J111 -3 to -10 V gives -6.5 V, J112 -1 to -5 V gives -3 V. IDSS prints MIN-only (20 and 5 mA), so Beta stays on the class default, as for J113. No packet, template or seeded pedal in the corpus uses either part. Registry row commit e21cab8.
+
 ## compiler 0.27.4 / runtime 0.25.4 / chain 0.1.58 / player 0.2.56
 
 **The block-elimination decision is vetoed by the derived cost model (compiler 0.27.4; runtime, chain and player re-pin; core 0.21.0 unchanged).** `stamp-partition.ts`: `shouldEliminate` now also requires `derivedShouldEliminate` (`7.2 * p^2 < n^2`, `n >= 12`) and the `VESSEL_DERIVED_ELIMINATION` switch is gone. The rule can turn elimination off, never on. A 61-unknown block such as the Wampler Triple Wreck ran 0.88 times real time eliminated and 0.42 not; it now plays in the browser. Measured over 259 documents against 0.27.3 on identical runtime bytes: IDENTICAL 236, SHIFTED 23, DEGRADED 0. A shifted packet leaves the eliminated solve for the Lobatto path, which carries its declared 19.5-sample resampler latency (about 0.4 ms at 48 kHz), so an unaligned parity read shows it as a disagreement; aligned to that latency, ngspice parity agrees on every packet that loses its elimination (Big Muff v3 0.998, Prince of Tone 0.9999). Adding eliminations the old rule refuses was tried and dropped: mxr-distortion-plus and nobels-odr-1 read worse against ngspice.

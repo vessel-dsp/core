@@ -955,7 +955,10 @@ export const jfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 					"Electronics lib copy of the LTspice standard library, Models/uncategorized/Bordodynovs " +
 					"Electronics Lib/cmp/standard.jft line 149, card '.model J113 NJF': 'Vto=-1.382' = -1.382 " +
 					"against this record's -1.75 (independent published fit, registry/card ratio 1.27); " +
-					"https://github.com/kicad-spice-library/KiCad-Spice-Library/blob/a8688952bcaab19f567bc4db237b60bde03ef310/Models/uncategorized/Bordodynovs%20Electronics%20Lib/cmp/standard.jft#L149",
+					"https://github.com/kicad-spice-library/KiCad-Spice-Library/blob/a8688952bcaab19f567bc4db237b60bde03ef310/Models/uncategorized/Bordodynovs%20Electronics%20Lib/cmp/standard.jft#L149 " +
+					"The Vishay Siliconix J/SST111 sheet (document 70232, Rev. E, 04-Jun-01, p2) prints " +
+					"'VGS(off), VDS = 5 V, ID = 1 mA: J/SST113 MAX -3 V' (no MIN), agreeing with this " +
+					"record's printed -3.0 V end.",
 				source:
 					"Fetched manufacturer sheet (no vendored copy): onsemi MMBFJ113/D, Mar 2023 Rev. 5, " +
 					"p2, ELECTRICAL CHARACTERISTICS (TJ = 25C): 'Gate-Source Cut-Off Voltage VGS(off), " +
