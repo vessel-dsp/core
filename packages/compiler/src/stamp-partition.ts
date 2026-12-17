@@ -562,8 +562,12 @@ export function shouldEliminate(
 	if (convergenceOptIn) {
 		return true;
 	}
-	if (derivedAdmissionEnabled()) {
-		return derivedShouldEliminate(unknowns, portRowCount);
+	// The derived cost model can only VETO an elimination the older rule admits, never add one:
+	// 2026-12-17 latency-aligned ngspice parity over the 33 packets the two rules disagree on found
+	// every elimination the derived rule removes still agrees (22 of 22 that have a deck), and two of
+	// the eleven it would have added reading worse than today (mxr-distortion-plus, nobels-odr-1).
+	if (!derivedShouldEliminate(unknowns, portRowCount)) {
+		return false;
 	}
 	return (
 		unknowns / portRowCount >= ELIMINATE_MIN_UNKNOWN_RATIO &&
@@ -586,7 +590,7 @@ export function shouldEliminate(
 const MEASURED_DENSIFICATION = 7.2;
 
 /**
- * The derived admission rule, behind `VESSEL_DERIVED_ELIMINATION=1`.
+ * The derived admission rule: a veto on the older ratio / cubic-saving rule (on since 2026-12-17).
  *
  * **Cost goes as unknowns² × nonlinear count** — fitted across ten packets with WASM-measured cost,
  * `R² = 0.674`. Elimination replaces an `n`-unknown iterated system with a `p`-unknown one, and its
@@ -621,17 +625,4 @@ export function derivedShouldEliminate(
 		MEASURED_DENSIFICATION * portRowCount ** 2 < unknowns ** 2 &&
 		unknowns >= ELIMINATE_MIN_UNKNOWNS
 	);
-}
-
-/**
- * Off by default, and deliberately so: enabling it changes the compiled program of a large share of
- * the corpus, which moves all seven gates at once and would not localise a failure. It is measured
- * on a registered sample spanning the prediction range first — see
- * `artifacts/docs/validation/2026-09-11-what-actually-drives-cpu-cost.md`.
- */
-function derivedAdmissionEnabled(): boolean {
-	// Guarded like the runtime's limiter trace: the compiler also runs in the browser, where
-	// `process` does not exist. A measurement-only switch does not earn a CompileOptions field
-	// threaded through lower.ts and couple.ts, so it stays an environment read.
-	return typeof process !== "undefined" && process.env?.VESSEL_DERIVED_ELIMINATION === "1";
 }
