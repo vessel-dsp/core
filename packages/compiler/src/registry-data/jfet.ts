@@ -1034,4 +1034,56 @@ export const jfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// J111/J112 (2026-12-17, owner: "please add Vishay Siliconix J111/J112/J113"; J113 was
+		// already a row, from the onsemi sheet). Vt0-only, like J113: the Vishay sheet prints
+		// the full VGS(off) range but IDSS is MIN-only (20 mA, no MAX/TYP), so Beta has no
+		// form-3 input and stays on the class default. Gate terms stay class defaults
+		// (reverse IGSS only, never forward). Corpus: Half-a-Bitcrusher (J112 sample-and-hold).
+		partIds: ["J111"],
+		class: "jfet",
+		note:
+			"Beta (transconductance) is not refined: IDSS prints MIN-only on the sheet, " +
+			"so the channel runs the class-default Beta with a sourced Vt0.",
+		params: {
+			thresholdVolts: {
+				value: -6.5,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Vishay Siliconix J/SST111 Series, " +
+					"document 70232, S-04028 Rev. E, 04-Jun-01, p2 SPECIFICATIONS (TA = 25C): " +
+					"'Gate-Source Cutoff Voltage VGS(off), VDS = 5 V, ID = 1 mA: J111 MIN -3 MAX -10 V' " +
+					"(no TYP; the IDSS row on the same table is MIN-only, 20 mA, VDS = 15 V)",
+				derivation:
+					"Printed J111 VGS(off) range -3..-10 V; arithmetic midpoint (form 2, volts " +
+					"are not gains): -6.5.",
+			},
+		},
+	},
+	{
+		// J111/J112 (2026-12-17, owner: "please add Vishay Siliconix J111/J112/J113"; J113 was
+		// already a row, from the onsemi sheet). Vt0-only, like J113: the Vishay sheet prints
+		// the full VGS(off) range but IDSS is MIN-only (5 mA, no MAX/TYP), so Beta has no
+		// form-3 input and stays on the class default. Gate terms stay class defaults
+		// (reverse IGSS only, never forward). Corpus: Half-a-Bitcrusher (J112 sample-and-hold).
+		partIds: ["J112"],
+		class: "jfet",
+		note:
+			"Beta (transconductance) is not refined: IDSS prints MIN-only on the sheet, " +
+			"so the channel runs the class-default Beta with a sourced Vt0.",
+		params: {
+			thresholdVolts: {
+				value: -3,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Vishay Siliconix J/SST111 Series, " +
+					"document 70232, S-04028 Rev. E, 04-Jun-01, p2 SPECIFICATIONS (TA = 25C): " +
+					"'Gate-Source Cutoff Voltage VGS(off), VDS = 5 V, ID = 1 mA: J112 MIN -1 MAX -5 V' " +
+					"(no TYP; the IDSS row on the same table is MIN-only, 5 mA, VDS = 15 V)",
+				derivation:
+					"Printed J112 VGS(off) range -1..-5 V; arithmetic midpoint (form 2, volts " +
+					"are not gains): -3.",
+			},
+		},
+	},
 ]);

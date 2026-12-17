@@ -950,9 +950,11 @@ describe("wave-4 fill inventory", () => {
 		// Unsuffixed BC548 (2026-12-14): one BJT row from the onsemi BC550/D family sheet (shared
 		// family IS, unbinned family-hFE midpoint BF with an Intusoft BJTN.LIB BC548 card as
 		// corroboration), taking the BJT table from 129 to 130.
+		// J111 and J112 (2026-12-17): two Vt0-only JFET rows from the Vishay Siliconix J/SST111 sheet,
+		// taking the JFET table from 29 to 31.
 		expect(opampRegistryRecords).toHaveLength(34);
 		expect(zenerRegistryRecords).toHaveLength(36);
-		expect(jfetRegistryRecords).toHaveLength(29);
+		expect(jfetRegistryRecords).toHaveLength(31);
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
@@ -962,7 +964,7 @@ describe("wave-4 fill inventory", () => {
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(34 + 130 + 25 + 2 + 36 + 29 + 7 + 8 + 1 + 5 + 2 + 1);
+		expect(partRegistryData).toHaveLength(34 + 130 + 25 + 2 + 36 + 31 + 7 + 8 + 1 + 5 + 2 + 1);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
