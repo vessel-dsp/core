@@ -266,3 +266,295 @@ describe.skipIf(!wasmBinaryPresent)(
 		});
 	},
 );
+
+// ---------------------------------------------------------------------------
+// Phase B: the same downward log step for a FET's gate softplus junction.
+//
+// Small replica of half-a-bitcrusher's J112 gate network: a stiff 4.5 V
+// source node (its op-amp output there), a 1 Mohm gate resistor from the
+// gate to that source node, and a 1N4148 diode from the gate to the stepped
+// node (the input jack, stepped 0 V -> 9 V here). The FET's drain is tied
+// to its source, as in the traced circuit (vds ~ 0). Trapezoid again: the
+// Lobatto half-band smears the step, so there is no walk to shorten there.
+//
+// Measured (reference console, and identically on wasm): the 0 -> 9 V step
+// sample takes 11 Newton iterations with the gate branch disabled and 7
+// with it (pre-registered thresholds: previous within onset +/- 3*scale,
+// downward step over 0.3*scale, delta capped at 0.999, clip at
+// previous - 12*scale). The settled gate output is 4.51269445567652 V
+// either way.
+//
+// MOSFET control: the same circuit with a 2N7000 (gateSaturationCurrent
+// == 0, so the branch code cannot run). Measured during development on
+// three wasm builds (unmodified, phase A, phase B): 5 iterations on the
+// step sample and bit-identical outputs on all three.
+
+const gateCircuitSource = (kind: string, sourceType: string, part: string): string => `schema: circuit-interchange/v3
+metadata:
+  name: "Gate Junction Downward Step Fixture"
+  description: "JFET gate network stepped 0 V to 9 V."
+  partNumber: ""
+source:
+  format: vdsp
+  filename: gate-junction-step.vdsp
+components:
+  - id: JIN
+    kind: jack
+    name: INPUT
+    sourceTypeName: Circuit.Input
+    origin:
+      x: -200
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 1
+        position:
+          x: -200
+          y: 0
+  - id: JOUT
+    kind: jack
+    name: OUTPUT
+    sourceTypeName: Circuit.Output
+    origin:
+      x: 200
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: tip
+        node: 2
+        position:
+          x: 200
+          y: 0
+  - id: GND1
+    kind: ground
+    name: GND
+    sourceTypeName: Circuit.Ground
+    origin:
+      x: 0
+      y: -100
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: terminal
+        node: 0
+        position:
+          x: 0
+          y: -100
+  - id: BT1
+    kind: battery
+    name: SUPPLY
+    sourceTypeName: Circuit.Battery
+    origin:
+      x: -300
+      y: 200
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: positive
+        role: positive
+        node: 3
+        position:
+          x: -300
+          y: 180
+      - name: negative
+        role: negative
+        node: 0
+        position:
+          x: -300
+          y: 220
+    properties:
+      Voltage: "4.5"
+  - id: D1
+    kind: diode
+    name: D1
+    sourceTypeName: Circuit.Diode
+    origin:
+      x: -100
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: anode
+        role: anode
+        node: 2
+        position:
+          x: -100
+          y: -20
+      - name: cathode
+        role: cathode
+        node: 1
+        position:
+          x: -100
+          y: 20
+    properties:
+      PartNumber: 1N4148
+      Description: "Gate clamp diode to the stepped node."
+  - id: RG
+    kind: resistor
+    name: RG
+    sourceTypeName: Circuit.Resistor
+    origin:
+      x: -20
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: a
+        node: 2
+        position:
+          x: -20
+          y: -20
+      - name: b
+        node: 3
+        position:
+          x: -20
+          y: 20
+    properties:
+      Resistance: "1M"
+  - id: Q1
+    kind: ${kind}
+    name: Q1
+    sourceTypeName: ${sourceType}
+    origin:
+      x: 100
+      y: 0
+    rotation: 0
+    flipped: false
+    terminals:
+      - name: gate
+        role: gate
+        node: 2
+        position:
+          x: 100
+          y: -20
+      - name: drain
+        role: drain
+        node: 3
+        position:
+          x: 100
+          y: 0
+      - name: source
+        role: source
+        node: 3
+        position:
+          x: 100
+          y: 20
+    properties:
+      PartNumber: ${part}
+      Description: "Device under test."
+wires: []
+`;
+
+function compileGateCircuit(kind: string, sourceType: string, part: string): Program {
+	const result = compile(gateCircuitSource(kind, sourceType, part), {
+		registry: pedalPartCatalog,
+		ambientTemperatureC: 25,
+	});
+	if (result.status !== "ok") {
+		throw new Error(`gate fixture should compile: ${result.status}`);
+	}
+	return result.program;
+}
+
+/** Settle at 0 V for four samples, then step to 9 V; report the step sample. */
+function steppedGateReference(program: Program): {
+	stepIterations: number;
+	stepOutput: number;
+} {
+	const runtime = new ReferenceRuntime(structuredClone(program));
+	runtime.prepare(SR, { ...TRAPEZOID, maxNewtonIterations: 64 });
+	for (let i = 0; i < 4; i += 1) {
+		runtime.process(new Float64Array([0]));
+	}
+	const before = runtime.telemetry().totalIterations;
+	const output = runtime.process(new Float64Array([9]));
+	return {
+		stepIterations: runtime.telemetry().totalIterations - before,
+		stepOutput: output[0] as number,
+	};
+}
+
+async function steppedGateWasm(program: Program): Promise<{
+	stepIterations: number;
+	stepOutput: number;
+}> {
+	const engine = await V2WasmEngine.create(structuredClone(program));
+	try {
+		engine.prepare({ sampleRate: SR, ...TRAPEZOID, maxNewtonIterations: 64 });
+		for (let i = 0; i < 4; i += 1) {
+			engine.processSample(0);
+		}
+		const stepOutput = engine.processSample(9);
+		return { stepIterations: engine.getLastIterationCount(), stepOutput };
+	} finally {
+		engine.destroy();
+	}
+}
+
+describe("downward gate-junction step through a real JFET circuit", () => {
+	it("compiles the J112 with a conducting gate softplus junction", () => {
+		const program = compileGateCircuit("jfet", "Circuit.Jfet", "J112");
+		const fets = program.blocks.flatMap((block) =>
+			block.kind === "mna"
+				? block.stamps.filter((stamp) => stamp.kind === "fet")
+				: [],
+		);
+		expect(fets).toHaveLength(1);
+		expect(fets[0]).toMatchObject({
+			gate: 2,
+			drain: 3,
+			source: 3,
+			gateSaturationCurrent: 1e-5,
+			gateOnsetVolts: 0.5,
+			gateScaleVolts: 0.06,
+		});
+	});
+
+	it("0 V -> 9 V step solves in 7 iterations (11 with the gate branch disabled)", () => {
+		const program = compileGateCircuit("jfet", "Circuit.Jfet", "J112");
+		const { stepIterations, stepOutput } = steppedGateReference(program);
+		expect(Math.abs(stepOutput - 4.51269445567652)).toBeLessThan(1e-6);
+		expect(stepIterations).toBe(7);
+		expect(stepIterations).toBeLessThan(11);
+	});
+
+	it("MOSFET control: gateSaturationCurrent == 0 keeps its old count of 5", () => {
+		const program = compileGateCircuit("mosfet", "Circuit.MOSFET", "2N7000");
+		const fets = program.blocks.flatMap((block) =>
+			block.kind === "mna"
+				? block.stamps.filter((stamp) => stamp.kind === "fet")
+				: [],
+		);
+		expect(fets).toHaveLength(1);
+		expect(fets[0]?.gateSaturationCurrent).toBe(0);
+		const { stepIterations, stepOutput } = steppedGateReference(program);
+		expect(Math.abs(stepOutput - 4.51863367492769)).toBeLessThan(1e-6);
+		// Measured 5 on the unmodified, phase A and phase B wasm builds, with
+		// bit-identical outputs: the branch lives inside
+		// `gateSaturationCurrent > 0` and cannot run here.
+		expect(stepIterations).toBe(5);
+	});
+});
+
+describe.skipIf(!wasmBinaryPresent)(
+	`downward gate-junction step, wasm console${wasmBinaryPresent ? "" : ` (${WASM_SKIP_REASON})`}`,
+	() => {
+		it("JFET 0 V -> 9 V step solves in 7 iterations on wasm too (11 before)", async () => {
+			const program = compileGateCircuit("jfet", "Circuit.Jfet", "J112");
+			const { stepIterations, stepOutput } = await steppedGateWasm(program);
+			expect(Math.abs(stepOutput - 4.51269445567652)).toBeLessThan(1e-6);
+			expect(stepIterations).toBe(7);
+			expect(stepIterations).toBeLessThan(11);
+		});
+
+		it("MOSFET control keeps 5 iterations on wasm", async () => {
+			const program = compileGateCircuit("mosfet", "Circuit.MOSFET", "2N7000");
+			const { stepIterations, stepOutput } = await steppedGateWasm(program);
+			expect(Math.abs(stepOutput - 4.51863367492769)).toBeLessThan(1e-6);
+			expect(stepIterations).toBe(5);
+		});
+	},
+);

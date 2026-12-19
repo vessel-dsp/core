@@ -673,6 +673,30 @@ inline double limitJunctionCore(
     return next;
 }
 
+// The phase A downward log step, for a FET's gate softplus junction. Mirrors
+// `reference-runtime.ts`'s `limitGateJunctionDownward` exactly (same comment
+// there): previous within 3*scale of the onset, downward step over 0.3*scale,
+// delta capped at 0.999 (a softplus Newton step from above is
+// scale*softplus(x)/sigmoid(x), about 1.4*scale at the knee, so real walk
+// steps pass delta = 1 where ln(1-delta) does not exist), clipped at
+// previous - 12*scale. Applied only to the voltage the gate-junction stamp
+// evaluates at, never to the vgs the channel law uses. Both consoles must
+// carry identical thresholds or their iteration counts diverge.
+inline double limitGateJunctionDownward(
+    double next,
+    double previous,
+    double onset,
+    double scale
+) {
+    if (previous > onset - 3.0 * scale && previous < onset + 3.0 * scale && next < previous - 0.3 * scale) {
+        double delta = (previous - next) / scale;
+        double capped = std::min(delta, 0.999);
+        double cand = previous + scale * std::log(1.0 - capped);
+        return std::max(cand, previous - 12.0 * scale);
+    }
+    return next;
+}
+
 inline double limitJunction(
     double next,
     double previous,
@@ -4492,8 +4516,11 @@ void Engine::applyHotNonlinearStampsDirectSlot(
                         rhs[f.gate] -= sign * eqGate;
                         rhs[other] += sign * eqGate;
                     };
-                    stampJunction(f.source, f.slotGS, f.slotSG, f.slotSS, vgs);
-                    stampJunction(f.drain, f.slotGD, f.slotDG, f.slotDD, vgs - vds);
+                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale);
+                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale);
+                    if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
+                    stampJunction(f.source, f.slotGS, f.slotSG, f.slotSS, limitedVgs);
+                    stampJunction(f.drain, f.slotGD, f.slotDG, f.slotDD, limitedVgd);
                 }
 
                 if (f.bodyIs > 0.0 && f.bodyScale > 0.0) {
@@ -4760,8 +4787,14 @@ void Engine::replayHotNonlinearStampsToDense(
                         rhs[f.gate] -= sign * eqGate;
                         rhs[other] += sign * eqGate;
                     };
-                    stampJunction(f.source, vgs);
-                    stampJunction(f.drain, vgs - vds);
+                    // Replay stamps from the stored history, so across == previous
+                    // here and the downward step is a no-op by construction; it
+                    // is applied anyway so every path carries the same branch.
+                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale);
+                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale);
+                    if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
+                    stampJunction(f.source, limitedVgs);
+                    stampJunction(f.drain, limitedVgd);
                 }
 
                 if (f.bodyIs > 0.0 && f.bodyScale > 0.0) {
@@ -5043,8 +5076,11 @@ void Engine::applyHotNonlinearStamps(
                         rhs[gNode] -= sign * eqGate;
                         rhs[other] += sign * eqGate;
                     };
-                    stampJunction(sNode, vgs);
-                    stampJunction(dNode, vgs - vds);
+                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale);
+                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale);
+                    if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
+                    stampJunction(sNode, limitedVgs);
+                    stampJunction(dNode, limitedVgd);
                 }
 
                 if (f.bodyIs > 0.0 && f.bodyScale > 0.0) {
@@ -5731,8 +5767,11 @@ void Engine::applyStamp(
                     rhs[g] -= sign * equivalentGate;
                     rhs[other] += sign * equivalentGate;
                 };
-                stampJunction(sNode, vgs);
-                stampJunction(d, vgs - vds);
+                double limitedVgs = limitGateJunctionDownward(vgs, prevVgs, stamp.gateOnsetVolts, stamp.gateScaleVolts);
+                double limitedVgd = limitGateJunctionDownward(vgs - vds, prevVgs - prevVds, stamp.gateOnsetVolts, stamp.gateScaleVolts);
+                if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
+                stampJunction(sNode, limitedVgs);
+                stampJunction(d, limitedVgd);
             }
 
             // The MOSFET body diode, source-to-drain. Mirrors `reference-runtime.ts`:

@@ -1269,6 +1269,47 @@ function limitJunction(
 }
 
 /**
+ * The phase A downward log step, for a FET's gate softplus junction.
+ *
+ * The gate current is `Is * softplus((v - onset) / scale)`: exponential below
+ * the onset, linear above it. Newton from above on that exponential walks
+ * down about one `scale` per iteration (measured on half-a-bitcrusher's
+ * falling clock edge: vgs steps of 1.1-1.6 `scale` for ~6 iterations), so
+ * this takes the downward jump in the log domain instead of walking it --
+ * `v_new = v_prev + scale * ln(1 - delta)` with the rest of the circuit's
+ * current taken as constant over the step, exactly as in `limitJunction`
+ * above. Two differences are forced by the softplus shape: the previous
+ * iterate must sit within 3*scale of the onset (outside that band the law
+ * is either switched off or linear, and a log step is the wrong shape), and
+ * `delta` is capped at 0.999, because a softplus Newton step from above is
+ * `scale * softplus(x)/sigmoid(x)` -- a factor of about 1.4 at the knee -- which
+ * puts real walk steps past `delta = 1`, where `ln(1 - delta)` does not
+ * exist; the cap gives the largest log step `limitJunction` allows, then
+ * the usual 12*scale clip. Thresholds (0.3, 0.999, 12, onset +/- 3*scale)
+ * are pre-registered in the Part 2 commit message and mirror the C++
+ * console exactly. Applied only to the voltage the gate-junction stamp is
+ * evaluated at, never to the `vgs` the channel law uses.
+ */
+function limitGateJunctionDownward(
+	next: number,
+	previous: number,
+	onset: number,
+	scale: number,
+): number {
+	if (
+		previous > onset - 3 * scale &&
+		previous < onset + 3 * scale &&
+		next < previous - 0.3 * scale
+	) {
+		const delta = (previous - next) / scale;
+		const capped = Math.min(delta, 0.999);
+		const cand = previous + scale * Math.log(1 - capped);
+		return Math.max(cand, previous - 12 * scale);
+	}
+	return next;
+}
+
+/**
  * Whether a bipolar junction in `solution` sits on its exponential truncation.
  *
  * `applyStamp` evaluates both exponentials through `Math.min(v / Vt, JUNCTION_EXPONENT_LIMIT)`,
@@ -9469,8 +9510,30 @@ export class ReferenceRuntime {
 						rhs[g] = (rhs[g] ?? 0) - sign * equivalentGate;
 						rhs[other] = (rhs[other] ?? 0) + sign * equivalentGate;
 					};
-					stampJunction(sNode, vgs);
-					stampJunction(d, vgs - vds);
+					// Downward log step for the gate junction only (see
+					// `limitGateJunctionDownward`): the limited voltages are
+					// what the junction stamp below evaluates at, while the
+					// channel law above keeps the unlimited `vgs`/`vds`. The
+					// previous gate-junction voltages are the fet history's
+					// `vgs` and `vgs - vds`, the two junctions' acrosses.
+					const limitedVgs = limitGateJunctionDownward(
+						vgs,
+						history.vgs,
+						stamp.gateOnsetVolts,
+						stamp.gateScaleVolts,
+					);
+					const limitedVgd = limitGateJunctionDownward(
+						vgs - vds,
+						history.vgs - history.vds,
+						stamp.gateOnsetVolts,
+						stamp.gateScaleVolts,
+					);
+					if (limitedVgs !== vgs || limitedVgd !== vgs - vds) {
+						this.limitedIterate = true;
+						this.limitedBy = `fet-gate g=${stamp.gate} d=${stamp.drain} s=${stamp.source}`;
+					}
+					stampJunction(sNode, limitedVgs);
+					stampJunction(d, limitedVgd);
 				}
 
 				// The MOSFET body diode, source-to-drain. A discrete MOSFET is a
