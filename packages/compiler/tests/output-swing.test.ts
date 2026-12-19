@@ -609,12 +609,36 @@ describe("the TL022 swing pair reaches the stamp (owner decision 2026-11-04)", (
 		]);
 	});
 
-	it("TL072CP still states no pair and swings the full supply (negative control)", () => {
-		expect(registryOpampSwing(pedalPartCatalog, "TL072CP")).toBeNull();
-		const [low, high] = railsOf(source("TL072CP"), pedalPartCatalog);
+	it("JRC4558 and TL072 stamp their datasheet drops, carried proportionally (owner decision 2026-12-19)", () => {
+		expect(registryOpampSwing(pedalPartCatalog, "JRC4558")).toEqual({
+			highVolts: 1.0,
+			lowVolts: 1.0,
+			printed: {
+				supplyVolts: 30,
+				loadOhms: 10_000,
+				translation: "proportional",
+			},
+		});
+		expect(registryOpampSwing(pedalPartCatalog, "TL072")).toEqual({
+			highVolts: 1.5,
+			lowVolts: 1.5,
+			printed: {
+				supplyVolts: 30,
+				loadOhms: 10_000,
+				translation: "proportional",
+			},
+		});
+		const [low, high] = railsOf(source("JRC4558"), pedalPartCatalog);
+		expect(high).toBeLessThan(RAIL);
+		expect(low).toBeGreaterThan(-RAIL);
+	});
+
+	it("TL072IP still states no pair and swings the full supply (negative control)", () => {
+		expect(registryOpampSwing(pedalPartCatalog, "TL072IP")).toBeNull();
+		const [low, high] = railsOf(source("TL072IP"), pedalPartCatalog);
 		expect(high).toBe(RAIL);
 		expect(low).toBe(-RAIL);
-		expect(itemsOf(source("TL072CP"), pedalPartCatalog)).toEqual([
+		expect(itemsOf(source("TL072IP"), pedalPartCatalog)).toEqual([
 			{ device: "U1", reason: "not-stated" },
 		]);
 	});

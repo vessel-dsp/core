@@ -311,9 +311,62 @@ function printedInputRows(
 	};
 }
 
+/** A symmetric swing pair read from one printed +-VOM row, with its printed condition. */
+function symmetricSwing(
+	dropVolts: number,
+	source: string,
+	printed: OpampSwingPrinted,
+): Pick<
+	OpampRegistryRecord,
+	"outputSwingDropHighVolts" | "outputSwingDropLowVolts" | "outputSwingPrinted"
+> {
+	const cited = { value: dropVolts, basis: "datasheet", source } as const;
+	return {
+		outputSwingDropHighVolts: cited,
+		outputSwingDropLowVolts: cited,
+		outputSwingPrinted: printed,
+	};
+}
+
+// Owner decision 2026-12-19 (shoot-the-moon real-time stall, lifting the D4 freeze of 2026-10-17 for the
+// NJM4558/JRC4558 and the TL07x C-grade rows, as 2026-11-04 did for TL022): both parts' printed rows are at
+// +-15 V, carried to the pedal's supply by the 'proportional' rule (the OP07 convention). With no swing the
+// op-amp output reaches the supply rail, and a rail that is also circuit ground makes the solver stall: on
+// pagerpedal/shoot-the-moon (JRC4558 + TL072) 26 s to render 0.9 s of audio, 0.09-0.24 s with this pair.
+const NJM4558_SWING = symmetricSwing(
+	1.0,
+	"NJM4558/datasheets/nisshinbo-njm4558.pdf (Nisshinbo NJM4558, date code 20250303) p2, ELECTRICAL CHARACTERISTICS " +
+		"(V+/V-=+-15V, Ta=25C): 'Maximum Output Voltage Swing 1 | VOM1 | RL>=10kOhm | MIN +-12 | TYP +-14 | V' (the 2 kOhm " +
+		"row, VOM2, prints MIN +-10 TYP +-13). A +-VOM row states both sides at once: 15 - 14 = 1.0 V a side. The ids are " +
+		"the gain-bandwidth row's (JRC4558D included, by its owner ruling). 'proportional' is the owner's decision of " +
+		"2026-12-19 (the OP07 rule of 2026-10-17): the sheet prints nothing below +-15 V.",
+	{
+		supplyVolts: 30,
+		loadOhms: 10000,
+		translation: "proportional",
+		column: "NJM4558, TYP, VOM1",
+	},
+);
+
+const TL07XC_SWING = symmetricSwing(
+	1.5,
+	"TL072/datasheets/tl072.pdf (TI SLOS080W, rev Jul 2025) 5.8 DC (VS = +-15 V, TA = 25C), the legacy-die table, TL07xC rows " +
+		"(TL082/TL081: TL082/datasheets/tl082.pdf, SLOS081O, the same row under TL08xC): 'VOM | Maximum peak output voltage " +
+		"swing | RL = 10 kOhm | MIN +-12 | TYP +-13.5 | V' (RL >= 2 kOhm prints a MIN of +-10 only, no TYP). A +-VOM row " +
+		"states both sides at once: 15 - 13.5 = 1.5 V a side. 'proportional' is the owner's decision of 2026-12-19 (the " +
+		"OP07 rule of 2026-10-17): the sheet prints nothing below +-15 V.",
+	{
+		supplyVolts: 30,
+		loadOhms: 10000,
+		translation: "proportional",
+		column: "TL07xC / TL08xC, TYP",
+	},
+);
+
 export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampRecords([
 	{
 		partIds: ["NJM4558DD", "NJM4558D", "JRC4558D", "JRC4558", "JRC4558DD", "NJM4558M", "NJM4558E", "NJM4558V", "NJM4558L", "NJM4558"],
+		...NJM4558_SWING,
 		...printedInputRows({
 			document: "NJM4558/datasheets/nisshinbo-njm4558.pdf (Nisshinbo NJM4558, date code 20250303)",
 			conditions:
@@ -463,6 +516,7 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 	},
 	{
 		partIds: ["TL071CP", "TL071CD", "TL072CP", "TL072CD", "TL082CP"],
+		...TL07XC_SWING,
 		...printedInputRows({
 			document:
 				"TL072/datasheets/tl072.pdf and TL071/datasheets/tl071.pdf (byte-identical; TI SLOS080W, rev Jul 2025); " +
@@ -1281,6 +1335,7 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// columns print tighter VOS figures; IB and IOS TYP and MAX are the same). TL081 is the
 		// TL08x single on the SLOS081O sheet, the same C column.
 		partIds: ["TL071", "TL071CN", "TL072", "TL072C", "TL072CN", "TL072D", "TL081", "TL082"],
+		...TL07XC_SWING,
 		...printedInputRows({
 			document:
 				"TL072/datasheets/tl072.pdf (TI SLOS080W, rev Jul 2025); TL082/TL081: TL082/datasheets/tl082.pdf (TI SLOS081O, " +
@@ -1624,19 +1679,17 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 	},
 	{
 		partIds: [
-			"NJM4558DD", "NJM4558D", "JRC4558D", "JRC4558", "JRC4558DD", "NJM4558M", "NJM4558E", "NJM4558V", "NJM4558L", "NJM4558",
 			"RC4558", "RC4558P", "RC4558D",
 			"uPC4558C", "uPC4558G2", "uPC4558",
-			"TL071", "TL071CN", "TL071CP", "TL072", "TL072CN", "TL072IP", "TL072D", "TL072CP", "TL082", "TL082CP",
+			"TL072IP",
 			"NE5534", "NJM5534", "NJM5534D", "NJM5534M", "JRC5534",
 			"LM358", "LM358N", "LM358P",
 		],
 		reason:
-			"A printed swing row exists in the vendored sheet (NJM4558 p2 +-12/+-14 at RL >= 10 kOhm and +-10/+-13 at " +
-			"RL >= 2 kOhm; RC4558 SLOS073H 5.5 p6; uPC4558 R03DS0145EJ0200 p3, two tables and the sheet does not say which a " +
-			"bare id belongs to; TL07x/TL08x SLOS080W 5.8; NE5534 SLOS070D 7.5 p5, peak-to-peak, constant 2.0 V a side at +-15 " +
+			"A printed swing row exists in the vendored sheet (RC4558 SLOS073H 5.5 p6; uPC4558 R03DS0145EJ0200 p3, two tables and the sheet does not say which a " +
+			"bare id belongs to; TL072IP, the I grade (SLOS080W 5.8); NE5534 SLOS070D 7.5 p5, peak-to-peak, constant 2.0 V a side at +-15 " +
 			"V and +-18 V; LM358 SLOS068AB 5.7 p10, asymmetric and printed at 5 V and 30 V only) and is deliberately NOT typed: " +
-			"owner decision D4, 2026-10-17. Every one is printed at +-15 V or more and almost every pedal runs at 9 V; typing " +
+			"owner decision D4, 2026-10-17 (lifted on 2026-12-19 for the NJM4558/JRC4558 and TL07x/TL08x C-grade records only). Every one is printed at +-15 V or more and almost every pedal runs at 9 V; typing " +
 			"them would move about 25 corpus packets on a translation that has one held-out data point.",
 	},
 	{
@@ -1682,7 +1735,7 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 			"and are left untyped for the same supply-translation reason as the 2026-10-17 list.",
 	},
 	{
-		partIds: ["TL072C", "OPA1678", "OPA134PA", "OPA604AP"],
+		partIds: ["OPA1678", "OPA134PA", "OPA604AP"],
 		reason:
 			"Wave-5 fills: the sections entries carry the citable AOL TYP (TL072C 200 V/mV C-grade, " +
 			"OPA1678 114 dB, OPA134PA 120 dB, OPA604AP 100 dB) and the GBW rows (OPA1678 16 MHz, " +
