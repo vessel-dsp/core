@@ -645,6 +645,21 @@ inline double limitJunctionCore(
         }
         return critical;
     }
+    // Downward step from above the root: Newton in the voltage domain walks down an
+    // exponential about one n*Vt per iteration when the previous iterate sits above
+    // the root, so a junction thrown down (e.g. a clamp diode after a PNP cuts off)
+    // costs ~10 iterations to descend. This branch is Newton in the log domain:
+    // taking the rest of the circuit's current as constant over the step, the
+    // downward jump is taken in one log step instead of walking it down.
+    // Mirrors `reference-runtime.ts`'s `limitJunction`; both consoles must carry
+    // identical thresholds or their iteration counts diverge.
+    if (previous > 4.0 * thermalVoltage && next < previous - 0.3 * thermalVoltage && next > 0.0) {
+        double delta = (previous - next) / thermalVoltage;
+        if (delta < 0.999) {
+            double cand = previous + thermalVoltage * std::log(1.0 - delta);
+            return std::max(cand, previous - 12.0 * thermalVoltage);
+        }
+    }
     // Damp a crossing into reverse only when the junction it left was actually conducting.
     // Mirrors `reference-runtime.ts`'s `limitJunction`; see its comment for the measurement --
     // `mxr-carbon-copy` reached here with `previous = 6.66e-16`, was moved 0.37 nanovolts, and

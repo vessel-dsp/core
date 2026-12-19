@@ -1226,6 +1226,19 @@ function limitJunction(
 		}
 		return critical;
 	}
+	// Downward step from above the root: Newton in the voltage domain walks down an
+	// exponential about one n*Vt per iteration when the previous iterate sits above
+	// the root, so a junction thrown down (e.g. a clamp diode after a PNP cuts off)
+	// costs ~10 iterations to descend. This branch is Newton in the log domain:
+	// taking the rest of the circuit's current as constant over the step, the
+	// downward jump is taken in one log step instead of walking it down.
+	if (previous > 4 * thermalVoltage && next < previous - 0.3 * thermalVoltage && next > 0) {
+		const delta = (previous - next) / thermalVoltage;
+		if (delta < 0.999) {
+			const cand = previous + thermalVoltage * Math.log(1 - delta);
+			return Math.max(cand, previous - 12 * thermalVoltage);
+		}
+	}
 	// Damp a crossing into reverse only when the junction it left was actually conducting.
 	//
 	// `previous > 0` was the guard, and `previous` is a *previous Newton iterate*, not a
