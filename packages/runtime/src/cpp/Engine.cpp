@@ -622,7 +622,12 @@ inline double limitJunctionCore(
     double thermalVoltage,
     double saturationCurrent,
     double critical,
-    double seriesResistance = 0.0
+    double seriesResistance,
+    // Transient-only gate for the downward branch below: true only in a DC
+    // operating-point pass (gmin/source-stepping continuations included),
+    // where the branch must not run -- see the branch's own comment. Every
+    // caller passes its own pass's flag explicitly.
+    bool dc
 ) {
     if (seriesResistance > 1e-6 && previous > 0.0) {
         double criticalTerminal = critical + thermalVoltage / M_SQRT2;
@@ -653,7 +658,13 @@ inline double limitJunctionCore(
     // downward jump is taken in one log step instead of walking it down.
     // Mirrors `reference-runtime.ts`'s `limitJunction`; both consoles must carry
     // identical thresholds or their iteration counts diverge.
-    if (previous > 4.0 * thermalVoltage && next < previous - 0.3 * thermalVoltage && next > 0.0) {
+    // **Transient only (`!dc`).** In a DC operating-point pass this branch
+    // changed the Newton trajectory enough to land keeley-4-knob-compressor
+    // on a different converged DC operating point (node voltages up to
+    // 5.9 V apart, measured Phase B), colouring its whole startup. The DC
+    // walk keeps the unmodified limiter exactly; the log step runs only in
+    // transient passes. Both consoles carry the identical gate.
+    if (!dc && previous > 4.0 * thermalVoltage && next < previous - 0.3 * thermalVoltage && next > 0.0) {
         double delta = (previous - next) / thermalVoltage;
         if (delta < 0.999) {
             double cand = previous + thermalVoltage * std::log(1.0 - delta);
@@ -681,14 +692,17 @@ inline double limitJunctionCore(
 // steps pass delta = 1 where ln(1-delta) does not exist), clipped at
 // previous - 12*scale. Applied only to the voltage the gate-junction stamp
 // evaluates at, never to the vgs the channel law uses. Both consoles must
-// carry identical thresholds or their iteration counts diverge.
+// carry identical thresholds or their iteration counts diverge. Transient
+// only, like the junction branch above: `dc` (an operating-point pass)
+// returns `next` untouched.
 inline double limitGateJunctionDownward(
     double next,
     double previous,
     double onset,
-    double scale
+    double scale,
+    bool dc
 ) {
-    if (previous > onset - 3.0 * scale && previous < onset + 3.0 * scale && next < previous - 0.3 * scale) {
+    if (!dc && previous > onset - 3.0 * scale && previous < onset + 3.0 * scale && next < previous - 0.3 * scale) {
         double delta = (previous - next) / scale;
         double capped = std::min(delta, 0.999);
         double cand = previous + scale * std::log(1.0 - capped);
@@ -702,10 +716,11 @@ inline double limitJunction(
     double previous,
     double thermalVoltage,
     double saturationCurrent,
-    double seriesResistance = 0.0
+    double seriesResistance,
+    bool dc
 ) {
     double critical = thermalVoltage * std::log(thermalVoltage / (M_SQRT2 * saturationCurrent));
-    return limitJunctionCore(next, previous, thermalVoltage, saturationCurrent, critical, seriesResistance);
+    return limitJunctionCore(next, previous, thermalVoltage, saturationCurrent, critical, seriesResistance, dc);
 }
 
 inline double lambertW0(double z) {
@@ -4296,7 +4311,7 @@ void Engine::applyHotNonlinearStampsDirectSlot(
                 const auto& d = scratch.hotDiodes[static_cast<size_t>(entry.idx)];
                 double raw = solution[d.anode] - solution[d.cathode];
                 double prevAcross = scratch.diodeHistory[static_cast<size_t>(d.sIdx)];
-                double across = limitJunctionCore(raw, prevAcross, d.scale, d.is, d.critical, d.rs);
+                double across = limitJunctionCore(raw, prevAcross, d.scale, d.is, d.critical, d.rs, false);
                 if (across != raw) limitedIterate_ = true;
                 scratch.diodeHistory[static_cast<size_t>(d.sIdx)] = across;
 
@@ -4401,8 +4416,8 @@ void Engine::applyHotNonlinearStampsDirectSlot(
                 double prevVbc = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].second;
                 double rawVbe = q.sign * (solution[q.base] - solution[q.emitter]);
                 double rawVbc = q.sign * (solution[q.base] - solution[q.collector]);
-                double vbe = limitJunctionCore(rawVbe, prevVbe, q.vt, q.is, q.critical);
-                double vbc = limitJunctionCore(rawVbc, prevVbc, q.vt, q.is, q.critical);
+                double vbe = limitJunctionCore(rawVbe, prevVbe, q.vt, q.is, q.critical, 0.0, false);
+                double vbc = limitJunctionCore(rawVbc, prevVbc, q.vt, q.is, q.critical, 0.0, false);
                 if (vbe != rawVbe || vbc != rawVbc) limitedIterate_ = true;
                 scratch.bjtHistory[static_cast<size_t>(q.sIdx)] = {vbe, vbc};
 
@@ -4516,8 +4531,8 @@ void Engine::applyHotNonlinearStampsDirectSlot(
                         rhs[f.gate] -= sign * eqGate;
                         rhs[other] += sign * eqGate;
                     };
-                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale);
-                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale);
+                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale, false);
+                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale, false);
                     if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
                     stampJunction(f.source, f.slotGS, f.slotSG, f.slotSS, limitedVgs);
                     stampJunction(f.drain, f.slotGD, f.slotDG, f.slotDD, limitedVgd);
@@ -4527,7 +4542,7 @@ void Engine::applyHotNonlinearStampsDirectSlot(
                     int32_t bodyAnode = (f.sign > 0) ? f.source : f.drain;
                     int32_t bodyCathode = (f.sign > 0) ? f.drain : f.source;
                     double rawBody = solution[bodyAnode] - solution[bodyCathode];
-                    double acrossBody = limitJunctionCore(rawBody, vsd, f.bodyScale, f.bodyIs, f.bodyCritical);
+                    double acrossBody = limitJunctionCore(rawBody, vsd, f.bodyScale, f.bodyIs, f.bodyCritical, 0.0, false);
                     if (acrossBody != rawBody) limitedIterate_ = true;
                     vsd = acrossBody;
                     double exponential = std::exp(std::min(acrossBody / f.bodyScale, JUNCTION_EXPONENT_LIMIT));
@@ -4790,8 +4805,8 @@ void Engine::replayHotNonlinearStampsToDense(
                     // Replay stamps from the stored history, so across == previous
                     // here and the downward step is a no-op by construction; it
                     // is applied anyway so every path carries the same branch.
-                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale);
-                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale);
+                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale, false);
+                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale, false);
                     if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
                     stampJunction(f.source, limitedVgs);
                     stampJunction(f.drain, limitedVgd);
@@ -4857,7 +4872,7 @@ void Engine::applyHotNonlinearStamps(
                 const auto& d = scratch.hotDiodes[static_cast<size_t>(entry.idx)];
                 double raw = solution[d.anode] - solution[d.cathode];
                 double prevAcross = scratch.diodeHistory[static_cast<size_t>(d.sIdx)];
-                double across = limitJunctionCore(raw, prevAcross, d.scale, d.is, d.critical, d.rs);
+                double across = limitJunctionCore(raw, prevAcross, d.scale, d.is, d.critical, d.rs, false);
                 if (across != raw) limitedIterate_ = true;
                 scratch.diodeHistory[static_cast<size_t>(d.sIdx)] = across;
 
@@ -4959,8 +4974,8 @@ void Engine::applyHotNonlinearStamps(
                 double prevVbc = scratch.bjtHistory[static_cast<size_t>(q.sIdx)].second;
                 double rawVbe = q.sign * (solution[q.base] - solution[q.emitter]);
                 double rawVbc = q.sign * (solution[q.base] - solution[q.collector]);
-                double vbe = limitJunctionCore(rawVbe, prevVbe, q.vt, q.is, q.critical);
-                double vbc = limitJunctionCore(rawVbc, prevVbc, q.vt, q.is, q.critical);
+                double vbe = limitJunctionCore(rawVbe, prevVbe, q.vt, q.is, q.critical, 0.0, false);
+                double vbc = limitJunctionCore(rawVbc, prevVbc, q.vt, q.is, q.critical, 0.0, false);
                 if (vbe != rawVbe || vbc != rawVbc) limitedIterate_ = true;
                 scratch.bjtHistory[static_cast<size_t>(q.sIdx)] = {vbe, vbc};
 
@@ -5076,8 +5091,8 @@ void Engine::applyHotNonlinearStamps(
                         rhs[gNode] -= sign * eqGate;
                         rhs[other] += sign * eqGate;
                     };
-                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale);
-                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale);
+                    double limitedVgs = limitGateJunctionDownward(vgs, fh.vgs, f.gateOnset, f.gateScale, false);
+                    double limitedVgd = limitGateJunctionDownward(vgs - vds, fh.vgs - fh.vds, f.gateOnset, f.gateScale, false);
                     if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
                     stampJunction(sNode, limitedVgs);
                     stampJunction(dNode, limitedVgd);
@@ -5087,7 +5102,7 @@ void Engine::applyHotNonlinearStamps(
                     int32_t bodyAnode = (f.sign > 0) ? sNode : dNode;
                     int32_t bodyCathode = (f.sign > 0) ? dNode : sNode;
                     double rawBody = solution[bodyAnode] - solution[bodyCathode];
-                    double acrossBody = limitJunctionCore(rawBody, vsd, f.bodyScale, f.bodyIs, f.bodyCritical);
+                    double acrossBody = limitJunctionCore(rawBody, vsd, f.bodyScale, f.bodyIs, f.bodyCritical, 0.0, false);
                     if (acrossBody != rawBody) limitedIterate_ = true;
                     vsd = acrossBody;
                     double exponential = std::exp(std::min(acrossBody / f.bodyScale, JUNCTION_EXPONENT_LIMIT));
@@ -5278,7 +5293,7 @@ void Engine::applyStamp(
             // critical is hoisted to prepare time (identical expression).
             double across = limitJunctionCore(
                 raw, prevAcross, scale, stamp.saturationCurrent,
-                scratch.nlCritical[static_cast<size_t>(stampIdx)], rs);
+                scratch.nlCritical[static_cast<size_t>(stampIdx)], rs, dc);
             if (across != raw) limitedIterate_ = true;
             scratch.diodeHistory[static_cast<size_t>(stampIdx)] = across;
 
@@ -5571,8 +5586,8 @@ void Engine::applyStamp(
             double rawVbe = sign * (solution[stamp.base] - solution[stamp.emitter]);
             double rawVbc = sign * (solution[stamp.base] - solution[stamp.collector]);
             double critical = scratch.nlCritical[static_cast<size_t>(stampIdx)];
-            double vbe = limitJunctionCore(rawVbe, prevVbe, vt, is, critical);
-            double vbc = limitJunctionCore(rawVbc, prevVbc, vt, is, critical);
+            double vbe = limitJunctionCore(rawVbe, prevVbe, vt, is, critical, 0.0, dc);
+            double vbc = limitJunctionCore(rawVbc, prevVbc, vt, is, critical, 0.0, dc);
             if (vbe != rawVbe || vbc != rawVbc) limitedIterate_ = true;
             scratch.bjtHistory[static_cast<size_t>(stampIdx)] = {vbe, vbc};
 
@@ -5767,8 +5782,8 @@ void Engine::applyStamp(
                     rhs[g] -= sign * equivalentGate;
                     rhs[other] += sign * equivalentGate;
                 };
-                double limitedVgs = limitGateJunctionDownward(vgs, prevVgs, stamp.gateOnsetVolts, stamp.gateScaleVolts);
-                double limitedVgd = limitGateJunctionDownward(vgs - vds, prevVgs - prevVds, stamp.gateOnsetVolts, stamp.gateScaleVolts);
+                double limitedVgs = limitGateJunctionDownward(vgs, prevVgs, stamp.gateOnsetVolts, stamp.gateScaleVolts, dc);
+                double limitedVgd = limitGateJunctionDownward(vgs - vds, prevVgs - prevVds, stamp.gateOnsetVolts, stamp.gateScaleVolts, dc);
                 if (limitedVgs != vgs || limitedVgd != vgs - vds) limitedIterate_ = true;
                 stampJunction(sNode, limitedVgs);
                 stampJunction(d, limitedVgd);
@@ -5796,7 +5811,7 @@ void Engine::applyStamp(
                 double rawBody = solution[bodyAnode] - solution[bodyCathode];
                 double acrossBody = limitJunctionCore(
                     rawBody, vsd, bodyScale, bodyIs,
-                    scratch.nlCritical[static_cast<size_t>(stampIdx)]);
+                    scratch.nlCritical[static_cast<size_t>(stampIdx)], 0.0, dc);
                 if (acrossBody != rawBody) {
                     limitedIterate_ = true;
                 }

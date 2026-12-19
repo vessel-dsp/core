@@ -1201,6 +1201,10 @@ function limitJunction(
 	thermalVoltage: number,
 	saturationCurrent: number,
 	seriesResistance = 0,
+	// Transient-only gate for the downward branch below: true only in a DC
+	// operating-point pass (its gmin/source-stepping continuations included),
+	// where the branch must not run -- see the branch's own comment.
+	dc = false,
 ): number {
 	const critical =
 		thermalVoltage *
@@ -1232,7 +1236,16 @@ function limitJunction(
 	// costs ~10 iterations to descend. This branch is Newton in the log domain:
 	// taking the rest of the circuit's current as constant over the step, the
 	// downward jump is taken in one log step instead of walking it down.
-	if (previous > 4 * thermalVoltage && next < previous - 0.3 * thermalVoltage && next > 0) {
+	//
+	// **Transient only (`!dc`).** In a DC operating-point pass this branch
+	// changed the Newton trajectory enough to land keeley-4-knob-compressor on
+	// a different converged DC operating point (node voltages up to 5.9 V
+	// apart, measured Phase B), which then coloured its whole startup. The
+	// operating point is where the continuation's path picks the branch, so
+	// the DC walk keeps the unmodified limiter exactly; the log step is a
+	// per-sample accelerator and runs only there. The C++ console carries
+	// the identical gate.
+	if (!dc && previous > 4 * thermalVoltage && next < previous - 0.3 * thermalVoltage && next > 0) {
 		const delta = (previous - next) / thermalVoltage;
 		if (delta < 0.999) {
 			const cand = previous + thermalVoltage * Math.log(1 - delta);
@@ -1288,15 +1301,19 @@ function limitJunction(
  * the usual 12*scale clip. Thresholds (0.3, 0.999, 12, onset +/- 3*scale)
  * are pre-registered in the Part 2 commit message and mirror the C++
  * console exactly. Applied only to the voltage the gate-junction stamp is
- * evaluated at, never to the `vgs` the channel law uses.
+ * evaluated at, never to the `vgs` the channel law uses. Transient only, like
+ * the branch above: `dc` (an operating-point pass) returns `next` untouched,
+ * so the DC walk keeps the unmodified stamp exactly.
  */
 function limitGateJunctionDownward(
 	next: number,
 	previous: number,
 	onset: number,
 	scale: number,
+	dc = false,
 ): number {
 	if (
+		!dc &&
 		previous > onset - 3 * scale &&
 		previous < onset + 3 * scale &&
 		next < previous - 0.3 * scale
@@ -8046,6 +8063,7 @@ export class ReferenceRuntime {
 					scale,
 					stamp.saturationCurrent,
 					rs,
+					dc,
 				);
 				if (across !== raw) {
 					this.limitedIterate = true;
@@ -8792,8 +8810,8 @@ export class ReferenceRuntime {
 				const rawVbc =
 					sign *
 					((solution[stamp.base] ?? 0) - (solution[stamp.collector] ?? 0));
-				const vbe = limitJunction(rawVbe, previous.vbe, vt, is);
-				const vbc = limitJunction(rawVbc, previous.vbc, vt, is);
+				const vbe = limitJunction(rawVbe, previous.vbe, vt, is, 0, dc);
+				const vbc = limitJunction(rawVbc, previous.vbc, vt, is, 0, dc);
 				if (vbe !== rawVbe || vbc !== rawVbc) {
 					this.limitedIterate = true;
 					this.limitedBy = `bjt b=${stamp.base} c=${stamp.collector} e=${stamp.emitter}`;
@@ -9521,12 +9539,14 @@ export class ReferenceRuntime {
 						history.vgs,
 						stamp.gateOnsetVolts,
 						stamp.gateScaleVolts,
+						dc,
 					);
 					const limitedVgd = limitGateJunctionDownward(
 						vgs - vds,
 						history.vgs - history.vds,
 						stamp.gateOnsetVolts,
 						stamp.gateScaleVolts,
+						dc,
 					);
 					if (limitedVgs !== vgs || limitedVgd !== vgs - vds) {
 						this.limitedIterate = true;
@@ -9560,7 +9580,7 @@ export class ReferenceRuntime {
 					const bodyCathode = stamp.channel === "n" ? stamp.drain : stamp.source;
 					const rawBody =
 						(solution[bodyAnode] ?? 0) - (solution[bodyCathode] ?? 0);
-					const acrossBody = limitJunction(rawBody, vsd, bodyScale, bodyIs);
+					const acrossBody = limitJunction(rawBody, vsd, bodyScale, bodyIs, 0, dc);
 					if (acrossBody !== rawBody) {
 						this.limitedIterate = true;
 						this.limitedBy = `fet-body a=${bodyAnode} k=${bodyCathode}`;

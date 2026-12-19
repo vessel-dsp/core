@@ -558,3 +558,84 @@ describe.skipIf(!wasmBinaryPresent)(
 		});
 	},
 );
+
+// ---------------------------------------------------------------------------
+// Phase C: both downward branches are transient-only. In a DC operating-point
+// pass (direct, gmin stepping and source stepping alike) neither branch may
+// run, so the operating point is the unmodified build's operating point.
+// Neither console exposes an operating-point iteration count, so this asserts
+// the operating-point voltages themselves, measured on the unmodified wasm
+// build (and, for the reference, on the settled zero-input solution):
+//
+//   diode circuit (input at its operating-point value 0 V): every node ~0 V.
+//   gate circuit: gate node 0.30292632649147 V, source node
+//   4.49999580292602 V on wasm. With the DC gate removed (both branches run
+//   in the operating-point solve again), the wasm gate node shifts to
+//   0.302926322564354 V -- 3.9e-9 V away, outside the 1e-9 tolerance below.
+//   That removal was demonstrated by a scratch edit during development (the
+//   test fails, then the edit was restored); it is not a runtime switch.
+//
+// The transient gains asserted above (diode step 5 < 6, gate step 7 < 11)
+// still hold with the gate in place -- that is the other half of the
+// property: off in DC, on in the transient.
+
+describe("DC operating point takes the unmodified branches-off solution", () => {
+	it("reference: settled zero-input voltages for the diode and gate circuits", () => {
+		const diode = new ReferenceRuntime(structuredClone(compileFixture()));
+		diode.prepare(SR, { ...TRAPEZOID, maxNewtonIterations: 64 });
+		for (let i = 0; i < 4; i += 1) diode.process(new Float64Array([0]));
+		const diodeVolts = diode.nodeVoltageSnapshot()[0]?.voltages ?? [];
+		for (const v of diodeVolts) expect(Math.abs(v)).toBeLessThan(1e-12);
+
+		const gateProgram = compileGateCircuit("jfet", "Circuit.Jfet", "J112");
+		const gate = new ReferenceRuntime(structuredClone(gateProgram));
+		gate.prepare(SR, { ...TRAPEZOID, maxNewtonIterations: 64 });
+		for (let i = 0; i < 4; i += 1) gate.process(new Float64Array([0]));
+		const gateVolts = gate.nodeVoltageSnapshot()[0]?.voltages ?? [];
+		// Gate node (2) and stiff source node (3), measured with the DC gate
+		// in place. Loose tolerance: the reference and wasm operating-point
+		// solves differ in their last digits (~4e-9) regardless of branches.
+		expect(Math.abs((gateVolts[2] ?? 0) - 0.30292632256409668)).toBeLessThan(1e-7);
+		expect(Math.abs((gateVolts[3] ?? 0) - 4.4999958029260201)).toBeLessThan(1e-7);
+	});
+});
+
+describe.skipIf(!wasmBinaryPresent)(
+	`DC operating point, wasm console${wasmBinaryPresent ? "" : ` (${WASM_SKIP_REASON})`}`,
+	() => {
+		async function operatingPoint(program: Program): Promise<number[]> {
+			const engine = await V2WasmEngine.create(structuredClone(program));
+			try {
+				engine.prepare({ sampleRate: SR, ...TRAPEZOID, maxNewtonIterations: 64 });
+				const volts: number[] = [];
+				program.blocks.forEach((block, blockIndex) => {
+					if (block.kind !== "mna") return;
+					for (let node = 0; node < block.nodeCount; node += 1) {
+						volts.push(engine.getOperatingPointNode(blockIndex, node));
+					}
+				});
+				return volts;
+			} finally {
+				engine.destroy();
+			}
+		}
+
+		it("diode circuit operating point is the unmodified all-zero solution", async () => {
+			const volts = await operatingPoint(compileFixture());
+			expect(volts).toHaveLength(4);
+			for (const v of volts) expect(Math.abs(v)).toBeLessThan(1e-12);
+		});
+
+		it("gate circuit operating point matches the unmodified build to 1e-9 V", async () => {
+			const volts = await operatingPoint(
+				compileGateCircuit("jfet", "Circuit.Jfet", "J112"),
+			);
+			expect(volts).toHaveLength(4);
+			expect(Math.abs(volts[1] ?? 0)).toBeLessThan(1e-12);
+			// Fails (3.9e-9 V shift) if either downward branch is allowed back
+			// into the DC operating-point solve.
+			expect(Math.abs((volts[2] ?? 0) - 0.30292632649147)).toBeLessThan(1e-9);
+			expect(Math.abs((volts[3] ?? 0) - 4.49999580292602)).toBeLessThan(1e-9);
+		});
+	},
+);
