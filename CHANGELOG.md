@@ -1,5 +1,9 @@
 # Changelog
 
+## compiler 0.27.6 / runtime 0.25.6 / chain 0.1.60 / player 0.2.58
+
+**NJM4558/JRC4558 and TL07x/TL08x C-grade op-amps now state their output swing (compiler 0.27.6; runtime, chain and player re-pin; core 0.21.0 unchanged).** `registry-data/opamp.ts`: the printed +-VOM rows at +-15 V and RL = 10 kOhm (NJM4558 TYP +-14 V, 1.0 V a side; TL07xC/TL08xC TYP +-13.5 V, 1.5 V a side) are typed with the `proportional` translation, lifting the D4 freeze of 2026-10-17 for these records only (owner, 2026-12-19; RC4558, uPC4558, TL072IP and NE5534 stay untyped). Before, these op-amps swung the full supply; an output that sat on a rail that is also circuit ground stalled the solver on `pagerpedal/shoot-the-moon` (JRC4558 + TL072): 4900-5700% of real time at 1x, now 20%. 20 of the 67 public production projects get different op-amp rails; on shoot-the-moon the sound changes by 0.2% in level (correlation 0.9998); the other 19 were not compared for sound. Cost of 12 of the 20 measured at 1x: unchanged within 3 points apart from shoot-the-moon.
+
 ## compiler 0.27.5 / runtime 0.25.5 / chain 0.1.59 / player 0.2.57
 
 **Vishay Siliconix J111 and J112 now have registry rows (compiler 0.27.5; runtime, chain and player re-pin; core 0.21.0 unchanged).** `registry-data/jfet.ts`: both ran on the fet law's own defaults (the editor warned "J112 is not in the registry"). Each row carries Vt0 only, the midpoint of the VGS(off) range printed on the Vishay J/SST111 sheet (document 70232, Rev. E): J111 -3 to -10 V gives -6.5 V, J112 -1 to -5 V gives -3 V. IDSS prints MIN-only (20 and 5 mA), so Beta stays on the class default, as for J113. No packet, template or seeded pedal in the corpus uses either part. Registry row commit e21cab8.
