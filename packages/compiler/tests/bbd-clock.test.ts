@@ -1127,6 +1127,65 @@ describe("open-OX2 clock law recognition", () => {
 		}
 	});
 
+	test("recognises the reversed supply polarity (pin 1 on the rail, pin 3 grounded)", () => {
+		// The service-note wiring: pin 1 (role `gnd`) on +9 V (node 2) and pin 3
+		// (role `vdd`) on ground. R38 and R40 already return to node 2, so only
+		// the clock device's supply nodes move; the law must read the same.
+		const result = recognize(
+			openOx2Netlist({ clockNodes: [2, 5, 0, 6, 56, 55, 54, 4] }),
+		);
+		expect(result.outcome).toBe("recognized");
+		if (result.outcome === "recognized") {
+			expect(result.slowNode).toBe(57);
+			expect(result.steeredBy).toBe("Q5");
+			expect(result.rOhms).toBe(150000);
+			expect(result.cFarads).toBe(47e-12);
+		}
+	});
+
+	test("recognises the reversed polarity by position when the supply roles are unstated", () => {
+		const result = recognize(
+			openOx2Netlist({
+				clockNodes: [2, 5, 0, 6, 56, 55, 54, 4],
+				clockRoles: [null, "cp1", null, "cp2", "ox3", "ox2", "ox1", "vggout"],
+			}),
+		);
+		expect(result.outcome).toBe("recognized");
+	});
+
+	test("absent when the OX1 pull-up goes to a node that is not the rail (reversed polarity)", () => {
+		// Negative control for the reversed-polarity case above: with pin 1 on
+		// node 2 as the rail, a pull-up to node 99 is a different circuit and
+		// must stay absent rather than inherit the law.
+		expect(
+			recognize(
+				openOx2Netlist({
+					clockNodes: [2, 5, 0, 6, 56, 55, 54, 4],
+					patch: (devices) =>
+						devices.map((d) =>
+							d.id === "R38" ? makeDevice("R38", "resistor", [54, 99], ["anode", "cathode"], null, null, { ohms: 150000 }) : d,
+						),
+				}),
+			).outcome,
+		).toBe("absent");
+	});
+
+	test("absent when both MN3101 supply pins are non-ground", () => {
+		expect(
+			recognize(
+				openOx2Netlist({ clockNodes: [2, 5, 3, 6, 56, 55, 54, 4] }),
+			).outcome,
+		).toBe("absent");
+	});
+
+	test("absent when both MN3101 supply pins are grounded", () => {
+		expect(
+			recognize(
+				openOx2Netlist({ clockNodes: [0, 5, 0, 6, 56, 55, 54, 4] }),
+			).outcome,
+		).toBe("absent");
+	});
+
 	test("absent without an MN3101 driver", () => {
 		expect(recognize(openOx2Netlist({ clockPart: "MN3102" })).outcome).toBe("absent");
 	});

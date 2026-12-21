@@ -1721,14 +1721,34 @@ export function deriveOpenOx2ClockLaw(
 	}
 	const cFarads = timingCaps[0]!.parameters.farads ?? 0;
 
-	// The pull-up returns to the driver's own supply pin: role `vdd` (whole
-	// value), else datasheet pin 3 by position. A pull-up to any other node is
-	// a different circuit, and the law's VDD is that rail.
-	let vddNode = terminalNodeByRole(clockDev, "vdd");
-	if (vddNode === null && clockDev.nodes.length >= 8) {
-		vddNode = clockDev.nodes[2] ?? null;
+	// The pull-up returns to the driver's own supply pin. The part runs on a
+	// single negative supply (datasheet VDD -8..-16 V against GND = 0 V), so a
+	// +9 V pedal ties the GND pin (pin 1, role `gnd`) to +9 V and the VDD pin
+	// (pin 3, role `vdd`) to circuit ground, while a packet wired the other way
+	// puts pin 3 on the positive rail. The positive rail is therefore whichever
+	// supply pin is not ground: pin 3 by role `vdd` (whole value), else pin 1
+	// by role `gnd`, each else its datasheet position (pins 3 and 1). A pull-up
+	// to any other node is a different circuit, and the law's VDD is that rail.
+	// Both supply pins non-ground (ambiguous) or both ground (unresolved) is
+	// absent, never a guess from names or prose.
+	let vddPinNode = terminalNodeByRole(clockDev, "vdd");
+	if (vddPinNode === null && clockDev.nodes.length >= 8) {
+		vddPinNode = clockDev.nodes[2] ?? null;
 	}
-	if (vddNode === null || vddNode === GROUND) {
+	let gndPinNode = terminalNodeByRole(clockDev, "gnd");
+	if (gndPinNode === null && clockDev.nodes.length >= 8) {
+		gndPinNode = clockDev.nodes[0] ?? null;
+	}
+	const vddIsRail = vddPinNode !== null && vddPinNode !== GROUND;
+	const gndIsRail = gndPinNode !== null && gndPinNode !== GROUND;
+	if (vddIsRail && gndIsRail) {
+		return {
+			outcome: "absent",
+			reason: `MN3101 supply pins are both non-ground (vdd node ${vddPinNode}, gnd node ${gndPinNode}), so the OX1 pull-up rail is ambiguous`,
+		};
+	}
+	const vddNode: NodeId | null = vddIsRail ? vddPinNode : gndIsRail ? gndPinNode : null;
+	if (vddNode === null) {
 		return {
 			outcome: "absent",
 			reason: "MN3101 supply pin not resolved, so the OX1 pull-up has no rail to return to",
