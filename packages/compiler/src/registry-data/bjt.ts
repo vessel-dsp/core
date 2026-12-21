@@ -4084,4 +4084,133 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Builders import (2026-12-21). Unsuffixed BC546/BC547/BC549, as the kit BOMs print them: the same
+		// onsemi family sheet as the BC550 row above (one VBE(on) row and one DC hFE row for the whole
+		// family, no per-part split), so IS and BF repeat the unbinned BC550 arithmetic. A rank suffix
+		// (BC547B, BC549C) stays its own entry; these are the unranked labels only.
+		partIds: ["BC546", "BC547", "BC549"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 1.6350012e-14,
+				basis: "derived",
+				source:
+					"BC550/datasheets/onsemi-bc550-d.pdf (onsemi BC550/D, Feb 2026 Rev. 6, family sheet BC546/547/548/549/550), p2: 'Base-Emitter On Voltage " +
+					"VBE(on), VCE = 5 V, IC = 2 mA, MIN 580 TYP 660 MAX 700 mV' (one row for the family)",
+				derivation:
+					"Printed VBE(on) TYP 0.66 V at VCE = 5 V, IC = 2 mA; IS = IC * exp(-Vbe / Vt) " +
+					"with n = 1 (form 1): 0.002 * exp(-0.66 / 0.025852) = 1.6350012e-14.",
+			},
+			forwardBeta: {
+				value: 296.6479395,
+				basis: "derived",
+				source:
+					"BC550/datasheets/onsemi-bc550-d.pdf (onsemi BC550/D, Feb 2026 Rev. 6, family sheet BC546/547/548/549/550), p2: 'hFE DC Current Gain, VCE = 5 V, " +
+					"IC = 2 mA, MIN 110 MAX 800' (no bin for the unsuffixed labels; the A/B/C classification " +
+					"110~220 / 200~450 / 420~800 is the ranked parts')",
+				derivation:
+					"Printed family hFE 110-800; geometric midpoint (form 2, gains): " +
+					"sqrt(110 * 800) = 296.6479395.",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21). Unsuffixed PNP BC559: the onsemi sheet prints a BC559 DC hFE
+		// row of its own and a TYP VBE(on) at the same bias.
+		partIds: ["BC559"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi BC559/D, Aug 2006 Rev. 3, p2, ON " +
+					"CHARACTERISTICS: 'Base-Emitter On Voltage VBE(on), (IC = -2.0 mAdc, VCE = -5.0 Vdc): " +
+					"MIN -0.55 TYP -0.62 MAX -0.7 Vdc' magnitudes (PNP)",
+				derivation:
+					"Printed VBE(on) TYP 0.62 V at IC = 2 mA, VCE = 5 V; IS = IC * exp(-Vbe / Vt) with n = 1 " +
+					"(form 1): 0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14. Polarity is structural.",
+			},
+			forwardBeta: {
+				value: 309.8386677,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi BC559/D, Aug 2006 Rev. 3, p2: " +
+					"'DC Current Gain hFE (IC = -2.0 mAdc, VCE = -5.0 Vdc): BC559 MIN 120 MAX 800' (no TYP " +
+					"for the unsuffixed part)",
+				derivation:
+					"Printed BC559 hFE 120-800 at IC = 2 mA, VCE = 5 V; geometric midpoint (form 2, gains): " +
+					"sqrt(120 * 800) = 309.8386677.",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21). BC559C: the same sheet prints a TYP for the C rank at 2 mA, so BF
+		// is the printed TYP (a rank is its own entry, never an alias of BC559).
+		partIds: ["BC559C"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi BC559/D, Aug 2006 Rev. 3, p2, ON " +
+					"CHARACTERISTICS: 'Base-Emitter On Voltage VBE(on), (IC = -2.0 mAdc, VCE = -5.0 Vdc): " +
+					"MIN -0.55 TYP -0.62 MAX -0.7 Vdc' magnitudes (PNP; one row for every rank)",
+				derivation:
+					"Printed VBE(on) TYP 0.62 V at IC = 2 mA, VCE = 5 V; IS = IC * exp(-Vbe / Vt) with n = 1 " +
+					"(form 1): 0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14. Polarity is structural.",
+			},
+			forwardBeta: {
+				value: 500,
+				basis: "datasheet",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi BC559/D, Aug 2006 Rev. 3, p2: " +
+					"'DC Current Gain hFE (IC = -2.0 mAdc, VCE = -5.0 Vdc): BC559C/560C MIN 380 TYP 500 MAX 800'",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21). BC327 (unranked PNP): the sheet's only full DC hFE row is hFE1 at
+		// IC = 100 mA, which is this 800 mA part's ordinary operating region, so BF is that bin's
+		// geometric midpoint. No IS: the only VBE row is MAX-only VBE(on) -1.2 V at 300 mA (a limit).
+		partIds: ["BC327"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 250.998008,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi BC327-FCS/D, Jan 2024 Rev. 2, p2, " +
+					"ELECTRICAL CHARACTERISTICS: 'hFE1 DC Current Gain, VCE = -1 V, IC = -100 mA, MIN 100 " +
+					"MAX 630' (hFE2 at -300 mA is MIN-only 60; the -16/-25/-40 classification bins are the " +
+					"ranked parts')",
+				derivation:
+					"Printed hFE1 100-630 at IC = 100 mA, VCE = 1 V; geometric midpoint (form 2, gains): " +
+					"sqrt(100 * 630) = 250.998008.",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21). 2N4401: the DC hFE rows below 150 mA are MIN-only and the
+		// 150 mA 100-300 bin is high-current, so BF is the small-signal hfe bin at 1 mA (the 2N2222A
+		// precedent). No IS: the only Vbe row is VBE(sat) 0.75-0.95 V at IC = 150 mA, outside the
+		// IC <= 20 mA gate the other form-1 rows keep.
+		partIds: ["2N4401"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 141.4213562,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi 2N4401/D, Feb 2010 Rev. 4, p2, " +
+					"SMALL-SIGNAL CHARACTERISTICS: 'Small-Signal Current Gain hfe (IC = 1.0 mAdc, VCE = 10 Vdc, " +
+					"f = 1.0 kHz) MIN 40 MAX 500' (DC hFE at 0.1/1.0/10 mA is MIN-only 20/40/80)",
+				derivation:
+					"Printed small-signal hfe bin 40-500 at IC = 1.0 mA, VCE = 10 V, f = 1 kHz; geometric " +
+					"midpoint (form 2, gains): sqrt(40 * 500) = 141.4213562.",
+			},
+		},
+	},
 ]);

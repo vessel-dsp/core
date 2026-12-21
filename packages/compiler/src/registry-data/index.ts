@@ -63,6 +63,8 @@ import { ujtRegistryRecords } from "./ujt";
 import { regulatorRegistryRecords } from "./regulator";
 import { powerAmpRegistryRecords } from "./poweramp";
 import { chargePumpRegistryRecords } from "./charge-pump";
+import { transformerRegistryRecords } from "./transformer";
+import { powerConverterRegistryRecords } from "./power-converter";
 
 export {
 	CLASS_PARAM_SCHEMAS,
@@ -106,6 +108,8 @@ export { ujtRegistryRecords } from "./ujt";
 export { regulatorRegistryRecords } from "./regulator";
 export { powerAmpRegistryRecords } from "./poweramp";
 export { chargePumpRegistryRecords } from "./charge-pump";
+export { transformerRegistryRecords } from "./transformer";
+export { powerConverterRegistryRecords } from "./power-converter";
 
 const opampAsEntries: readonly PartDataEntry[] = definePartData(
 	// The cited engine params only: the swing's printed condition (supply, load,
@@ -161,6 +165,8 @@ export const partRegistryData: readonly PartDataEntry[] = assemblePartData([
 	chargePumpRegistryRecords,
 	ujtRegistryRecords,
 	powerAmpRegistryRecords,
+	transformerRegistryRecords,
+	powerConverterRegistryRecords,
 ]);
 
 /** Find a stage-1 data entry by exact folded part id or alias. */

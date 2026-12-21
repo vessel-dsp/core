@@ -30,7 +30,11 @@ export const regulatorRegistryRecords: readonly PartDataEntry[] = definePartData
 		// summary (Doc ID 2143 Rev 26, Feb 2012, Table 1: 'L7805' among L7805C/L7805AB/
 		// L7805AC). Bare L78L05 is NOT added: no ST L78L revision prints the bare stem
 		// (TYPE rows are L78L05C/AC/AB only), so suffix-folding it would be unsourced.
-		partIds: ["uPC78L05", "78L05", "7805", "78M05", "TA78L05F", "TA78L05S", "2930L05", "BA78L05", "uPC78L05T", "LM78L05", "L7805"],
+		// Builders import (2026-12-21): LM7805 rides this entry. It is printed in TI SNOSBT0L
+		// (Feb 2000, rev Sep 2016) 'LM340, LM340A and LM7805 Family', 6.6 'LM340 / LM7805 Electrical
+		// Characteristics' (VO = 5 V, VI = 10 V): 'Output voltage, TJ = 25C, 5 mA <= IO <= 1 A: MIN 4.8
+		// TYP 5 MAX 5.2 V'.
+		partIds: ["uPC78L05", "78L05", "7805", "78M05", "TA78L05F", "TA78L05S", "2930L05", "BA78L05", "uPC78L05T", "LM78L05", "L7805", "LM7805"],
 		class: "regulator",
 		params: {
 			volts: {
@@ -179,17 +183,23 @@ export const regulatorRegistryRecords: readonly PartDataEntry[] = definePartData
 		},
 	},
 	{
-		partIds: ["LM340T-15"],
+		// Builders import (2026-12-21): the 15 V row is now cited, and the TO-92 78L15 joins it. LM78L15
+		// is printed in TI LM78L SNVS754O 5.10; the bare 78L15 is the family marking the kits print,
+		// carried the way the 5 V row carries bare 78L05 (both ride TI's LM78Lxx die rows). LM340T-15
+		// is TI's TO-220 orderable (SNOSBT0L orderables 'LM340T-15/NOPB ... LM340T15'), whose rail is
+		// the 6.8 LM340 / LM7815 table.
+		partIds: ["LM340T-15", "LM78L15", "78L15"],
 		class: "regulator",
 		params: {
 			volts: {
 				value: 15,
-				basis: "derived",
-				source: "Pre-registry catalog value, read off the part number and the packet's Description",
-				derivation:
-					"15 V fixed regulator read off the part number and mxr-m117r-flanger VR1's own " +
-					"Description ('15 V regulator from the selected factory schematic'); no datasheet row " +
-					"was re-read at stage 1. Stage 3 must cite the datasheet.",
+				basis: "datasheet",
+				source:
+					"TI LM78L SNVS754O (Jan 2000, rev Aug 2026) 5.10 'Electrical Characteristics: LM78L15 " +
+					"(Legacy and New Chip)' (VIN = 23 V, IO = 40 mA): 'Output voltage, TJ = 25C: MIN 14.4 " +
+					"TYP 15 MAX 15.6 V'; TI SNOSBT0L (Feb 2000, rev Sep 2016) 6.8 'LM340 / LM7815 Electrical " +
+					"Characteristics' (VO = 15 V, VI = 23 V): 'Output voltage, TJ = 25C, 5 mA <= IO <= 1 A: " +
+					"MIN 14.4 TYP 15 MAX 15.6 V'",
 			},
 			sourceOhms: {
 				value: 1,

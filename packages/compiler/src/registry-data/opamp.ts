@@ -1509,6 +1509,14 @@ export const opampGainBandwidthAbsent: ReadonlyArray<{
 	readonly reason: string;
 }> = [
 	{
+		// Builders import (2026-12-21): the bare spellings the kit BOMs print. They ride the NE5532 and
+		// LM1458 sections (the bare-'4558' precedent: identified, house sections, no figure of their own).
+		partIds: ["5532", "1458"],
+		reason:
+			"'5532' and '1458' are generic names no datasheet owns (TI prints NE5532/SA5532 and LM1458/MC1458, " +
+			"each maker its own sheet), so a bare number states no FIGURE; the 4558/4559/4580 verdict.",
+	},
+	{
 		partIds: ["uPC4558C", "uPC4558G2", "uPC4558"],
 		reason:
 			"UPC4558/datasheets/renesas-upc258-upc4558.pdf (Renesas R03DS0145EJ0200 Rev 2.00) prints no gain-bandwidth " +
@@ -1658,6 +1666,14 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 	readonly reason: string;
 }> = [
 	{
+		// Builders import (2026-12-21): the bare spellings the kit BOMs print. They ride the NE5532 and
+		// LM1458 sections (the bare-'4558' precedent: identified, house sections, no figure of their own).
+		partIds: ["5532", "1458"],
+		reason:
+			"'5532' and '1458' are generic names no datasheet owns (TI prints NE5532/SA5532 and LM1458/MC1458, " +
+			"each maker its own sheet), so a bare number states no FIGURE; the 4558/4559/4580 verdict.",
+	},
+	{
 		partIds: ["OP07"],
 		reason:
 			"The OP07 sheet's electrical characteristics apply to OP07C and OP07D only (footnote 1); the bare id has no column.",
@@ -1772,6 +1788,14 @@ export const opampInputBiasAbsent: ReadonlyArray<{
 	readonly partIds: readonly string[];
 	readonly reason: string;
 }> = [
+	{
+		// Builders import (2026-12-21): the bare spellings the kit BOMs print. They ride the NE5532 and
+		// LM1458 sections (the bare-'4558' precedent: identified, house sections, no figure of their own).
+		partIds: ["5532", "1458"],
+		reason:
+			"'5532' and '1458' are generic names no datasheet owns (TI prints NE5532/SA5532 and LM1458/MC1458, " +
+			"each maker its own sheet), so a bare number states no FIGURE; the 4558/4559/4580 verdict.",
+	},
 	{
 		partIds: ["RC4558C", "4558", "4559", "4580"],
 		reason:

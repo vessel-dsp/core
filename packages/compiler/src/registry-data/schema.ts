@@ -31,6 +31,13 @@
 //   (feedback, gain-set, degeneration, input shunt, bypass upper) plus the derived
 //   gain-bandwidth product and the house open-loop gain of the output follower. The swing
 //   pair is deliberately absent: no printable per-side figure exists (graphs only).
+// - `transformer`: the turns ratio Np/Ns (the law's `turnsRatio`, V_primary = ratio *
+//   V_secondary), used only when the document states no ratio of its own. Winding resistance
+//   is NOT a registry parameter: the law carries one figure for every winding and the maker
+//   tables print a different one per winding.
+// - `power-converter`: an isolated DC-DC module's two printed output rails (magnitudes, the
+//   negative rail stated as its magnitude below common) and the series source impedance
+//   every supply stamp carries.
 // - `ujt`: the unijunction transistor's own two facts -- the tap fraction (intrinsic
 //   standoff ratio eta) and the bar resistance (interbase resistance Rbb). The emitter
 //   junction is a silicon diode by construction (law constants, like the JFET gate's
@@ -122,6 +129,8 @@ export const CLASS_PARAM_SCHEMAS = {
 		"openLoopGain",
 	],
 	ujt: ["intrinsicStandoffRatio", "interbaseResistanceOhms"],
+	transformer: ["turnsRatio"],
+	"power-converter": ["positiveVolts", "negativeVolts", "sourceOhms"],
 } as const;
 
 /** The closed set of part classes the registry holds parameters for. */
@@ -198,7 +207,12 @@ export const REQUIRED_CLASS_PARAMS = {
 		"openLoopGain",
 	],
 	ujt: ["intrinsicStandoffRatio", "interbaseResistanceOhms"],
+	transformer: ["turnsRatio"],
+	"power-converter": ["positiveVolts", "negativeVolts"],
 } as const satisfies Record<PartClassName, readonly string[]>;
+
+// - `transformer`: turnsRatio -- the ratio is the part.
+// - `power-converter`: both rails; sourceOhms keeps the supply convention.
 
 /** The parameters a `custom` override must supply for a class, in schema order. */
 export function requiredClassParams(cls: PartClassName): readonly string[] {

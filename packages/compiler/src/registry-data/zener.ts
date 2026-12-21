@@ -679,4 +679,97 @@ export const zenerRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Builders import (2026-12-21): 6.8 V nominal-voltage entry, serving the kits' 1N5235B.
+		partIds: ["1N5235B"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 6.8,
+				basis: "datasheet",
+				source:
+					"onsemi 1N5221B-1N5252B (1N5221B/D, Nov 2023 Rev. 5) p2, ELECTRICAL CHARACTERISTICS (TA = 25C): '1N5235B: VZ MIN 6.460 TYP 6.8 MAX 7.140 V @ IZ = 20 mA'",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21): 7.5 V nominal-voltage entry.
+		partIds: ["1N4737A"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 7.5,
+				basis: "datasheet",
+				source:
+					"onsemi 1N4728A-1N4758A (1N4736AT/D, Aug 2021 Rev. 10) p2, ELECTRICAL CHARACTERISTICS (Ta = 25C): '1N4737A: VZ MIN 7.125 TYP 7.5 MAX 7.875 V @ IZ = 34 mA'",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21): 11 V nominal-voltage entry.
+		partIds: ["1N4741A"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 11,
+				basis: "datasheet",
+				source:
+					"onsemi 1N4728A-1N4758A (1N4736AT/D, Aug 2021 Rev. 10) p2, ELECTRICAL CHARACTERISTICS (Ta = 25C): '1N4741A: VZ MIN 10.45 TYP 11 MAX 11.55 V @ IZ = 23 mA'",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21): 22 V nominal-voltage entry.
+		partIds: ["1N4748A"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 22,
+				basis: "datasheet",
+				source:
+					"onsemi 1N4728A-1N4758A (1N4736AT/D, Aug 2021 Rev. 10) p2, ELECTRICAL CHARACTERISTICS (Ta = 25C): '1N4748A: VZ MIN 20.9 TYP 22 MAX 23.1 V @ IZ = 11.5 mA'",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21): 24 V nominal-voltage entry.
+		partIds: ["1N4749A"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 24,
+				basis: "datasheet",
+				source:
+					"onsemi 1N4728A-1N4758A (1N4736AT/D, Aug 2021 Rev. 10) p2, ELECTRICAL CHARACTERISTICS (Ta = 25C): '1N4749A: VZ MIN 22.8 TYP 24 MAX 25.2 V @ IZ = 10.5 mA'",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21): Vishay BZX85C10, the BZX85C27 shape (printed NOM. column). Kept apart from the 10 V 1N4740A entry, whose single source is onsemi's.
+		partIds: ["BZX85C10"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 10,
+				basis: "datasheet",
+				source:
+					"Vishay BZX85 (document 85607, Rev. 2.9, 17-Sep-2025) p2, ELECTRICAL CHARACTERISTICS (Tamb = 25 C), ZENER VOLTAGE RANGE VZ at IZT1 'MIN. NOM. MAX.': 'BZX85C10 9.4 10 10.6 25 0.5 < 0.5 7.5 <7 < 200 0.04 0.08 105' (NOM. 10 V at IZT1 = 25 mA)",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21): onsemi BZX79C2V7 prints MIN and MAX only (no NOM.), so the value is the band's midpoint; kept apart from the 2V7 entry, whose basis is a printed TYP.
+		partIds: ["BZX79C2V7"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 2.7,
+				basis: "derived",
+				source:
+					"onsemi BZX79C2V4 - BZX79C18 (BZX79C2V4/D, Dec 2023 Rev. 5) p2, ELECTRICAL CHARACTERISTICS (TA = 25C): 'BZX79C2V7 Zener Voltage Min 2.5 Max 2.9 @ IZ 5 mA' (no TYP)",
+				derivation:
+					"Printed VZ range 2.5-2.9 V at IZ = 5 mA; arithmetic midpoint (form 2, volts are not gains): (2.5 + 2.9) / 2 = 2.7 V.",
+			},
+		},
+	},
 ]);

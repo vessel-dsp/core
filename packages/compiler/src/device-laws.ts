@@ -4596,12 +4596,21 @@ function resolveDevice(
 					? null
 					: winding.voltageRmsVolts * AC_SOURCE_RMS_TO_PEAK,
 			);
+			// A document's own ratio always wins. Only a transformer that states none and names a
+			// registered part number takes the maker's printed turns ratio (`registry-data/transformer.ts`);
+			// otherwise the ratio stays 1, as before.
+			const registryRatio =
+				device.parameters.ratio === undefined
+					? registryLawFor(registry, device.identity.partNumber, "transformer")
+					: null;
 			return {
 				outcome: "law",
 				device: device.id,
 				law: {
 					kind: "transformer",
-					turnsRatio: device.parameters.ratio ?? 1,
+					turnsRatio:
+						device.parameters.ratio ??
+						(registryRatio?.kind === "transformer" ? registryRatio.turnsRatio : 1),
 					windingAmplitudeVolts,
 					mainsFrequencyHz,
 					windingSourceOhms: SUPPLY_SOURCE_OHMS,

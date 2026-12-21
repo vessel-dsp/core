@@ -477,6 +477,8 @@ describe("package-pin binding: every stated table executes (row 22)", () => {
 		aol: number;
 	};
 	const singles: SingleCase[] = [];
+	// Dual-rail DC-DC modules (builders import, 2026-12-21): every section a voltage-source.
+	const converters: { label: string; part: string; numbers: string[] }[] = [];
 	for (const entry of pedalPartCatalog.entries) {
 		const model = entry.model;
 		if (model.kind !== "sections") continue;
@@ -511,6 +513,10 @@ describe("package-pin binding: every stated table executes (row 22)", () => {
 						? only.law.openLoopGain
 						: 100000,
 			});
+			continue;
+		}
+		if (model.sections.every((section) => section.law.kind === "voltage-source")) {
+			converters.push({ label: part, part, numbers: [...stated.numbers] });
 			continue;
 		}
 		if (!model.sections.every((section) => section.law.kind === "ideal-opamp")) {
@@ -851,6 +857,46 @@ ${extra}`;
 
 	// Non-opamp tables: today only the LM386 power-amp builder. Its numbered package
 	// executes in the minimal gain-20 application from its own numbers.
+	// A dual-rail module's control: its input on the 9 V supply, each output loaded, and a
+	// resistive signal path so the document has an audio path at all. The rails must execute.
+	const converterDoc = (part: string, names: readonly string[]) =>
+		`schema: circuit-interchange/v3
+metadata:
+  name: "Dual-rail converter numbered control"
+  description: "A module making a split rail from 9 V, both outputs loaded."
+  partNumber: ""
+source:
+  format: vdsp
+  filename: converter-control.vdsp
+components:
+${component("JIN", "jack", "Circuit.Input", [{ name: "tip", node: 3 }], "Value: JACK")}
+${component("JOUT", "jack", "Circuit.Output", [{ name: "tip", node: 2 }], "Value: JACK")}
+${component("GND1", "ground", "Circuit.Ground", [{ name: "terminal", node: 0 }], "Value: GND")}
+${component("VSUP", "voltage-source", "Circuit.VoltageSource", [{ name: "plus", node: 9 }, { name: "minus", node: 0 }], `Voltage: "9"
+`)}
+${component("U1", "power-converter", "Circuit.IC", names.map((tname) => ({ name: tname, node: ({ "1": 0, "2": 9, "3": 9, "6": 10, "7": 0, "8": 11 } as Record<string, number>)[tname] as number })), `PartNumber: "${part}"
+    ConverterKind: "isolated-dc-dc"
+`)}
+${component("RP", "resistor", "Circuit.Resistor", [{ name: "a", node: 10 }, { name: "b", node: 0 }], `Resistance: "10k"
+`)}
+${component("RN", "resistor", "Circuit.Resistor", [{ name: "a", node: 11 }, { name: "b", node: 0 }], `Resistance: "10k"
+`)}
+${component("RS", "resistor", "Circuit.Resistor", [{ name: "a", node: 3 }, { name: "b", node: 2 }], `Resistance: "10k"
+`)}
+${component("RL", "resistor", "Circuit.Resistor", [{ name: "a", node: 2 }, { name: "b", node: 0 }], `Resistance: "10k"
+`)}
+wires: []
+`;
+
+	for (const table of converters) {
+		it(`${table.label}: numbered package from its own table executes`, () => {
+			if (table.numbers.length !== 6)
+				throw new Error(`new converter shape needs its own control: ${table.label}`);
+			const { warnings } = compileOk(converterDoc(table.part, table.numbers));
+			expect(droppedChips(warnings)).toEqual([]);
+		});
+	}
+
 	for (const table of others) {
 		it(`${table.label}: numbered package from its own table executes`, () => {
 			if (table.numbers.length !== 8)

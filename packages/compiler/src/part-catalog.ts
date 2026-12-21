@@ -70,7 +70,9 @@ import {
 	opampRecordStatesInputFigures,
 	opampRegistryRecords,
 	powerAmpRegistryRecords,
+	powerConverterRegistryRecords,
 	regulatorRegistryRecords,
+	transformerRegistryRecords,
 	ujtRegistryRecords,
 	zenerRegistryRecords,
 	communityProvenanceOf,
@@ -567,6 +569,94 @@ export function ujtLawEntry(record: PartDataEntry): PartEntry {
 				kind: "ujt",
 				intrinsicStandoffRatio,
 				interbaseResistanceOhms,
+			},
+		},
+	};
+}
+
+/**
+ * An audio transformer's ratio as a `transformer` law entry. Only `turnsRatio` is read from it
+ * (`device-laws.ts` consults it when the document states no ratio of its own); the winding
+ * voltages are empty because a signal transformer has no driven winding, and the mains frequency
+ * and winding source impedance are the law's fields for driven windings only, so they are inert.
+ */
+export function transformerLawEntry(record: PartDataEntry): PartEntry {
+	if (record.class !== "transformer") {
+		throw new Error(
+			`${record.partIds.join(",")}: a transformer entry needs class "transformer", not "${record.class}"`,
+		);
+	}
+	const turnsRatio = citedValueOf(record, "turnsRatio");
+	if (turnsRatio === undefined || !(turnsRatio > 0)) {
+		throw new Error(`${record.partIds.join(",")}: a transformer record states no positive turnsRatio`);
+	}
+	return {
+		partIds: entryIdsOf(record),
+		declaredTypes: [],
+		terminalRoleGroups: [],
+		...provisionalArmOf(record),
+		model: {
+			kind: "law",
+			law: {
+				kind: "transformer",
+				turnsRatio,
+				windingAmplitudeVolts: [],
+				mainsFrequencyHz: null,
+				windingSourceOhms: 0,
+			},
+		},
+	};
+}
+
+/**
+ * An isolated dual-output DC-DC module (Traco TEC 2/TEC 3 dual pinout) as two voltage-source
+ * sections against its Common pin: +Vout - Common = positiveVolts, Common - (-Vout) =
+ * negativeVolts, both magnitudes. The input pins carry no section (the module is not a load in
+ * the model). Pinout from the Traco TEC 2 / TEC 3 sheets' 'Pinout' table, Dual column: 1 -Vin
+ * (GND), 2 +Vin (Vcc), 3 Remote On/Off, 5 NC, 6 +Vout, 7 Common, 8 -Vout; NC pin 5 is not a
+ * terminal here, so the package is the six connected pins in pin order.
+ */
+export function powerConverterEntry(record: PartDataEntry): PartEntry {
+	if (record.class !== "power-converter") {
+		throw new Error(
+			`${record.partIds.join(",")}: a power-converter entry needs class "power-converter", not "${record.class}"`,
+		);
+	}
+	const positive = citedValueOf(record, "positiveVolts");
+	const negative = citedValueOf(record, "negativeVolts");
+	const sourceOhms = citedValueOf(record, "sourceOhms");
+	if (positive === undefined || negative === undefined || sourceOhms === undefined) {
+		throw new Error(
+			`${record.partIds.join(",")}: a power-converter record needs positiveVolts, negativeVolts and sourceOhms`,
+		);
+	}
+	if (!(positive > 0) || !(negative > 0)) {
+		throw new Error(`${record.partIds.join(",")}: power-converter rails are positive magnitudes`);
+	}
+	return {
+		partIds: entryIdsOf(record),
+		declaredTypes: [],
+		terminalRoleGroups: [
+			["vinminus", "-vin", "inputground", "pin1"],
+			["vinplus", "+vin", "vin", "vcc", "pin2"],
+			["remote", "onoff", "remoteonoff", "pin3"],
+			["voutplus", "+vout", "positive", "pin6"],
+			["common", "com", "ground", "gnd", "pin7"],
+			["voutminus", "-vout", "negative", "pin8"],
+		],
+		...provisionalArmOf(record),
+		model: {
+			kind: "sections",
+			sections: [
+				{ law: { kind: "voltage-source", volts: positive, sourceOhms }, terminals: [3, 4] },
+				{ law: { kind: "voltage-source", volts: negative, sourceOhms }, terminals: [4, 5] },
+			],
+			pinout: ["vinminus", "vinplus", "remote", "voutplus", "common", "voutminus"],
+			packagePinNumbers: {
+				numbers: ["1", "2", "3", "6", "7", "8"],
+				source:
+					"Traco TEC 2 / TEC 3 Series datasheets (Rev. October 8, 2026), 'Pinout' table, Dual column: " +
+					"1 -Vin (GND), 2 +Vin (Vcc), 3 Remote On/Off, 5 NC, 6 +Vout, 7 Common, 8 -Vout",
 			},
 		},
 	};
@@ -1318,6 +1408,7 @@ const entries: readonly PartEntry[] = [
 			"NE5532",
 			"NE5532P",
 			"NE5532D",
+			"5532",
 			"LM358",
 			"LM358N",
 			"LM358P"
@@ -8862,7 +8953,8 @@ const entries: readonly PartEntry[] = [
 	{
 		"partIds": [
 			"LM1458",
-			"LM1458N"
+			"LM1458N",
+			"1458"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -11290,6 +11382,11 @@ const entries: readonly PartEntry[] = [
 	// TI row on the sheet's family title (owner ruling 2026-10-28); JRC386D rides the NJR row
 	// as the owner-decided marking of the NJM386D (2026-10-28; the sheet does not print it).
 	...powerAmpRegistryRecords.map((record) => powerAmpEntry(record)),
+
+	// Builders import (2026-12-21): audio transformer ratios (read only when the document states
+	// none) and isolated dual-rail DC-DC modules, one entry per record.
+	...transformerRegistryRecords.map((record) => transformerLawEntry(record)),
+	...powerConverterRegistryRecords.map((record) => powerConverterEntry(record)),
 ];
 
 // --- Op-amp gain-bandwidth product: stamped from the data registry ------------------------------

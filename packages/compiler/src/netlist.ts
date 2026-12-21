@@ -30,7 +30,7 @@ import {
 } from "@vessel-dsp/core";
 import { load as loadYaml } from "js-yaml";
 import { StageRefusal } from "./errors";
-import { emptyRegistry, foldToken, registryEntryFor, type PartRegistry } from "./registry";
+import { emptyRegistry, foldToken, registryEntryFor, registryLawFor, type PartRegistry } from "./registry";
 import {
 	classParamNames,
 	requiredClassParams,
@@ -1115,7 +1115,7 @@ export function readNetlist(
 					...applyDeviceOverride(
 						component,
 						deviceKind,
-						parametersFor(component, deviceKind),
+						parametersFor(component, deviceKind, registry),
 						{
 							warnings,
 							registry,
@@ -1143,7 +1143,7 @@ export function readNetlist(
 			id: String(component.id),
 			kind,
 			nodes,
-			...applyDeviceOverride(component, kind, parametersFor(component, kind), {
+			...applyDeviceOverride(component, kind, parametersFor(component, kind, registry), {
 				warnings,
 				registry,
 				deviceId: String(component.id),
@@ -3418,6 +3418,7 @@ function applyDeviceOverride(
 function parametersFor(
 	component: ComponentLike,
 	kind: DeviceKind,
+	registry: PartRegistry = emptyRegistry,
 ): Record<string, number> {
 	// A supply rail asserts a potential at its node. Most declare one -- 84 of the
 	// corpus's 90 -- and the six that do not are named support shells with nothing to
@@ -3535,7 +3536,7 @@ function parametersFor(
 		// voltage for terminals its transformer does not draw, and that was silently discarded.
 		// Now it is "does any coil state a voltage", and a leftover typed winding property is a
 		// quantity no coil claims.
-		requireWindingSpecification(component);
+		requireWindingSpecification(component, registry);
 		return {
 			...windingResistanceParameters(component),};
 	}
@@ -4218,7 +4219,10 @@ function windingRatingOhms(
  * either case: `mesa-boogie-dual-rectifier` states a filament voltage for terminals its
  * transformer does not draw, under a spelling that was in the list, and it was silently dropped.
  */
-function requireWindingSpecification(component: ComponentLike): void {
+function requireWindingSpecification(
+	component: ComponentLike,
+	registry: PartRegistry = emptyRegistry,
+): void {
 	const windings = (component as { windings?: unknown }).windings;
 	const coils = Array.isArray(windings) ? windings : [];
 	for (const key of Object.keys(component.properties as Record<string, unknown>)) {
@@ -4237,6 +4241,12 @@ function requireWindingSpecification(component: ComponentLike): void {
 				null,
 		)
 	) {
+		return;
+	}
+	// A fourth specification, and the weakest: the document names a part the registry holds a
+	// printed turns ratio for (`registry-data/transformer.ts`). The document still wins whenever
+	// it states any of the three above; this only admits the part number alone.
+	if (registryLawFor(registry, propertyString(component, "PartNumber"), "transformer") !== null) {
 		return;
 	}
 	throw new NetlistError(

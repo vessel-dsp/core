@@ -1089,4 +1089,95 @@ export const jfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Builders import (2026-12-21). MMBF5457, the SOT-23 sibling of 2N5457: onsemi's own MMBF5457
+		// sheet prints the same IDSS and VGS(off) rows as the 2N5457 sheet, so the channel repeats the
+		// 2N5457 arithmetic from this part's own sheet. Gate terms stay class defaults (IGSS only).
+		partIds: ["MMBF5457"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -3.25,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi MMBF5457/D, Jan 2023 Rev. 1, p2, " +
+					"ELECTRICAL CHARACTERISTICS: 'VGS(off) Gate-Source Cutoff Voltage, VDS = 15 V, ID = 10 nA: " +
+					"MIN -0.5 MAX -6.0 V' (no TYP)",
+				derivation:
+					"Printed VGS(off) range -0.5 to -6.0 V; arithmetic midpoint (form 2, volts are not " +
+					"gains): -(0.5 + 6.0) / 2 = -3.25 V.",
+			},
+			transconductance: {
+				value: 2.8402367e-4,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi MMBF5457/D, Jan 2023 Rev. 1, p2: " +
+					"'IDSS Zero-Gate Voltage Drain Current, VDS = 15 V, VGS = 0: MIN 1.0 TYP 3.0 MAX 5.0 mA'",
+				derivation:
+					"Square law (form 3) with the printed IDSS TYP 3.0 mA and the derived Vt0 -3.25 V: " +
+					"Beta = 3e-3 / 3.25^2 = 2.8402367e-4 S.",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21). MMBF5484 from the onsemi MMBF5484/5485/5486 sheet: both ranges
+		// printed without TYP, so both inputs are range midpoints (the J201 shape).
+		partIds: ["MMBF5484"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -1.65,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi MMBF5486/D, Jan 2026 Rev. 4 " +
+					"(MMBF5484, MMBF5485, MMBF5486), p2: 'VGS(off) Gate-Source Cutoff Voltage, VDS = 15 V, " +
+					"ID = 10 nA: 5484 MIN -0.3 MAX -3.0 V' (no TYP)",
+				derivation:
+					"Printed 5484 VGS(off) range -0.3 to -3.0 V; arithmetic midpoint (form 2): " +
+					"-(0.3 + 3.0) / 2 = -1.65 V.",
+			},
+			transconductance: {
+				value: 1.1019284e-3,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi MMBF5486/D, Jan 2026 Rev. 4, p2: " +
+					"'IDSS Zero-Gate Voltage Drain Current, VDS = 15 V, VGS = 0: 5484 MIN 1.0 MAX 5.0 mA' " +
+					"(no TYP)",
+				derivation:
+					"Printed 5484 IDSS range 1.0-5.0 mA; arithmetic midpoint (form 2): 3.0 mA. Square law " +
+					"(form 3) with the derived Vt0 -1.65 V: Beta = 3.0e-3 / 1.65^2 = 1.1019284e-3 S.",
+			},
+		},
+	},
+	{
+		// Builders import (2026-12-21). The SOT-23 MMBF4393L as onsemi prints it (title 'MMBF4391L,
+		// MMBF4392L, MMBF4393L', table rows 'MMBF4393LT1'). The bare Fairchild spelling MMBF4393 the kits
+		// print is NOT added: this sheet never prints it, and no MMBF4393 sheet was obtained.
+		partIds: ["MMBF4393L", "MMBF4393LT1"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -1.75,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi MMBF4391LT1/D, Jul 2025 Rev. 14, " +
+					"p2: 'Gate-Source Cutoff Voltage VGS(off) (VDS = 15 Vdc, ID = 10 nAdc): MMBF4393LT1 " +
+					"MIN -0.5 MAX -3.0 Vdc' (no TYP)",
+				derivation:
+					"Printed MMBF4393LT1 VGS(off) range -0.5 to -3.0 V; arithmetic midpoint (form 2): " +
+					"-(0.5 + 3.0) / 2 = -1.75 V.",
+			},
+			transconductance: {
+				value: 5.7142857e-3,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi MMBF4391LT1/D, Jul 2025 Rev. 14, " +
+					"p2: 'Zero-Gate-Voltage Drain Current IDSS (VDS = 15 Vdc, VGS = 0): MMBF4393LT1 MIN 5.0 " +
+					"MAX 30 mAdc' (no TYP)",
+				derivation:
+					"Printed IDSS range 5.0-30 mA; arithmetic midpoint (form 2): 17.5 mA. Square law " +
+					"(form 3) with the derived Vt0 -1.75 V: Beta = 17.5e-3 / 1.75^2 = 5.7142857e-3 S.",
+			},
+		},
+	},
 ]);

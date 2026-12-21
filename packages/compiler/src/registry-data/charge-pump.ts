@@ -133,7 +133,10 @@ export const chargePumpRegistryRecords: readonly PartDataEntry[] = definePartDat
 		},
 	},
 	{
-		partIds: ["ICL7660S", "ICL7660SCPA", "ICL7660SCPAZ", "7660SCPA", "7660SCPAZ"],
+		// Builders import (2026-12-21): bare 7660S joins as the top line of the printed marking
+		// ('7660S CPAZ', FN3179 ordering table). Microchip's TC7660S and TI's TL7660 are other
+		// makers' parts with their own sheets and are NOT carried by this spelling's evidence.
+		partIds: ["ICL7660S", "ICL7660SCPA", "ICL7660SCPAZ", "7660SCPA", "7660SCPAZ", "7660S"],
 		class: "charge-pump",
 		params: {
 			sourceOhms: {

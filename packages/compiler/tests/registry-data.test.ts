@@ -27,6 +27,8 @@ import {
 	opampOutputSwingAbsent,
 	opampRegistryRecords,
 	powerAmpRegistryRecords,
+	powerConverterRegistryRecords,
+	transformerRegistryRecords,
 	partRegistryData,
 	regulatorRegistryRecords,
 	requiredClassParams,
@@ -952,19 +954,26 @@ describe("wave-4 fill inventory", () => {
 		// corroboration), taking the BJT table from 129 to 130.
 		// J111 and J112 (2026-12-17): two Vt0-only JFET rows from the Vishay Siliconix J/SST111 sheet,
 		// taking the JFET table from 29 to 31.
+		// Builders import (2026-12-21): five BJT rows (BC546/547/549 unbinned, BC559, BC559C, BC327,
+		// 2N4401), three JFET rows (MMBF5457, MMBF5484, MMBF4393L), seven zener rows (6.8/7.5/11/22/
+		// 24 V nominal entries plus BZX85C10 and BZX79C2V7), and two new classes: five Xicon 42TL
+		// transformer ratios and three Traco TEC dual-rail converters. The regulator and charge-pump
+		// counts are unchanged (LM7805, LM78L15/78L15 and 7660S join existing rows).
 		expect(opampRegistryRecords).toHaveLength(34);
-		expect(zenerRegistryRecords).toHaveLength(36);
-		expect(jfetRegistryRecords).toHaveLength(31);
+		expect(zenerRegistryRecords).toHaveLength(43);
+		expect(jfetRegistryRecords).toHaveLength(34);
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
-		expect(bjtRegistryRecords).toHaveLength(130);
+		expect(bjtRegistryRecords).toHaveLength(135);
 		expect(diodeRegistryRecords).toHaveLength(25);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
 		expect(ujtRegistryRecords).toHaveLength(1);
 		expect(powerAmpRegistryRecords).toHaveLength(2);
-		expect(partRegistryData).toHaveLength(34 + 130 + 25 + 2 + 36 + 31 + 7 + 8 + 1 + 5 + 2 + 1);
+		expect(transformerRegistryRecords).toHaveLength(5);
+		expect(powerConverterRegistryRecords).toHaveLength(3);
+		expect(partRegistryData).toHaveLength(34 + 135 + 25 + 2 + 43 + 34 + 7 + 8 + 1 + 5 + 2 + 1 + 5 + 3);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
@@ -1193,7 +1202,7 @@ describe("class schemas hold the backlog's parts", () => {
 
 	it("accepts exactly the engine's parameter names, no more", () => {
 		expect(Object.keys(CLASS_PARAM_SCHEMAS).sort()).toEqual(
-			["bjt", "charge-pump", "diode", "jfet", "led", "mosfet", "opamp", "power-amp", "regulator", "ujt", "zener"].sort(),
+			["bjt", "charge-pump", "diode", "jfet", "led", "mosfet", "opamp", "power-amp", "power-converter", "regulator", "transformer", "ujt", "zener"].sort(),
 		);
 		expect(classParamNames("bjt")).toHaveLength(5);
 		expect(classParamNames("regulator")).toHaveLength(2);
@@ -1202,6 +1211,10 @@ describe("class schemas hold the backlog's parts", () => {
 		expect(classParamNames("charge-pump")).toHaveLength(3);
 		expect(classParamNames("ujt")).toEqual(["intrinsicStandoffRatio", "interbaseResistanceOhms"]);
 		expect(requiredClassParams("ujt")).toEqual(["intrinsicStandoffRatio", "interbaseResistanceOhms"]);
+		expect(classParamNames("transformer")).toEqual(["turnsRatio"]);
+		expect(requiredClassParams("transformer")).toEqual(["turnsRatio"]);
+		expect(classParamNames("power-converter")).toEqual(["positiveVolts", "negativeVolts", "sourceOhms"]);
+		expect(requiredClassParams("power-converter")).toEqual(["positiveVolts", "negativeVolts"]);
 		// An (IS, n) measured at the engine VT mis-stamps when VT falls back to the 0.05
 		// class default, and an Rs left at 2.0 ohm repeats the inflated-n failure: a
 		// custom LED override must state the full quad.
@@ -1489,6 +1502,44 @@ describe("part rows added from the 2026-12-01 datasheets", () => {
 			expect(entry.model.sections, partId).toHaveLength(0);
 			expect(entry.model.pinout, partId).toHaveLength(16);
 			expect(entry.model.packagePinNumbers?.numbers, partId).toHaveLength(16);
+		}
+	});
+});
+
+describe("builders import rows (2026-12-21)", () => {
+	it("resolves every added spelling to its class and cited value", () => {
+		const expected: ReadonlyArray<readonly [string, string, string, number]> = [
+			["BC547", "bjt", "forwardBeta", 296.6479395],
+			["BC549", "bjt", "saturationCurrent", 1.6350012e-14],
+			["BC559", "bjt", "forwardBeta", 309.8386677],
+			["BC559C", "bjt", "forwardBeta", 500],
+			["BC327", "bjt", "forwardBeta", 250.998008],
+			["2N4401", "bjt", "forwardBeta", 141.4213562],
+			["MMBF5457", "jfet", "thresholdVolts", -3.25],
+			["MMBF5484", "jfet", "transconductance", 1.1019284e-3],
+			["MMBF4393LT1", "jfet", "thresholdVolts", -1.75],
+			["1N5235B", "zener", "breakdownVolts", 6.8],
+			["1N4737A", "zener", "breakdownVolts", 7.5],
+			["1N4741A", "zener", "breakdownVolts", 11],
+			["1N4748A", "zener", "breakdownVolts", 22],
+			["1N4749A", "zener", "breakdownVolts", 24],
+			["BZX85C10", "zener", "breakdownVolts", 10],
+			["BZX79C2V7", "zener", "breakdownVolts", 2.7],
+			["LM7805", "regulator", "volts", 5],
+			["78L15", "regulator", "volts", 15],
+			["LM78L15", "regulator", "volts", 15],
+			["7660S", "charge-pump", "sourceOhms", 60],
+		];
+		for (const [id, cls, name, value] of expected) {
+			const record = findPartRegistryData(id);
+			expect(record?.class as string | undefined).toBe(cls);
+			expect(record?.params[name]?.value).toBe(value);
+		}
+	});
+
+	it("keeps the unprinted bare spellings out", () => {
+		for (const id of ["MMBF4393", "L78L05", "MPSA13", "KSP13", "MPF102"]) {
+			expect(findPartRegistryData(id)).toBeNull();
 		}
 	});
 });
