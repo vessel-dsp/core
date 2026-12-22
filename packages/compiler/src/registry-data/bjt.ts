@@ -4592,32 +4592,20 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 		},
 	},
 	{
-		// Builders import round 3 (2026-12-22). 2N5172: the Fairchild sheet prints a DC
-		// hFE bin and a two-sided VBE(on) range at the same 10 mA bias (pulse test), so
-		// both parameters derive. The small-signal hfe 100-750 row at the same bias is
-		// not used (DC bin preferred, 2N3904 precedent).
+		// Builders import round 3 (2026-12-22). 2N5172. BF-only: VBE(on) prints a 0.5-1.2 V
+		// range at 10 mA whose midpoint (0.85 V) is above the 0.80 V MAX that Central's
+		// 2N5172/2N6076 sheet prints for VBE(SAT) at the same current, so the midpoint is
+		// not a usable figure and IS is left to the class default. The small-signal hfe
+		// row is not used (DC bin preferred, 2N3904 precedent).
 		partIds: ["2N5172"],
 		class: "bjt",
 		params: {
-			saturationCurrent: {
-				value: 5.2556761e-17,
-				basis: "derived",
-				source:
-					"Fetched manufacturer sheet (no vendored copy): Fairchild 2N5172 (1997, " +
-					"via DigiKey media host) p2, Electrical Characteristics (TA = 25C unless " +
-					"otherwise noted), ON CHARACTERISTICS (pulse test): 'VBE(on) Base-Emitter " +
-					"On Voltage, VCE = 10 V, IC = 10 mA: MIN 0.5 MAX 1.2 V' (no TYP)",
-				derivation:
-					"Printed VBE(on) range 0.5-1.2 V at IC = 10 mA, VCE = 10 V (active region, " +
-					"IC within the form-1 <= 20 mA gate); arithmetic midpoint 0.85 V (form 2, " +
-					"printed range, no TYP); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
-					"0.01 * exp(-0.85 / 0.025852) = 5.2556761e-17.",
-			},
 			forwardBeta: {
 				value: 223.6067977,
 				basis: "derived",
 				source:
-					"Same Fairchild 2N5172 sheet p2, ON CHARACTERISTICS: 'hFE DC Current Gain, " +
+					"Fetched manufacturer sheet (no vendored copy): Fairchild 2N5172 (1997, via " +
+					"DigiKey media host) p2, ON CHARACTERISTICS (pulse test): 'hFE DC Current Gain, " +
 					"VCE = 10 V, IC = 10 mA: MIN 100 MAX 500' (no TYP; the small-signal hfe " +
 					"100-750 row at the same bias is not used)",
 				derivation:

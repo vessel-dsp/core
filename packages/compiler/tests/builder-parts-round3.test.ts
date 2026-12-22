@@ -57,9 +57,9 @@ describe("builder-parts round 3 BJT rows", () => {
 		expect(findPartRegistryData("BC184C")?.params.forwardBeta?.value).toBeCloseTo(447.2135955, 6);
 	});
 
-	test("2N5172 carries both derived figures from the Fairchild on-characteristics", () => {
+	test("2N5172 takes BF only: its VBE(on) midpoint is above the VBE(sat) limit", () => {
 		const n5172 = findPartRegistryData("2N5172");
-		expect(n5172?.params.saturationCurrent?.value).toBeCloseTo(5.2556761e-17, 20);
+		expect(n5172?.params.saturationCurrent).toBeUndefined();
 		expect(n5172?.params.forwardBeta?.value).toBeCloseTo(223.6067977, 6);
 	});
 
