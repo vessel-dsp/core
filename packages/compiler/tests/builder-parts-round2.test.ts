@@ -1,7 +1,8 @@
 // Builders import round 2 (2026-12-22): catalog rows cited from manufacturer sheets fetched
 // for the parts the kit BOMs print, and package/RoHS/maker-prefix aliases. Grade, rank and
-// voltage letters are NOT aliases: PN2222 stays unresolved (PN2222A is a different grade),
-// while BC108A/B/C take their own rows at their printed TYP gains.
+// voltage letters are NOT aliases: PN2222/2N2907 are not PN2222A/2N2907A (they took their
+// own bare-number rows in round 3, builder-parts-round3.test.ts), while BC108A/B/C take
+// their own rows at their printed TYP gains.
 import { describe, expect, test } from "bun:test";
 import { pedalPartCatalog } from "../src/part-catalog";
 import { canonicalPartId } from "../src/part-number";
@@ -87,7 +88,9 @@ describe("builder-parts round 2 aliases", () => {
 	});
 
 	test("grade and rank letters are not aliases and stay unresolved", () => {
-		for (const variant of ["PN2222", "2N2907", "1N34", "2SK30", "TL072P", "LM324A", "BC547A"]) {
+		// PN2222 and 2N2907 left this list in round 3: each now resolves to its OWN
+		// bare-number row (not to the A grade), asserted in builder-parts-round3.test.ts.
+		for (const variant of ["1N34", "2SK30", "TL072P", "LM324A", "BC547A"]) {
 			expect(registryEntryFor(pedalPartCatalog, { partId: variant, evidence: "exact-part" }), variant).toBeNull();
 		}
 		expect(canonicalPartId("PN2222")).not.toBe(canonicalPartId("PN2222A"));

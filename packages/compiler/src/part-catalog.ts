@@ -8945,6 +8945,110 @@ const entries: readonly PartEntry[] = [
 		}
 	},
 
+	// TI OPA2604 dual FET-input op-amp (builders import round 3, 2026-12-22), from
+	// TI SBOS006A (September 2000, revised December 2015; fetched manufacturer sheet,
+	// no vendored copy). 5 Pin Configuration and Functions p3 (P and D Packages, 8-Pin
+	// PDIP and SOIC, Top View): Output A-1, -In A-2, +In A-3, V--4, +In B-5, -In B-6,
+	// Output B-7, V+-8 -- the standard dual order, same pin-numbered role convention.
+	// OPA2604AP (PDIP) and OPA2604AU (SOIC) are the printed orderables in the Package
+	// Option Addendum (p24); the tape-and-reel spellings stay out (TL07x precedent).
+	//
+	// Electrical characteristics 6.5 p5 at TA = 25C, VS = +-15 V:
+	//   Open-loop voltage gain, VO = +-10 V, RL = 1 kOhm: MIN 80 TYP 100 dB.
+	// Used as `openLoopGain: 100000` (10^(100/20), the typ figure). GBW is not in this
+	// entry: it lives in the data-registry row (TYP 20 MHz at G = 100), stamped by the
+	// pass below, with the printed IB TYP / Vos MAX magnitudes (direction unsigned, so
+	// no nominal bias is stamped). The output-swing pair stays absent per D4 (see
+	// `opampOutputSwingAbsent`).
+	{
+		"partIds": [
+			"OPA2604",
+			"OPA2604AP",
+			"OPA2604AU"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [
+			[
+				"OUT_A_pin1"
+			],
+			[
+				"INVERTING_A_pin2"
+			],
+			[
+				"NONINVERTING_A_pin3"
+			],
+			[
+				"V_MINUS_pin4"
+			],
+			[
+				"NONINVERTING_B_pin5"
+			],
+			[
+				"INVERTING_B_pin6"
+			],
+			[
+				"OUT_B_pin7"
+			],
+			[
+				"V_PLUS_pin8"
+			]
+		],
+		"model": {
+			"kind": "sections",
+			"pinout": [
+				"OUT_A",
+				"IN_A_MINUS",
+				"IN_A_PLUS",
+				"VEE",
+				"IN_B_PLUS",
+				"IN_B_MINUS",
+				"OUT_B",
+				"VCC"
+			],
+			"packagePinNumbers": {
+				"numbers": [
+				"1",
+				"2",
+				"3",
+				"4",
+				"5",
+				"6",
+				"7",
+				"8"
+				],
+				"source": "TI SBOS006A 5 Pin Configuration and Functions p3 (P and D Packages, 8-Pin PDIP and SOIC Top View): 1 Output A, 2 -In A, 3 +In A, 4 V-, 5 +In B, 6 -In B, 7 Output B, 8 V+"
+			},
+			"sections": [
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 100000
+					},
+					"terminals": [
+						2,
+						1,
+						0
+					]
+				},
+				{
+					"law": {
+						"kind": "ideal-opamp",
+						"railHigh": null,
+						"railLow": null,
+						"openLoopGain": 100000
+					},
+					"terminals": [
+						4,
+						5,
+						6
+					]
+				}
+			]
+		}
+	},
+
 	// TI LM1458 dual op-amp, from `parts/op-amps/LM1458/datasheets/lm1458.pdf` (TI SNOSBU4D,
 	// Apr 1998, Rev. D Mar 2013, ex-National; NOT the ST sheet `MC1458.md` points at).
 	// Connection Diagram Fig. 2 Dual-In-Line Package (Top View), p1: 1 OUTPUT A,

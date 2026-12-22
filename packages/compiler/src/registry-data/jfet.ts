@@ -1280,4 +1280,41 @@ export const jfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Builders import round 3 (2026-12-22). Unbinned 2SK117: the Toshiba sheet prints
+		// the unbinned IDSS/VGS(OFF) ranges and splits IDSS by rank in a note; the
+		// unbinned row spans the classification (unbinned-family precedent, as 2SK246
+		// above). Gate terms stay class defaults (reverse IGSS only, never forward).
+		// |Yfs| TYP 15 mS at 1 kHz is a zero-bias small-signal figure, not the
+		// square-law Beta, and is not used.
+		partIds: ["2SK117"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -0.85,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Toshiba 2SK117 " +
+					"(2003-03-25, via Reichelt CDN host) p1, ELECTRICAL CHARACTERISTICS " +
+					"(Ta = 25C): 'Gate-source cut-off voltage VGS(OFF), VDS = 10 V, " +
+					"ID = 0.1 uA: MIN -0.2 MAX -1.5 V' (no TYP)",
+				derivation:
+					"Printed VGS(OFF) range -0.2 to -1.5 V at VDS = 10 V, ID = 0.1 uA; " +
+					"arithmetic midpoint (form 2, volts are not gains): -(-0.2 + -1.5) / 2 " +
+					"= -0.85 V.",
+			},
+			transconductance: {
+				value: 1.0519031e-2,
+				basis: "derived",
+				source:
+					"Same Toshiba 2SK117 sheet p1: 'Drain current IDSS (Note), VDS = 10 V, " +
+					"VGS = 0: MIN 1.2 MAX 14 mA' with 'Note: IDSS classification Y: 1.2~3.0 " +
+					"mA, GR: 2.6~6.5 mA, BL: 6~14 mA' (no TYP)",
+				derivation:
+					"Printed unbinned IDSS range 1.2-14 mA; arithmetic midpoint (form 2): " +
+					"(1.2 + 14) / 2 = 7.6 mA. Square law (form 3) with the derived Vt0 " +
+					"-0.85 V: Beta = 7.6e-3 / 0.85^2 = 1.0519031e-2 S.",
+			},
+		},
+	},
 ]);

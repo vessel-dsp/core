@@ -4425,4 +4425,238 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Builders import round 3 (2026-12-22). PN2222 (bare, superseding round 2's
+		// "not added"): the onsemi PN2222T sheet prints the bare part's own figures, so
+		// this is its own row -- never an alias of, or borrowed from, the PN2222A grade.
+		// BF-only: the sheet prints no VBE(on) row (VBE(sat) is MAX-only 2 V at 500 mA),
+		// so IS has no input. BF uses the 150 mA DC bin (PN2222A-row precedent for the
+		// disclosure shape), quoted from this sheet's own row.
+		partIds: ["PN2222"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 173.2050808,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi PN2222T/D (June 2024, " +
+					"Rev. 4) p2, ELECTRICAL CHARACTERISTICS (TA = 25C unless otherwise noted): " +
+					"'hFE DC Current Gain, VCE = 10 V, IC = 150 mA, MIN 100 MAX 300' (the IC = 0.1 mA " +
+					"row is MIN-only 35; VBE(sat) prints MAX-only 2 V at IC = 500 mA, IB = 50 mA)",
+				derivation:
+					"Printed hFE bin 100-300 at VCE = 10 V, IC = 150 mA; geometric midpoint " +
+					"(form 2, gains): sqrt(100 * 300) = 173.2050808. IC = 150 mA is off a pedal " +
+					"stage's ~1 mA point, disclosed (PN2222A precedent).",
+			},
+		},
+	},
+	{
+		// Builders import round 3 (2026-12-22). 2N2907 (bare PNP, superseding round 2's
+		// "not added"): the Philips sheet prints a bare-2N2907 DC gain row of its own, so
+		// this is its own row -- never an alias of, or borrowed from, the 2N2907A grade.
+		// BF-only: no VBE(on) row is printed (VBEsat is MAX-only), so IS has no input.
+		// Polarity is structural (PNP from the device), not a registry value.
+		partIds: ["2N2907"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 173.2050808,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Philips Semiconductors " +
+					"2N2907; 2N2907A Product Specification 1997 May 30 (M3D125, via third-party " +
+					"host) p4, CHARACTERISTICS (Tamb = 25C): 'hFE DC current gain, VCE = -10 V, " +
+					"2N2907: IC = -150 mA MIN 100 MAX 300' (the bare -0.1/-1/-10 mA rows are " +
+					"MIN-only 35/50/75; VBEsat prints MAX-only -1.3 V at IC = -150 mA; note 1: " +
+					"pulse test)",
+				derivation:
+					"Printed bare-2N2907 hFE bin 100-300 at VCE = -10 V, IC = -150 mA; geometric " +
+					"midpoint (form 2, gains): sqrt(100 * 300) = 173.2050808. IC = -150 mA is off " +
+					"a pedal stage's ~1 mA point, disclosed (PN2222A precedent). Polarity is " +
+					"structural (device PNP flag), not a registry value.",
+			},
+		},
+	},
+	{
+		// Builders import round 3 (2026-12-22). 2N3565 (superseding round 2's "not added":
+		// the NJ scan prints the bare number). BF-only: the sheet's table prints no VBE row
+		// at all, so IS has no input. The dagger hFE row is MIN-only and is not used.
+		partIds: ["2N3565"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 300,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): New Jersey Semi-Conductor " +
+					"Products, Inc. 2N3565-PN3565 sheet (scan, via njsemi.com host, read " +
+					"visually, no text layer) p1, ELECTRICAL CHARACTERISTICS (25C ambient): " +
+					"'hFE DC Current Gain, IC = 1.0 mA, VCE = 10 V: MIN 150 MAX 600' (the dagger " +
+					"hFE row is MIN-only 70 at IC = 100 uA; no VBE row is printed on the sheet)",
+				derivation:
+					"Printed hFE bin 150-600 at IC = 1.0 mA, VCE = 10 V; geometric midpoint " +
+					"(form 2, gains): sqrt(150 * 600) = 300.",
+			},
+		},
+	},
+	{
+		// Builders import round 3 (2026-12-22). BC337 (bare, unbinned). BF-only: VBE(on) is
+		// MAX-only (1.2 V at 300 mA), a limit, so no IS. BF is the unbinned hFE1 row at
+		// 100 mA (BC327 precedent: the PNP complement sheet prints the same row); the
+		// 16/25/40 hFE classification rows are ranked parts and are NOT used, and hFE2 at
+		// 300 mA is MIN-only 60.
+		partIds: ["BC337"],
+		class: "bjt",
+		params: {
+			forwardBeta: {
+				value: 250.998008,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): onsemi BC337-FSC/D (April " +
+					"2024, Rev. 3) p2, ELECTRICAL CHARACTERISTICS (TA = 25C unless otherwise " +
+					"noted): 'hFE1 DC Current Gain, VCE = 1 V, IC = 100 mA, MIN 100 MAX 630' " +
+					"(no TYP; hFE2 at IC = 300 mA is MIN-only 60; VBE(on) prints MAX-only 1.2 V " +
+					"at IC = 300 mA)",
+				derivation:
+					"Printed unbinned hFE1 bin 100-630 at VCE = 1 V, IC = 100 mA; geometric " +
+					"midpoint (form 2, gains): sqrt(100 * 630) = 250.998008. IC = 100 mA is off " +
+					"a pedal stage's ~1 mA point, disclosed (BC327 precedent). The 16/25/40 " +
+					"classification bins below the row are ranked parts, not this bare part.",
+			},
+		},
+	},
+	{
+		// Builders import round 3 (2026-12-22). BC183 (bare, superseding round 2's
+		// "not added"): the Fairchild sheet prints the bare number with a two-sided
+		// VBE(on) range, so IS derives by midpoint. BF: the DC hFE rows are MIN-only
+		// (40 at 10 uA, 80 at 100 mA), so the only two-sided gain figure is the printed
+		// small-signal hfe bin at the same 2 mA bias (the 2N2222A/2N4401 precedent:
+		// small-signal admitted when no DC bin yields a value).
+		partIds: ["BC183"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 6.3312899e-14,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Fairchild BC183 Rev. A " +
+					"(June 2007, via DigiKey media host) p1, Electrical Characteristics " +
+					"(TC = 25C unless otherwise noted), Min./Max. columns, no TYP column: " +
+					"'VBE(on) Base-Emitter On Voltage, VCE = 5V, IC = 2mA: MIN 0.55 MAX 0.7 V'",
+				derivation:
+					"Printed VBE(on) range 0.55-0.7 V at IC = 2 mA, VCE = 5 V (active region, " +
+					"IC within the form-1 <= 20 mA gate); arithmetic midpoint 0.625 V (form 2, " +
+					"printed range, no TYP); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.625 / 0.025852) = 6.3312899e-14.",
+			},
+			forwardBeta: {
+				value: 335.4101966,
+				basis: "derived",
+				source:
+					"Same Fairchild BC183 sheet p1: 'hfe Small Signal Current Gain, VCE = 5V, " +
+					"IC = 2mA, f = 1KHz: MIN 125 MAX 900' (the DC hFE rows on the same table " +
+					"are MIN-only: 40 at IC = 10 uA and 80 at IC = 100 mA, VCE = 5V)",
+				derivation:
+					"Printed small-signal hfe bin 125-900 at IC = 2 mA, VCE = 5 V, f = 1 kHz; " +
+					"geometric midpoint (form 2, gains): sqrt(125 * 900) = 335.4101966. " +
+					"Small-signal bin used only because no DC hFE row yields a value " +
+					"(2N2222A/2N4401 precedent).",
+			},
+		},
+	},
+	{
+		// Builders import round 3 (2026-12-22). BC184 (bare, superseding round 2's
+		// "not added", which had only the BC184C grade sheet): this Fairchild sheet is
+		// titled BC184 and prints its own two-sided VBE(on) range, so IS derives by
+		// midpoint. IS-only: the DC hFE rows are MIN-only (100 at 10 uA, 130 at 100 mA)
+		// and the sheet prints no small-signal hfe row, so BF has no input and falls
+		// back to the class default (MPSA06 IS-only precedent). The BC184C row above
+		// is the C grade with its own DC bin and is not borrowed.
+		partIds: ["BC184"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 6.3312899e-14,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Fairchild BC184 Rev. 1.0.0 " +
+					"(September 2007, via DigiKey media host) p2, Electrical Characteristics " +
+					"(TC = 25C unless otherwise noted): 'VBE(on) Base-Emitter On Voltage, " +
+					"VCE = 5V, IC = 2mA: MIN 0.55 MAX 0.7 V' (TYP cell blank)",
+				derivation:
+					"Printed VBE(on) range 0.55-0.7 V at IC = 2 mA, VCE = 5 V (active region, " +
+					"IC within the form-1 <= 20 mA gate); arithmetic midpoint 0.625 V (form 2, " +
+					"printed range, no TYP); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.625 / 0.025852) = 6.3312899e-14.",
+			},
+		},
+	},
+	{
+		// Builders import round 3 (2026-12-22). 2N5172: the Fairchild sheet prints a DC
+		// hFE bin and a two-sided VBE(on) range at the same 10 mA bias (pulse test), so
+		// both parameters derive. The small-signal hfe 100-750 row at the same bias is
+		// not used (DC bin preferred, 2N3904 precedent).
+		partIds: ["2N5172"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 5.2556761e-17,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Fairchild 2N5172 (1997, " +
+					"via DigiKey media host) p2, Electrical Characteristics (TA = 25C unless " +
+					"otherwise noted), ON CHARACTERISTICS (pulse test): 'VBE(on) Base-Emitter " +
+					"On Voltage, VCE = 10 V, IC = 10 mA: MIN 0.5 MAX 1.2 V' (no TYP)",
+				derivation:
+					"Printed VBE(on) range 0.5-1.2 V at IC = 10 mA, VCE = 10 V (active region, " +
+					"IC within the form-1 <= 20 mA gate); arithmetic midpoint 0.85 V (form 2, " +
+					"printed range, no TYP); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.01 * exp(-0.85 / 0.025852) = 5.2556761e-17.",
+			},
+			forwardBeta: {
+				value: 223.6067977,
+				basis: "derived",
+				source:
+					"Same Fairchild 2N5172 sheet p2, ON CHARACTERISTICS: 'hFE DC Current Gain, " +
+					"VCE = 10 V, IC = 10 mA: MIN 100 MAX 500' (no TYP; the small-signal hfe " +
+					"100-750 row at the same bias is not used)",
+				derivation:
+					"Printed DC hFE bin 100-500 at VCE = 10 V, IC = 10 mA; geometric midpoint " +
+					"(form 2, gains): sqrt(100 * 500) = 223.6067977.",
+			},
+		},
+	},
+	{
+		// Builders import round 3 (2026-12-22). BC109B gain rank (round 2 Table 2
+		// declined it only as an alias of the unbinned BC109): the Philips sheet prints
+		// a TYP per rank, so the B rank is its own entry at the printed TYP -- never an
+		// alias of the unbinned BC109 (the BC108B precedent; same printed B-rank row).
+		partIds: ["BC109B"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 " +
+					"(M3D125, order 9397 750 02817; original-manufacturer sheet via " +
+					"third-party host) p4, CHARACTERISTICS (Tj = 25C): 'VBE base-emitter " +
+					"voltage, IC = 2 mA, VCE = 5 V, note 2, MIN 550 TYP 620 MAX 700 mV' " +
+					"(ungraded family row)",
+				derivation:
+					"Printed VBE TYP 0.62 V at IC = 2 mA, VCE = 5 V (active region, within " +
+					"the form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 " +
+					"(form 1): 0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 290,
+				basis: "datasheet",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 " +
+					"(M3D125) p4: 'hFE DC current gain, IC = 2 mA, VCE = 5 V: BC107B; BC108B; " +
+					"BC109B MIN 200 TYP 290 MAX 450' (the printed B-rank row; a TYP is " +
+					"already one value, transcribed)",
+			},
+		},
+	},
 ]);

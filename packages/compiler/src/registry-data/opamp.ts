@@ -1503,6 +1503,56 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 				"TL061C, TL062C, TL064C column.",
 		},
 	},
+	{
+		// Builders import round 3 (2026-12-22). GBW transcribed at its printed G = 100
+		// measurement condition (the OPA604AP precedent). Input figures are partial by
+		// print, not by omission of effort: the sheet prints an IB TYP and a Vos MAX
+		// (stated below) but no IB MAX and no IOS MAX cell, so those two fields stay
+		// absent rather than taking the TYP as a MAX. The output-swing pair stays
+		// untyped under D4 (see `opampOutputSwingAbsent`). OPA2604AP (PDIP) and
+		// OPA2604AU (SOIC) are the printed orderables in the Package Option Addendum.
+		partIds: ["OPA2604", "OPA2604AP", "OPA2604AU"],
+		inputBiasCurrentTypAmps: {
+			value: 100e-12,
+			basis: "datasheet",
+			source:
+				"Fetched manufacturer sheet (no vendored copy): TI OPA2604 SBOS006A " +
+				"(September 2000, revised December 2015, via DigiKey media host) 6.5 " +
+				"Electrical Characteristics (at TA = 25C, VS = +-15 V) p5: 'Input bias " +
+				"current, VCM = 0 V: TYP 100 | pA' (MIN and MAX cells blank; footnote (1) " +
+				"'Typical performance, measured fully warmed-up')",
+		},
+		inputOffsetVoltageMaxVolts: {
+			value: 5e-3,
+			basis: "datasheet",
+			source:
+				"Same TI SBOS006A sheet 6.5 p5: 'Input offset voltage: TYP +-1 MAX +-5 | " +
+				"mV' (the MAX magnitude is recorded; no nominal offset voltage is stated, " +
+				"its sign being per-unit)",
+		},
+		inputBiasDirection: {
+			direction: "unsigned",
+			basis: "datasheet",
+			source:
+				"Same TI SBOS006A sheet: every input figure is printed unsigned or with " +
+				"+- (IB TYP 100 pA unsigned, IOS TYP +-4 pA); p1 Simplified Schematic and " +
+				"p10 7.2 Functional Block Diagram draw only an op-amp symbol with the " +
+				"Distortion Rejection Circuitry box and no input devices, and the text " +
+				"says only 'FET-input' (pp1, 10) without channel or sign, so no direction " +
+				"is a fact in this sheet.",
+		},
+		gainBandwidthHz: {
+			value: 20e6,
+			basis: "datasheet",
+			source:
+				"Same TI SBOS006A sheet 6.5 p5 (at TA = 25C, VS = +-15 V): 'Gain-bandwidth " +
+				"product, G = 100: TYP 20 | MHz' (MIN/MAX blank; p1 Features: 'Wide " +
+				"Gain-Bandwidth: 20 MHz'). The AOL row that sets the sections gain is on " +
+				"the same table: 'Open-loop voltage gain, VO = +-10 V, RL = 1 kOhm: MIN 80 " +
+				"TYP 100 | dB'. OPA2604AP and OPA2604AU are the PDIP and SOIC orderables " +
+				"printed in the Package Option Addendum (p24).",
+		},
+	},
 ]);
 
 /** Op-amp ids this catalog holds whose datasheet states no TYP gain-bandwidth figure, and why. */
@@ -1776,6 +1826,18 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 	{
 		partIds: ["TL022CP2", "AK4552VT", "AK4552", "AK4552VT13", "AK4552VT8"],
 		reason: "Not an op-amp datasheet part: a converter or macro shell modelled with an op-amp section.",
+	},
+	{
+		// Builders import round 3 (2026-12-22).
+		partIds: ["OPA2604", "OPA2604AP", "OPA2604AU"],
+		reason:
+			"Fetched manufacturer sheet (no vendored copy): TI OPA2604 SBOS006A 6.5 p5 " +
+			"(at TA = 25C, VS = +-15 V) prints 'Voltage output, RL = 600 Ohm: MIN +-11 " +
+			"TYP +-12 | V' (a +-12 TYP is 3.0 V a side at +-15 V); the pair is " +
+			"deliberately NOT typed (owner decision D4, 2026-10-17, lifted only for the " +
+			"NJM4558/JRC4558 and TL07x/TL08x C-grade records): every printed figure is " +
+			"at +-15 V and almost every pedal runs at 9 V, and typing it would move " +
+			"corpus packets on a supply translation that has one held-out data point.",
 	},
 ];
 
