@@ -1040,7 +1040,9 @@ export const opampRegistryRecords: readonly OpampRegistryRecord[] = defineOpampR
 		// the operating conditions cover are listed. The B1 row is a unity-gain bandwidth,
 		// which IS the gain-bandwidth product (coordinator ruling 2026-10-19), quoted with
 		// the 8.3.1 sentence that states the figure for these devices.
-		partIds: ["LM324"],
+		// Builders import round 2 (2026-12-22): LM324N is the same die in PDIP (TI orderable
+		// LM324N, Package Option Addendum), so it takes this record's figure.
+		partIds: ["LM324", "LM324N"],
 		gainBandwidthHz: {
 			value: 1.2e6,
 			basis: "datasheet",
@@ -1511,7 +1513,7 @@ export const opampGainBandwidthAbsent: ReadonlyArray<{
 	{
 		// Builders import (2026-12-21): the bare spellings the kit BOMs print. They ride the NE5532 and
 		// LM1458 sections (the bare-'4558' precedent: identified, house sections, no figure of their own).
-		partIds: ["5532", "1458"],
+		partIds: ["5532", "1458", "RC1458"],
 		reason:
 			"'5532' and '1458' are generic names no datasheet owns (TI prints NE5532/SA5532 and LM1458/MC1458, " +
 			"each maker its own sheet), so a bare number states no FIGURE; the 4558/4559/4580 verdict.",
@@ -1525,7 +1527,7 @@ export const opampGainBandwidthAbsent: ReadonlyArray<{
 			"support in this sheet.",
 	},
 	{
-		partIds: ["RC4558C", "4558"],
+		partIds: ["RC4558C", "4558", "4558D", "4558DD"],
 		reason:
 			"RC4558C is not an orderable printed in SLOS073H, and '4558' is a generic name no datasheet owns.",
 	},
@@ -1625,7 +1627,7 @@ export const opampGainBandwidthAbsent: ReadonlyArray<{
 				"TYP 200 V/mV (VO = 0 V).",
 	},
 	{
-		partIds: ["CA3130EZ"],
+		partIds: ["CA3130EZ", "CA3130"],
 		reason:
 			"Fetched manufacturer sheet (no vendored copy): Renesas CA3130/CA3130A FN817 Rev 6.00 " +
 				"(Aug 2005) prints no single GBW: 'Open Loop Unity Gain Crossover Frequency fT: CC = 0: " +
@@ -1644,14 +1646,14 @@ export const opampGainBandwidthAbsent: ReadonlyArray<{
 				"V/mV alone (same AOL-only shape as LM308).",
 	},
 	{
-		partIds: ["4559"],
+		partIds: ["4559", "JRC4559"],
 		reason:
 			"'4559' is a generic name no datasheet owns (the Mojo Rook transcriber's number-portion " +
 				"reading; no 4559-family sheet cited -- same verdict as bare 4558). The sections entry " +
 				"carries the house 100000, disclosed as unsourced (TL062/LM741-single precedent).",
 	},
 	{
-		partIds: ["4580"],
+		partIds: ["4580", "RC4580"],
 		reason:
 			"'4580' is a generic name no datasheet owns (the Azusa Driver transcriber's number-portion " +
 				"reading; the only 4580-family sheet is the NJM4580 one the JRC4580 entry rides -- same " +
@@ -1668,7 +1670,7 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 	{
 		// Builders import (2026-12-21): the bare spellings the kit BOMs print. They ride the NE5532 and
 		// LM1458 sections (the bare-'4558' precedent: identified, house sections, no figure of their own).
-		partIds: ["5532", "1458"],
+		partIds: ["5532", "1458", "RC1458"],
 		reason:
 			"'5532' and '1458' are generic names no datasheet owns (TI prints NE5532/SA5532 and LM1458/MC1458, " +
 			"each maker its own sheet), so a bare number states no FIGURE; the 4558/4559/4580 verdict.",
@@ -1709,7 +1711,7 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 			"them would move about 25 corpus packets on a translation that has one held-out data point.",
 	},
 	{
-		partIds: ["RC4558C", "4558"],
+		partIds: ["RC4558C", "4558", "4558D", "4558DD"],
 		reason: "RC4558C is not an orderable printed in SLOS073H and '4558' is a generic name no datasheet owns.",
 	},
 	{
@@ -1740,7 +1742,7 @@ export const opampOutputSwingAbsent: ReadonlyArray<{
 			"and are left untyped for the same supply-translation reason as the 2026-10-17 list.",
 	},
 	{
-		partIds: ["LM308", "LM308N", "LM324", "UA741CP", "TLC2262", "MC33174"],
+		partIds: ["LM308", "LM308N", "LM324", "LM324N", "UA741CP", "TLC2262", "MC33174"],
 		reason:
 			"Wave-4 fills: the sections entries carry the citable AOL TYP (LM308 300 V/mV, LM324 " +
 			"100 V/mV, UA741CP 200 V/mV, TLC2262 200 V/mV C-grade, MC33174 500 V/mV) and the GBW rows " +
@@ -1791,13 +1793,13 @@ export const opampInputBiasAbsent: ReadonlyArray<{
 	{
 		// Builders import (2026-12-21): the bare spellings the kit BOMs print. They ride the NE5532 and
 		// LM1458 sections (the bare-'4558' precedent: identified, house sections, no figure of their own).
-		partIds: ["5532", "1458"],
+		partIds: ["5532", "1458", "RC1458"],
 		reason:
 			"'5532' and '1458' are generic names no datasheet owns (TI prints NE5532/SA5532 and LM1458/MC1458, " +
 			"each maker its own sheet), so a bare number states no FIGURE; the 4558/4559/4580 verdict.",
 	},
 	{
-		partIds: ["RC4558C", "4558", "4559", "4580"],
+		partIds: ["RC4558C", "4558", "4558D", "4558DD", "4559", "JRC4559", "4580", "RC4580"],
 		reason:
 			"Generic names no datasheet owns, and RC4558C is not an orderable printed in SLOS073H. The 4558 family does " +
 			"not agree on one figure: the NJM4558 sheet prints IB TYP 25 nA, the uPC4558 sheet 60 nA and the TI RC4558 " +
@@ -1853,8 +1855,8 @@ export const opampInputBiasAbsent: ReadonlyArray<{
 	},
 	{
 		partIds: [
-			"LM324", "MC33174", "MC1458P", "CA3240EZ", "TLC2262", "TLC2262C", "OPA1678", "OPA604AP", "AD712",
-			"LF347", "LF347N", "LF351", "LF351N", "L272", "L272M", "L272D", "LM308", "LM308N", "LM301AN", "CA3130EZ",
+			"LM324", "LM324N", "MC33174", "MC1458P", "CA3240EZ", "TLC2262", "TLC2262C", "OPA1678", "OPA604AP", "AD712",
+			"LF347", "LF347N", "LF351", "LF351N", "L272", "L272M", "L272D", "LM308", "LM308N", "LM301AN", "CA3130EZ", "CA3130",
 		],
 		reason:
 			"Each id's gain-bandwidth or open-loop-gain row rests on a fetched manufacturer sheet with no vendored " +

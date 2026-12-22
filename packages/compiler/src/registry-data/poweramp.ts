@@ -55,8 +55,10 @@ export const powerAmpRegistryRecords: readonly PartDataEntry[] = definePartData(
 		// SOIC, LM386MMX-1 VSSOP). The bare LM386 alias rests on the sheet's family title
 		// 'LM386 Low Voltage Audio Power Amplifier' (p1) plus this table (every orderable
 		// LM386-prefixed); no orderable prints the bare stem alone.
+		// Builders import round 2 (2026-12-22): LM386N (stem + N PDIP package code, the
+		// LM386N-1/-3/-4 orderables' stem) rides the same entry as a package-spelling alias.
 		partIds: ["LM386N-1", "LM386N-3", "LM386N-4", "LM386M-1", "LM386MX-1", "LM386MMX-1"],
-		aliases: ["LM386"],
+		aliases: ["LM386", "LM386N"],
 		class: "power-amp",
 		params: {
 			feedbackOhms: {

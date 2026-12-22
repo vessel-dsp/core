@@ -1859,12 +1859,16 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 		},
 	},
 	{
+		// Builders import round 2 (2026-12-22). MPSA06G is the same die with onsemi's G
+		// (Pb-free/RoHS) suffix, per the ordering-table pattern on the onsemi BC237/D sheet
+		// ('BC237BG TO-92', G suffix = Pb-Free): a packaging suffix alias, never a grade.
 		// Wave 9 (trailing-unknowns sweep, corpus-driven). IS-only: the Central MPSA05-series
 		// hFE figures are MIN-only (100 at 10/100 mA) and VBE(ON) single-sided, so no BF derivation;
 		// the card's BF 163.91 is a fit and is NOT adopted (2N2222A precedent). BF falls back to
 		// the class default (reads high -- same disclosure as the 2N1308 IS-only row).
 		// Corpus: Revv Chat Breaker (x2).
 		partIds: ["MPSA06"],
+		aliases: ["MPSA06G"],
 		class: "bjt",
 		note:
 			"saturationCurrent disagrees with KiCad-Spice-Library (Models/Transistor/BJT/BJTN.LIB " +
@@ -4210,6 +4214,214 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 				derivation:
 					"Printed small-signal hfe bin 40-500 at IC = 1.0 mA, VCE = 10 V, f = 1 kHz; geometric " +
 					"midpoint (form 2, gains): sqrt(40 * 500) = 141.4213562.",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22). Unsuffixed BC107: Philips quick-reference DC hFE row
+		// and the family's TYP VBE (BC107B precedent above; the Farnell reprint prints MIN/MAX only).
+		partIds: ["BC107"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125, " +
+					"order 9397 750 02817; original-manufacturer sheet via third-party host) p4, " +
+					"CHARACTERISTICS (Tj = 25C): 'VBE base-emitter voltage, IC = 2 mA, VCE = 5 V, " +
+					"MIN 550 TYP 620 MAX 700 mV' (ungraded family row)",
+				derivation:
+					"Printed VBE TYP 0.62 V at IC = 2 mA, VCE = 5 V (active region, within the " +
+					"form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 222.4859546,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125) " +
+					"p2, QUICK REFERENCE DATA: 'hFE DC current gain, IC = 2 mA; VCE = 5 V: BC107 MIN " +
+					"110 MAX 450' (no TYP printed for the unsuffixed part)",
+				derivation:
+					"Printed BC107 DC hFE range 110-450 at IC = 2 mA, VCE = 5 V; geometric midpoint " +
+					"(form 2, gains): sqrt(110 * 450) = 222.4859546.",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22). BC108A/B/C gain ranks: the Philips sheet prints a
+		// TYP per rank at the same bias (the BC107B/BC109C precedent), so each rank is its own
+		// entry with the printed TYP -- never an alias of the unbinned BC108.
+		partIds: ["BC108A"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125, " +
+					"order 9397 750 02817; original-manufacturer sheet via third-party host) p4, " +
+					"CHARACTERISTICS (Tj = 25C): 'VBE base-emitter voltage, IC = 2 mA, VCE = 5 V, " +
+					"MIN 550 TYP 620 MAX 700 mV' (ungraded family row)",
+				derivation:
+					"Printed VBE TYP 0.62 V at IC = 2 mA, VCE = 5 V (active region, within the " +
+					"form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 180,
+				basis: "datasheet",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125) " +
+					"p4: 'hFE DC current gain, IC = 2 mA, VCE = 5 V: BC107A; BC108A MIN 110 TYP 180 " +
+					"MAX 220'",
+			},
+		},
+	},
+	{
+		partIds: ["BC108B"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125, " +
+					"order 9397 750 02817; original-manufacturer sheet via third-party host) p4, " +
+					"CHARACTERISTICS (Tj = 25C): 'VBE base-emitter voltage, IC = 2 mA, VCE = 5 V, " +
+					"MIN 550 TYP 620 MAX 700 mV' (ungraded family row)",
+				derivation:
+					"Printed VBE TYP 0.62 V at IC = 2 mA, VCE = 5 V (active region, within the " +
+					"form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 290,
+				basis: "datasheet",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125) " +
+					"p4: 'hFE DC current gain, IC = 2 mA, VCE = 5 V: BC107B; BC108B; BC109B MIN 200 " +
+					"TYP 290 MAX 450' (the BC107B row above is the same printed B-rank row)",
+			},
+		},
+	},
+	{
+		partIds: ["BC108C"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125, " +
+					"order 9397 750 02817; original-manufacturer sheet via third-party host) p4, " +
+					"CHARACTERISTICS (Tj = 25C): 'VBE base-emitter voltage, IC = 2 mA, VCE = 5 V, " +
+					"MIN 550 TYP 620 MAX 700 mV' (ungraded family row)",
+				derivation:
+					"Printed VBE TYP 0.62 V at IC = 2 mA, VCE = 5 V (active region, within the " +
+					"form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 520,
+				basis: "datasheet",
+				source:
+					"Philips Semiconductors BC107/108/109 Product Specification 1997 Sep 03 (M3D125) " +
+					"p4: 'hFE DC current gain, IC = 2 mA, VCE = 5 V: BC108C; BC109C MIN 420 TYP 520 " +
+					"MAX 800' (the BC109C row above is the same printed C-rank row)",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22). BC173: the Micro Electronics family sheet prints one
+		// VBE(on) range and one hFE range for the BC173 column (no TYP either side).
+		partIds: ["BC173"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 6.3312899e-14,
+				basis: "derived",
+				source:
+					"BC173/datasheets/micro-electronics-bc171-bc172-bc173.pdf (Micro Electronics " +
+					"BC171/BC172/BC173 NPN high-gain low-noise sheet, scan, read visually, no text " +
+					"layer) p1, ELECTRICAL CHARACTERISTICS @ 25C: 'Base-Emitter On Voltage " +
+					"VBE(sat), VCE = 5 V, IC = 2 mA: BC173 MIN 0.55 MAX 0.7 V' (no TYP)",
+				derivation:
+					"Printed VBE(on) range 0.55-0.7 V at IC = 2 mA, VCE = 5 V; arithmetic midpoint " +
+					"0.625 V (form 2, printed range, no TYP); IS = IC * exp(-Vbe / Vt) with n = 1 " +
+					"(form 1): 0.002 * exp(-0.625 / 0.025852) = 6.3312899e-14.",
+			},
+			forwardBeta: {
+				value: 296.6479395,
+				basis: "derived",
+				source:
+					"BC173/datasheets/micro-electronics-bc171-bc172-bc173.pdf (Micro Electronics " +
+					"BC171/BC172/BC173 sheet, scan) p1: 'Forward Current Transfer Ratio hFE, " +
+					"VCE = 5 V, IC = 2 mA: BC173 MIN 110 MAX 800' (no TYP)",
+				derivation:
+					"Printed BC173 hFE range 110-800 at IC = 2 mA, VCE = 5 V; geometric midpoint " +
+					"(form 2, gains): sqrt(110 * 800) = 296.6479395.",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22). BC237B: the onsemi family sheet prints a TYP hFE
+		// for the B rank and the shared TYP VBE(on) (the BC239C row above is the C-rank sibling).
+		partIds: ["BC237B"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"BC239C/datasheets/onsemi-bc237-d.pdf (onsemi BC237/D, Jan 2006 Rev. 4) p2, ON " +
+					"CHARACTERISTICS: 'Base-Emitter On Voltage VBE(on), (IC = 2.0 mA, VCE = 5.0 V) " +
+					"MIN 0.55 TYP 0.62 MAX 0.7 V' (ungraded family row)",
+				derivation:
+					"Printed VBE(on) TYP 0.62 V at IC = 2.0 mA, VCE = 5.0 V (active region, within " +
+					"the form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 290,
+				basis: "datasheet",
+				source:
+					"BC239C/datasheets/onsemi-bc237-d.pdf (onsemi BC237/D, Jan 2006 Rev. 4) p2: " +
+					"'DC Current Gain hFE, (IC = 2.0 mA, VCE = 5.0 V): BC237B MIN 200 TYP 290 MAX 460'",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22). 2N2484: Semicoa prints VBE as a MIN/MAX range at
+		// 100 uA and seven DC hFE rows; BF uses the DC row at IC = 1 mA (the small-signal hFE row
+		// at the same bias is not used -- DC-bin precedent).
+		partIds: ["2N2484"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 8.3261401e-15,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (Semicoa 2N2484 Data Sheet Rev. F, 2002, via " +
+					"third-party host) p2, ELECTRICAL CHARACTERISTICS, On Characteristics: " +
+					"'Base-Emitter Voltage VBE, VCE = 5 Volts, IC = 100 uA: MIN 0.5 MAX 0.7 Volts' " +
+					"(no TYP)",
+				derivation:
+					"Printed VBE range 0.5-0.7 V at IC = 100 uA, VCE = 5 V; arithmetic midpoint " +
+					"0.6 V (form 2, printed range, no TYP); IS = IC * exp(-Vbe / Vt) with n = 1 " +
+					"(form 1): 0.0001 * exp(-0.6 / 0.025852) = 8.3261401e-15.",
+			},
+			forwardBeta: {
+				value: 447.2135955,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (Semicoa 2N2484 Data Sheet Rev. F, 2002) p2: " +
+					"'DC Current Gain hFE5, IC = 1 mA, VCE = 5 Volts: MIN 250 MAX 800' (the " +
+					"small-signal hFE row at IC = 1 mA, f = 1 kHz reads 250-900 and is not used)",
+				derivation:
+					"Printed DC hFE5 bin 250-800 at IC = 1 mA, VCE = 5 V; geometric midpoint " +
+					"(form 2, gains): sqrt(250 * 800) = 447.2135955.",
 			},
 		},
 	},

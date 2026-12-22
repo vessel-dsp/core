@@ -127,7 +127,10 @@ const DYLAN_CHART_AUTHOR =
 
 export const cmosHexInverterNmosRecords: readonly PartDataEntry[] = definePartData([
 	{
+		// Builders import round 2 (2026-12-22): CD4069UB is the TI device name for this die
+		// (TI CD4069UB sheet title; CD4069UBE is its PDIP orderable) -- a package-spelling alias.
 		partIds: ["CD4069UBE", "CD4069"],
+		aliases: ["CD4069UB"],
 		class: "mosfet",
 		note:
 			"N-channel values only (owner ruling 2026-11-28: \"Admit Dylan's chart now\"). The " +

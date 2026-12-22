@@ -1172,7 +1172,9 @@ const entries: readonly PartEntry[] = [
 			"RC4558P",
 			"RC4558D",
 			"RC4558C",
-			"4558"
+			"4558",
+			"4558D",
+			"4558DD"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -3705,7 +3707,9 @@ const entries: readonly PartEntry[] = [
 	{
 		"partIds": [
 			"CD4049",
-			"CD4049UBE"
+			"CD4049UBE",
+			"CD4049UB",
+			"CD4049BE"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -4169,6 +4173,7 @@ const entries: readonly PartEntry[] = [
 			"MC14007UB",
 			"MC14007",
 			"CD4007",
+			"CD4007B",
 			"CD4007UB",
 			"CD4007UBE",
 			"4007"
@@ -4887,7 +4892,8 @@ const entries: readonly PartEntry[] = [
 	{
 		"partIds": [
 			"CD4015B",
-			"CD4015BE"
+			"CD4015BE",
+			"CD4015"
 		],
 		"declaredTypes": [],
 		// Canonical pin order, one group per pin. A source that names its terminals
@@ -5009,7 +5015,8 @@ const entries: readonly PartEntry[] = [
 	{
 		"partIds": [
 			"CD4046B",
-			"CD4046BE"
+			"CD4046BE",
+			"CD4046"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [],
@@ -6110,6 +6117,7 @@ const entries: readonly PartEntry[] = [
 			"HD14066",
 			"4066",
 			"CD4066",
+			"CD4066BE",
 			"CD4066BCN",
 			"TC4066BP",
 			"1/44066",
@@ -6192,6 +6200,7 @@ const entries: readonly PartEntry[] = [
 			"HD14066",
 			"4066",
 			"CD4066",
+			"CD4066BE",
 			"CD4066BCN",
 			"TC4066BP",
 			"1/44066",
@@ -7253,7 +7262,8 @@ const entries: readonly PartEntry[] = [
 		"partIds": [
 			"CD4047BM",
 			"CD4047B",
-			"CD4047"
+			"CD4047",
+			"CD4047BE"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [],
@@ -8749,7 +8759,8 @@ const entries: readonly PartEntry[] = [
 			"JRC4580",
 			"NJM4580D",
 			"NJM4580",
-			"4580"
+			"4580",
+			"RC4580"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -8954,7 +8965,8 @@ const entries: readonly PartEntry[] = [
 		"partIds": [
 			"LM1458",
 			"LM1458N",
-			"1458"
+			"1458",
+			"RC1458"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -9120,7 +9132,8 @@ const entries: readonly PartEntry[] = [
 	// VCC-, 4IN+, 4IN-, 4OUT), same A/B/C/D convention as the TL074 entry above.
 	{
 		"partIds": [
-			"LM324"
+			"LM324",
+			"LM324N"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -11202,7 +11215,8 @@ const entries: readonly PartEntry[] = [
 	// strobe stay unmodelled.
 	{
 		"partIds": [
-			"CA3130EZ"
+			"CA3130EZ",
+			"CA3130"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [
@@ -11277,7 +11291,8 @@ const entries: readonly PartEntry[] = [
 	// order, same pin-numbered role convention as the NJM4580 entry.
 	{
 		"partIds": [
-			"4559"
+			"4559",
+			"JRC4559"
 		],
 		"declaredTypes": [],
 		"terminalRoleGroups": [

@@ -1180,4 +1180,104 @@ export const jfetRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Builders import round 2 (2026-12-22). Unbinned 2SK246: the Toshiba sheet prints the
+		// unbinned IDSS/VGS(OFF) ranges and splits IDSS by rank in a note; the unbinned row
+		// spans the classification (unbinned-family precedent). Gate terms stay class defaults.
+		partIds: ["2SK246"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -3.35,
+				basis: "derived",
+				source:
+					"jfets/2SK246/datasheets/toshiba-2sk246.pdf (Toshiba 2SK246, 2001-05-31, scan, " +
+					"read visually, no text layer) p1, ELECTRICAL CHARACTERISTICS (Ta = 25C): " +
+					"'Gate-Source Cut-off Voltage VGS(OFF), VDS = 10 V, ID = 0.1 uA: MIN -0.7 " +
+					"MAX -6.0 V' (no TYP)",
+				derivation:
+					"Printed VGS(OFF) range -0.7 to -6.0 V at VDS = 10 V, ID = 0.1 uA; arithmetic " +
+					"midpoint (form 2, volts are not gains): -(-0.7 + -6.0) / 2 = -3.35 V.",
+			},
+			transconductance: {
+				value: 6.77211e-4,
+				basis: "derived",
+				source:
+					"jfets/2SK246/datasheets/toshiba-2sk246.pdf (Toshiba 2SK246, 2001-05-31, scan) " +
+					"p1: 'Drain Current IDSS (Note), VDS = 10 V, VGS = 0: MIN 1.2 MAX 14 mA' with " +
+					"'(Note): IDSS Classification Y: 1.2~3.0 mA, GR: 2.6~6.5 mA, BL: 6~14 mA' (no TYP)",
+				derivation:
+					"Printed unbinned IDSS range 1.2-14 mA; arithmetic midpoint (form 2): " +
+					"(1.2 + 14) / 2 = 7.6 mA. Square law (form 3) with the derived Vt0 -3.35 V: " +
+					"Beta = 7.6e-3 / 3.35^2 = 6.77211e-4 S.",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22). 2N5953: the Central series sheet's fourth column
+		// (the 2N5952 row above is the sibling column; printed |yfs| at VGS = 0 is not used).
+		partIds: ["2N5953"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -1.9,
+				basis: "derived",
+				source:
+					"2N5952/datasheets/2N5949_SERIES.pdf (Central Semiconductor 2N5949 Series, R1 " +
+					"25-April-2018) p1, ELECTRICAL CHARACTERISTICS (TA = 25C), MIN/MAX columns, " +
+					"no TYP column on any row: 'VGS(OFF), VDS = 15 V, ID = 100 nA: 2N5953 MIN 0.8 " +
+					"MAX 3.0 V' (magnitudes; N-channel, so Vt0 is negative)",
+				derivation:
+					"Printed 2N5953 VGS(OFF) range 0.8-3.0 V at VDS = 15 V, ID = 100 nA; " +
+					"arithmetic midpoint (form 2, volts are not gains): -(0.8 + 3.0) / 2 = -1.9 V.",
+			},
+			transconductance: {
+				value: 1.0387812e-3,
+				basis: "derived",
+				source:
+					"2N5952/datasheets/2N5949_SERIES.pdf (Central Semiconductor 2N5949 Series, R1 " +
+					"25-April-2018) p1: 'IDSS, VDS = 15 V, VGS = 0: 2N5953 MIN 2.5 MAX 5.0 mA' " +
+					"(no TYP; 2N5949/5951/5952 columns are the siblings)",
+				derivation:
+					"Printed 2N5953 IDSS range 2.5-5.0 mA; arithmetic midpoint (form 2): " +
+					"(2.5 + 5.0) / 2 = 3.75 mA. Square law (form 3) with the derived Vt0 -1.9 V: " +
+					"Beta = 3.75e-3 / 1.9^2 = 1.0387812e-3 S.",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22). PN4393: the Vishay Siliconix family sheet prints
+		// the 4393 VGS(off) band for all three prefixes and IDSS per prefix row; the PN row is
+		// used (the 2N hermetic row 5-30 mA is the sibling).
+		partIds: ["PN4393"],
+		class: "jfet",
+		params: {
+			thresholdVolts: {
+				value: -1.75,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Vishay Siliconix 2N/PN/SST4391 " +
+					"Series (Document Number 70241, S-04028 Rev. F, 04-Jan-01, via DigiKey media " +
+					"host) p1 PRODUCT SUMMARY: '2N/PN/SST4393 VGS(off) -0.5 to -3 V' and p2 " +
+					"SPECIFICATIONS: 'Gate-Source Cutoff Voltage VGS(off), VDS = 20 V, ID = 1 nA " +
+					"(2N/PN): 4393 MIN -0.5 MAX -3 V' (no TYP)",
+				derivation:
+					"Printed PN4393 VGS(off) range -0.5 to -3 V; arithmetic midpoint (form 2, " +
+					"volts are not gains): -(-0.5 + -3) / 2 = -1.75 V.",
+			},
+			transconductance: {
+				value: 1.0612245e-2,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Vishay Siliconix 2N/PN/SST4391 " +
+					"Series (Document Number 70241, S-04028 Rev. F) p2: 'Saturation Drain Current " +
+					"IDSS, VDS = 20 V, VGS = 0: PN 4393 MIN 5 MAX 60 mA' (no TYP; the 2N row reads " +
+					"5-30 mA and is the hermetic sibling)",
+				derivation:
+					"Printed PN4393 IDSS range 5-60 mA; arithmetic midpoint (form 2): " +
+					"(5 + 60) / 2 = 32.5 mA. Square law (form 3) with the derived Vt0 -1.75 V: " +
+					"Beta = 32.5e-3 / 1.75^2 = 1.0612245e-2 S.",
+			},
+		},
+	},
 ]);

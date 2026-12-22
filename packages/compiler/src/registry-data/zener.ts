@@ -772,4 +772,31 @@ export const zenerRegistryRecords: readonly PartDataEntry[] = definePartData([
 			},
 		},
 	},
+	{
+		// Builders import round 2 (2026-12-22): 20 V nominal-voltage entry, the 1N4748A shape.
+		partIds: ["1N4747A"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 20,
+				basis: "datasheet",
+				source:
+					"onsemi 1N4728A-1N4758A (1N4736AT/D, Aug 2021 Rev. 10) p2, ELECTRICAL CHARACTERISTICS (Ta = 25C): '1N4747A: VZ MIN 19 TYP 20 MAX 21 V @ IZ = 12.5 mA'",
+			},
+		},
+	},
+	{
+		// Builders import round 2 (2026-12-22): Vishay 1N5229 (bare id printed in the family table's
+		// PART NUMBER column), 4.3 V nominal. Kept apart from the 1N5235B (onsemi B-grade) entry.
+		partIds: ["1N5229"],
+		class: "zener",
+		params: {
+			breakdownVolts: {
+				value: 4.3,
+				basis: "datasheet",
+				source:
+					"Vishay 1N5221 to 1N5267 (document 85588, Rev. 2.4, 07-Nov-2024) p2, ELECTRICAL CHARACTERISTICS (Tamb = 25C), ZENER VOLTAGE at IZT1 'NOM.': '1N5229 4.3 20 0.25 5 1 22 2000 0.055' (NOM. 4.3 V at IZT1 = 20 mA)",
+			},
+		},
+	},
 ]);

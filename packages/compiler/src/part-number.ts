@@ -40,6 +40,43 @@ const ALIASES: ReadonlyMap<string, string> = new Map([
 	// NEC uPD6379 datasheet, ORDERING INFORMATION: uPD6379GR is the one ordering code for the
 	// 5 V uPD6379 die, GR being the 8-pin SOP. (L is the 3.3 V die, A a different pinout.)
 	["UPD6379GR", "UPD6379"],
+	// Builders import round 2 (2026-12-22): package / tape / RoHS suffixes and maker prefixes
+	// only -- each pair below is the same die under the manufacturer's own naming. Grade,
+	// rank and voltage letters (PN2222/PN2222A, BC108B/BC108, TL072P/TL072, ...) are
+	// deliberately absent: they change figures, so they take their own row or nothing.
+	// TI orderables printed in the fetched TI sheets' Package Option Addenda:
+	// CD4047BE (PDIP), CD4066BE (PDIP), LM324N (PDIP (N)).
+	["CD4047BE", "CD4047"],
+	["CD4066BE", "CD4066"],
+	["LM324N", "LM324"],
+	// TI CMOS device names stem + package orderable already in the catalog: CD4049UB and
+	// CD4069UB are TI's device titles, CD4049UBE/CD4069UBE their PDIP orderables; CD4049BE
+	// and CD4007B are the same stem with the B-series suffix TI's CMOS sheets print.
+	["CD4049UB", "CD4049"],
+	["CD4049BE", "CD4049"],
+	["CD4069UB", "CD4069"],
+	["CD4007B", "CD4007"],
+	// Bare device stems for entries keyed on the B-series / orderable spelling (the
+	// CD4047 entry already lists the bare stem beside CD4047B).
+	["CD4046", "CD4046B"],
+	["CD4015", "CD4015B"],
+	// CA3130 is printed as its own column in Intersil FN817 ('CA3130, CA3130A', Table 1
+	// AOL TYP 320 kV/V for both grades); the catalog entry is keyed on the CA3130EZ orderable.
+	["CA3130", "CA3130EZ"],
+	// TI LM386 PDIP orderables are LM386N-1/-3/-4: LM386N is that stem with the N package code.
+	["LM386N", "LM386"],
+	// Maker-prefix spellings of generic family numbers that already ride their family
+	// entries with no figure of their own (the bare 4558/4559/4580/1458 verdicts): JRC is
+	// the JRC/NJM4559 maker's prefix, RC the same maker-prefix pattern RC4558 already uses.
+	["JRC4559", "4559"],
+	["RC4580", "4580"],
+	["RC1458", "1458"],
+	// D/DD are DIP package suffixes (NJM4558D/NJM4558DD orderables in the same entry).
+	["4558D", "4558"],
+	["4558DD", "4558"],
+	// onsemi Pb-free suffix: ordering tables print the G suffix for the RoHS variant
+	// (e.g. BC237BG in the BC237/D sheet) -- MPSA06G is MPSA06 with that suffix.
+	["MPSA06G", "MPSA06"],
 ]);
 
 /**

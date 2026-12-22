@@ -959,13 +959,15 @@ describe("wave-4 fill inventory", () => {
 		// 24 V nominal entries plus BZX85C10 and BZX79C2V7), and two new classes: five Xicon 42TL
 		// transformer ratios and three Traco TEC dual-rail converters. The regulator and charge-pump
 		// counts are unchanged (LM7805, LM78L15/78L15 and 7660S join existing rows).
+		// Builders import round 2 (2026-12-22): seven BJT rows (BC107, BC108A/B/C, BC173, BC237B,
+		// 2N2484), three JFET rows (2SK246, 2N5953, PN4393) and two zener rows (1N4747A, 1N5229).
 		expect(opampRegistryRecords).toHaveLength(34);
-		expect(zenerRegistryRecords).toHaveLength(43);
-		expect(jfetRegistryRecords).toHaveLength(34);
+		expect(zenerRegistryRecords).toHaveLength(45);
+		expect(jfetRegistryRecords).toHaveLength(37);
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
-		expect(bjtRegistryRecords).toHaveLength(135);
+		expect(bjtRegistryRecords).toHaveLength(142);
 		expect(diodeRegistryRecords).toHaveLength(25);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
@@ -973,7 +975,7 @@ describe("wave-4 fill inventory", () => {
 		expect(powerAmpRegistryRecords).toHaveLength(2);
 		expect(transformerRegistryRecords).toHaveLength(5);
 		expect(powerConverterRegistryRecords).toHaveLength(3);
-		expect(partRegistryData).toHaveLength(34 + 135 + 25 + 2 + 43 + 34 + 7 + 8 + 1 + 5 + 2 + 1 + 5 + 3);
+		expect(partRegistryData).toHaveLength(34 + 142 + 25 + 2 + 45 + 37 + 7 + 8 + 1 + 5 + 2 + 1 + 5 + 3);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
