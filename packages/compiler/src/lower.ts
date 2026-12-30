@@ -81,7 +81,7 @@ export { stampControl } from "./stamp-partition";
 /**
  * The transconductance of each power-amp input branch, in siemens: a house
  * idealization, identical for every row, not a part figure. The closed-loop gain
- * tends to 2*Rfb/Re as GM -> infinity with a relative error of order 1/(GM*Re)
+ * tends to 1 + 2*Rfb/Re + Rfb/Zs as GM -> infinity with a relative error of order 1/(GM*Re)
  * (under 0.01 dB at 100 S even at the smallest degeneration, 150 ohms), so the
  * value only has to be large, never exact; the gain-bandwidth sweep in
  * `packages/compiler/tests/power-amp.test.ts` measures the dependence.
@@ -1367,7 +1367,7 @@ export function lowerRegion(
 			}
 			case "power-amp": {
 				// An LM386-style fixed-gain power amp, built from the printed resistor
-				// network around two idealized transconductance branches. Terminal order
+				// network around two idealized transconductance branches and a gain stage. Terminal order
 				// is the entry's canonical pin order (1 GAIN, 2 IN-, 3 IN+, 4 GND, 5 OUT,
 				// 6 VS, 7 BYPASS, 8 GAIN), guaranteed by the sections expansion, which
 				// binds by role or by the pinout check and refuses anything else by name.
@@ -1393,6 +1393,7 @@ export function lowerRegion(
 					["degenerationOhms", law.degenerationOhms],
 					["inputShuntOhms", law.inputShuntOhms],
 					["bypassUpperOhms", law.bypassUpperOhms],
+					["bypassLowerOhms", law.bypassLowerOhms],
 				] as const) {
 					if (!(typeof value === "number" && Number.isFinite(value) && value > 0)) {
 						throw new LoweringError(
@@ -1401,37 +1402,36 @@ export function lowerRegion(
 						);
 					}
 				}
-				// Small-signal derivation. Nodes: P1 (pin 1), P8 (pin 8), E (the
-					// minus-side emitter node, private), L (the single-ended load node,
-					// private). Two transconductance branches in series with the emitters,
-					// so the printed degeneration network carries the signal current --
-					// a high-impedance input pair would drop nothing across it and the
-					// gain could never switch with the pin-1-to-8 impedance:
-				//   I_A (Vs -> P1) = GM * (V3 - VP1),   I_B (L -> E) = GM * (V2 - VE).
-				// KCL at P1, E, P8 and L (S = 1/Rgs + Y18, Gd = 1/Rdeg, Re the series
-					// total Rdeg + Rgs‖Z18, follower V5 = VL), in the GM -> infinity limit
-					// where the branch inputs vanish (VP1 -> V3, VE -> V2):
-				//   V8 = (V3*S + V2*Gd) / (S + Gd),
-				//   VL = -Rth * (I_B - I_A | differential) = +Rth * Vd / Re for pin-3
-				//     drive and -Rth * Vd / Re for pin-2 drive, with Rth = 2*Rfb.
-				// Hence Av(Z18) = +2*Rfb/Re (pin 3) and -2*Rfb/Re (pin 2), exact: 20/200
-				// on the printed points (2*15k/1500, 2*15k/150). Finite GM leaves a
-				// relative error of order 1/(GM*Re), under 0.01 dB at GM = 100 S even at
-				// the smallest degeneration (150 ohms); the gain-bandwidth sweep in
-					// `packages/compiler/tests/power-amp.test.ts` measures the GM dependence.
-				// Rth is stamped as a Thevenin pair (4*Rfb to Vs and to ground): the AC
-					// load is 2*Rfb to AC ground either way, and the DC point centers on
-				// Vs/2, which is what the sheet's self-centering output claim states.
-				// The upper bypass resistor (Vs to pin 7) is stamped as printed; its lower
-				// half terminates on an unmodeled internal bias node, so pin 7 reads Vs
-				// instead of Vs/2 -- no stamp reads pin 7, and the external bypass
-				// capacitor still AC-grounds it in every application circuit.
+				// The printed input stage as a closed loop (TI SNAS545D p1 schematic). Nodes:
+				// P1 (pin 1, the plus-side emitter and the feedback node), P8 (pin 8), E
+				// (the minus-side emitter, private), MP and MM (the two collector loads,
+				// private). Each input transistor is a transconductance branch from its
+				// emitter node to its collector load, controlled by emitter minus input:
+				//   I1 (P1 -> MP) = GM * (VP1 - V3),   I2 (E -> MM) = GM * (VE - V2).
+				// The collector loads are equal resistors to pin 4 (the mirror, as a house
+				// idealization), and the gain stage drives pin 5 with A(s) * (VMM - VMP),
+				// so the loop holds I1 = I2. The printed resistors do the rest:
+				//   KCL at P1: (V5 - VP1)/Rfb = I1 + IR + VP1/Zs,  IR = (VP1 - VE)/Re,
+				//   KCL at E:  I2 = IR + (V7 - VE)/Rbl,
+				// with Re = Rdeg + Rgs||Z18, Zs whatever the pedal hangs from pin 1 to
+				// ground and Rbl the lower bypass resistor (pin 7 to E). In the limit
+				// GM -> infinity (VP1 -> V3, VE -> V2) and pin 7 bypassed:
+				//   Av(pin 3) = 1 + 2*Rfb/Re + Rfb/Zs,   Av(pin 2) = -(2*Rfb/Re + Rfb/Rbl),
+				// 21 / 201 on the printed network (the sheet's nominal 20 / 200 is
+				// 2*Rfb/Re alone). The Rfb/Zs term is the sheet's "capacitively coupling a
+				// resistor (or FET) from pin 1 to ground" gain control (TI 9.2.1.2.1).
+				// At DC with both inputs at ground, I2 = Vs/(Rbu + Rbl) and I1 = V5/Rfb, so
+				// the output centers on Vs * Rfb/(Rbu + Rbl) = Vs/2 from the printed values
+				// alone, and pin 7 reads Vs/2. Both emitter currents return through pin 4,
+				// never into the supply pin. Not modeled: the emitter resistance of the
+				// input pair (GM is large, not a part figure), so the bandwidth does not
+				// narrow as the gain rises; the two base-emitter drops; quiescent current.
 				const emitterMinus = allocateInternalNode();
-				const load = allocateInternalNode();
+				const mirrorPlus = allocateInternalNode();
+				const mirrorMinus = allocateInternalNode();
 				const rfb = law.feedbackOhms;
 				const rgs = law.gainSetOhms;
 				const rdeg = law.degenerationOhms;
-				const theveninEach = 4 * rfb;
 				stamps.push({
 					kind: "conductance",
 					a: p2m,
@@ -1469,37 +1469,46 @@ export function lowerRegion(
 					siemens: 1 / law.bypassUpperOhms,
 				});
 				stamps.push({
+					kind: "conductance",
+					a: pbyp,
+					b: emitterMinus,
+					siemens: 1 / law.bypassLowerOhms,
+				});
+				stamps.push({
 					kind: "vccs",
-					outP: pvs,
-					outN: p1,
-					inP: p3p,
-					inN: p1,
+					outP: p1,
+					outN: mirrorPlus,
+					inP: p1,
+					inN: p3p,
 					transconductance: POWER_AMP_TRANSCONDUCTANCE,
 				});
 				stamps.push({
 					kind: "vccs",
-					outP: load,
-					outN: emitterMinus,
-					inP: p2m,
-					inN: emitterMinus,
+					outP: emitterMinus,
+					outN: mirrorMinus,
+					inP: emitterMinus,
+					inN: p2m,
 					transconductance: POWER_AMP_TRANSCONDUCTANCE,
 				});
+				// Equal collector loads of Rfb each, so the loop gain is the gain stage's
+				// own A(s) (the feedback factor into P1 is 1/Rfb) and the closed-loop
+				// corner is the entry's gain-bandwidth product.
 				stamps.push({
 					kind: "conductance",
-					a: load,
-					b: pvs,
-					siemens: 1 / theveninEach,
+					a: mirrorPlus,
+					b: pgnd,
+					siemens: 1 / rfb,
 				});
 				stamps.push({
 					kind: "conductance",
-					a: load,
-					b: GROUND,
-					siemens: 1 / theveninEach,
+					a: mirrorMinus,
+					b: pgnd,
+					siemens: 1 / rfb,
 				});
 				stamps.push({
 					kind: "ideal-opamp",
-					plus: load,
-					minus: pout,
+					plus: mirrorMinus,
+					minus: mirrorPlus,
 					output: pout,
 					sourceIndex: auxCount++,
 					railHigh: law.railHigh,

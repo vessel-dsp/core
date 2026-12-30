@@ -1,13 +1,14 @@
 // LM386 / NJM386 fixed-gain power-amp registry data: the printed resistor network and
 // the derived gain-bandwidth product, by exact part id.
 //
-// One record per maker sheet (TI, NJR). The five resistor values below are the printed
+// One record per maker sheet (TI, NJR). The six resistor values below are the printed
 // internal-schematic figures both sheets draw identically (TI SNAS545D Rev D p1 equivalent
 // schematic; NJR NJM386 databook p5-1 Equivalent Circuit): 15 kΩ feedback (output to pin-1
 // node), 1.35 kΩ gain-set (pin 1 to pin 8), 150 Ω degeneration (pin-8 node to the
-// input-stage emitter node), 50 kΩ input shunt (each input to ground) and 15 kΩ bypass
-// upper (Vs to pin 7). The lower bypass 15 kΩ terminates on an unmodeled internal bias
-// node, so only the upper half is a pin-to-pin stamp (`lower.ts` documents the omission).
+// input-stage emitter node), 50 kΩ input shunt (each input to ground), 15 kΩ bypass
+// upper (Vs to pin 7) and 15 kΩ bypass lower (pin 7 to the -INPUT side emitter node, the
+// same node the 150 Ω leaves). Six resistors; with the 15 kΩ feedback they also set the
+// output's Vs/2 rest point (`lower.ts` shows the algebra).
 //
 // The gain-bandwidth product is DERIVED, not printed: neither sheet prints a GBW row. Both
 // print closed-loop bandwidth 300 kHz TYP at gain 20 (TI p5 §6.5, NJR p5-2), and the follower
@@ -19,7 +20,7 @@
 // from the very bandwidth it reproduces) is stated, not hidden.
 //
 // Provenance, per parameter:
-// - The five resistors: `datasheet`; the value is a direct reading of the printed
+// - The six resistors: `datasheet`; the value is a direct reading of the printed
 //   equivalent schematic.
 // - `gainBandwidthHz`: `derived`; the arithmetic is the closed identity above, quoted with
 //   the printed BW row it is derived from.
@@ -99,9 +100,16 @@ export const powerAmpRegistryRecords: readonly PartDataEntry[] = definePartData(
 				basis: "datasheet",
 				source:
 					`${TI_SHEET} p1 equivalent schematic: the 15 k resistor from Vs (pin 6) ` +
-					`to the BYPASS (pin 7) node (upper half of the bypass divider; the lower ` +
-					`15 k lands on an unmodeled internal bias node). Identical in ` +
+					`to the BYPASS (pin 7) node (upper half of the bypass divider). Identical in ` +
 					`${NJR_SHEET} p5-1 Equivalent Circuit.`,
+			},
+			bypassLowerOhms: {
+				value: 15000,
+				basis: "datasheet",
+				source:
+					`${TI_SHEET} p1 equivalent schematic: the 15 k resistor from the BYPASS ` +
+					`(pin 7) node down to the emitter of the -INPUT side transistor, the node ` +
+					`the 150 resistor leaves for GAIN 8 (figure re-read 2026-12-30).`,
 			},
 			gainBandwidthHz: {
 				value: 300000,
@@ -183,6 +191,16 @@ export const powerAmpRegistryRecords: readonly PartDataEntry[] = definePartData(
 					`${NJR_SHEET} p5-1 Equivalent Circuit: the 15 k resistor from V+ (pin 6) ` +
 					`to the BY PASS (pin 7) node (upper half; lower 15 k internal). Identical ` +
 					`in ${TI_SHEET} p1 equivalent schematic.`,
+			},
+			bypassLowerOhms: {
+				value: 15000,
+				basis: "datasheet",
+				source:
+					`${NJR_SHEET} p5-1 Equivalent Circuit: the lower 15 k of the bypass ` +
+					`divider, from the BYPASS (pin 7) node. Its far end is read from ` +
+					`${TI_SHEET} p1 equivalent schematic (the emitter of the -INPUT side ` +
+					`transistor), which this file's header records as drawn identically; the ` +
+					`NJR figure was not reopened when this row was added (2026-12-30).`,
 			},
 			gainBandwidthHz: {
 				value: 300000,

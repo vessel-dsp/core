@@ -2,8 +2,11 @@
 // printed resistor network and programmed by the impedance across pins 1 and 8.
 //
 // The contract, against synthetic parts and fixtures this test owns (no scraped pedal is
-// asserted anywhere): the closed-loop gain lands on the printed points (20.0 / 200.0) to
-// 0.1 dB, swapping the input pins flips the phase 180 degrees, a mistyped gain-set
+// asserted anywhere): the closed-loop gain lands on the closed form of the printed network
+// (1 + 2*Rfb/Re: 21 / 201, within 0.5 dB of the printed 26 / 46 dB) to 0.1 dB, a resistor
+// capacitively coupled from pin 1 to ground raises it by Rfb/Zs, the output rests at half
+// the supply and pin 7 with it, a series diode in the supply lead leaves the chip's supply
+// below the source, swapping the input pins flips the phase 180 degrees, a mistyped gain-set
 // resistor fails the printed points (a control that has only ever said yes proves
 // nothing), a document that orders the chip differently binds no section, the entry's
 // gain-bandwidth product reaches the follower stamp, and the shipping LM386 rows resolve
@@ -60,6 +63,7 @@ function registryWith(gainSetOhms = 1350, gbwHz: number | undefined = 300000): P
 								degenerationOhms: 150,
 								inputShuntOhms: 50000,
 								bypassUpperOhms: 15000,
+								bypassLowerOhms: 15000,
 								...(gbwHz === undefined ? {} : { gainBandwidthHz: gbwHz }),
 							},
 							terminals: [0, 1, 2, 3, 4, 5, 6, 7],
@@ -103,6 +107,10 @@ function fixture(options: {
 	pin2node?: number;
 	pin3node?: number;
 	gainCap?: boolean;
+	/** Ohms of a resistor in series with 47 uF from pin 1 to ground; absent = none. */
+	pin1ShuntOhms?: number;
+	/** A series diode between the source and pin 6 (anode at the source). */
+	supplyDiode?: boolean;
 	partId?: string;
 	terminalNames?: readonly string[];
 } = {}): string {
@@ -111,11 +119,14 @@ function fixture(options: {
 		pin2node = 0,
 		pin3node = 3,
 		gainCap = false,
+		pin1ShuntOhms,
+		supplyDiode = false,
 		partId = "FIXTURE-PA",
 		terminalNames = ["gain1", "inverting", "noninverting", "gnd", "out", "vcc", "bypass", "gain8"],
 	} = options;
 	const u1terminals = terminalNames.map(
-		(tname, index) => [tname, [5, pin2node, pin3node, 0, 4, 9, 7, 6][index] as number] as const,
+		(tname, index) =>
+			[tname, [5, pin2node, pin3node, 0, 4, supplyDiode ? 10 : 9, 7, 6][index] as number] as const,
 	);
 	const parts = [
 		comp("JIN", "jack", "INPUT", "Circuit.Input", [["tip", 3]]),
@@ -131,6 +142,18 @@ function fixture(options: {
 		comp("RL", "resistor", "RL", "Circuit.Resistor", [["a", 2], ["b", 0]], props(`      Resistance: "8"`)),
 		...(gainCap
 			? [comp("CGAIN", "capacitor", "CGAIN", "Circuit.Capacitor", [["a", 5], ["b", 6]], props(`      Capacitance: "10u"`))]
+			: []),
+		...(pin1ShuntOhms === undefined
+			? []
+			: [
+					comp("RSH", "resistor", "RSH", "Circuit.Resistor", [["a", 5], ["b", 8]], props(`      Resistance: "${pin1ShuntOhms}"`)),
+					comp("CSH", "capacitor", "CSH", "Circuit.Capacitor", [["a", 8], ["b", 0]], props(`      Capacitance: "47u"`)),
+				]),
+		...(supplyDiode
+			? [
+					comp("DSUP", "diode", "DSUP", "Circuit.Diode", [["anode", 9], ["cathode", 10]], props(`      PartNumber: "1N5817"`)),
+					comp("CSUP", "capacitor", "CSUP", "Circuit.Capacitor", [["a", 10], ["b", 0]], props(`      Capacitance: "47u"`)),
+				]
 			: []),
 	];
 	return `schema: circuit-interchange/v3
@@ -173,6 +196,20 @@ function renderDb(program: Program, hz: number, amp: number): { db: number; phas
 	return { db: 20 * Math.log10(f.mag / amp), phase: f.phaseDeg };
 }
 
+/** DC node volts after the operating-point solve, keyed by the fixture's own node numbers. */
+function dcNodeVolts(program: Program): Map<number, number> {
+	const runtime = new ReferenceRuntime(program as never);
+	runtime.prepare(RATE);
+	runtime.process(new Float64Array(8));
+	const volts = new Map<number, number>();
+	for (const snapshot of runtime.nodeVoltageSnapshot()) {
+		snapshot.nodeIds.forEach((id, index) => {
+			volts.set(Number(id), snapshot.voltages[index] ?? Number.NaN);
+		});
+	}
+	return volts;
+}
+
 function compileOk(source: string, registry: PartRegistry): Program {
 	const result = compile(source, { registry }) as unknown as {
 		status: string;
@@ -183,26 +220,31 @@ function compileOk(source: string, registry: PartRegistry): Program {
 	return result.program;
 }
 
-// The printed closed-loop gains as linear ratios (TI SNAS545D p5, NJR databook p5-2:
-// 26 dB / 46 dB TYP at VS = 6 V, f = 1 kHz, pins open / 10 uF across pins 1-8).
-const AV_OPEN = 20;
-const AV_SHORT = 200;
+// The closed form of the printed network, 1 + 2*Rfb/Re, as linear ratios: 21 with pins 1-8
+// open and 201 with 10 uF across them. The sheets print the nominal 2*Rfb/Re alone (TI
+// SNAS545D p5, NJR databook p5-2: 26 dB / 46 dB TYP at VS = 6 V, f = 1 kHz); the law must
+// stay within PRINTED_TOL_DB of those figures as well.
+const AV_OPEN = 21;
+const AV_SHORT = 201;
 const TOL_DB = 0.1;
+const PRINTED_TOL_DB = 0.5;
 
 describe("power-amp law: printed gains", () => {
 	it("lands gain 20 with pins 1-8 open", () => {
 		const program = compileOk(fixture(), registryWith());
 		const { db } = renderDb(program, 1000, 0.05);
 		expect(Math.abs(db - 20 * Math.log10(AV_OPEN))).toBeLessThan(TOL_DB);
+		expect(Math.abs(db - 26)).toBeLessThan(PRINTED_TOL_DB);
 	});
 	it("lands gain 200 with 10 uF across pins 1-8", () => {
 		const program = compileOk(fixture({ gainCap: true }), registryWith());
 		const { db } = renderDb(program, 1000, 0.005);
 		expect(Math.abs(db - 20 * Math.log10(AV_SHORT))).toBeLessThan(TOL_DB);
+		expect(Math.abs(db - 46)).toBeLessThan(PRINTED_TOL_DB);
 	});
 	it("follows the closed form between the printed points (1.2 k in series)", () => {
-		// Av(R) = 2*15k/(150 + 1350*R/(1350+R)); R = 1200 -> 2*15000/(150+635) = 38.2x.
-		const expected = (2 * 15000) / (150 + (1350 * 1200) / (1350 + 1200));
+		// Av(R) = 1 + 2*15k/(150 + 1350*R/(1350+R)); R = 1200 -> 1 + 30000/(150+635) = 39.2x.
+		const expected = 1 + (2 * 15000) / (150 + (1350 * 1200) / (1350 + 1200));
 		const src = fixture({ gainCap: false }).replace(
 			"wires: []",
 			`  - id: RGSET
@@ -241,12 +283,51 @@ wires: []`,
 		expect(Math.abs(Math.abs(ok.phase - swapped.phase) - 180)).toBeLessThan(5);
 	});
 	it("a mistyped gain-set resistor fails the printed points (negative control)", () => {
-		// Rgs = 13.5k: Av = 2*15k/(150+13500) = 2.198x = 6.84 dB, not 26.02 dB.
-		const expected = (2 * 15000) / (150 + 13500);
+		// Rgs = 13.5k: Av = 1 + 2*15k/(150+13500) = 3.198x = 10.10 dB, not 26.44 dB.
+		const expected = 1 + (2 * 15000) / (150 + 13500);
 		const program = compileOk(fixture(), registryWith(13500));
 		const { db } = renderDb(program, 1000, 0.05);
 		expect(Math.abs(db - 20 * Math.log10(expected))).toBeLessThan(0.15);
 		expect(Math.abs(db - 20 * Math.log10(AV_OPEN))).toBeGreaterThan(10);
+	});
+});
+
+describe("power-amp law: pin 1 as the feedback node", () => {
+	it("a resistor capacitively coupled from pin 1 to ground adds Rfb/Zs to the gain", () => {
+		// TI SNAS545D 9.2.1.2.1: "Gain control can also be done by capacitively coupling a
+		// resistor (or FET) from pin 1 to ground." Pins 1-8 open: Av = 21 + 15000/R.
+		const reg = registryWith();
+		for (const ohms of [1500, 330]) {
+			const expected = 21 + 15000 / ohms;
+			const { db } = renderDb(compileOk(fixture({ pin1ShuntOhms: ohms }), reg), 1000, 0.01);
+			expect(Math.abs(db - 20 * Math.log10(expected))).toBeLessThan(0.15);
+		}
+	});
+	it("the shunt term adds to the pins-1-8-bypassed gain as well", () => {
+		const expected = 201 + 15000 / 330;
+		const program = compileOk(fixture({ gainCap: true, pin1ShuntOhms: 330 }), registryWith());
+		const { db } = renderDb(program, 1000, 0.002);
+		expect(Math.abs(db - 20 * Math.log10(expected))).toBeLessThan(0.15);
+	});
+	it("rests the output and pin 7 at half the supply", () => {
+		for (const volts of [6, 9]) {
+			const program = compileOk(fixture({ supplyVolts: volts }), registryWith());
+			const nodes = dcNodeVolts(program);
+			expect(Math.abs((nodes.get(4) ?? Number.NaN) - volts / 2)).toBeLessThan(0.01);
+			expect(Math.abs((nodes.get(7) ?? Number.NaN) - volts / 2)).toBeLessThan(0.01);
+		}
+	});
+	it("draws its supply current through a series diode instead of pushing current back", () => {
+		// The chip's supply node must sit a diode drop below the source, never above it.
+		const program = compileOk(fixture({ supplyVolts: 9, supplyDiode: true }), {
+			entries: [...registryWith().entries, ...pedalPartCatalog.entries],
+		});
+		const nodes = dcNodeVolts(program);
+		const chipSupply = nodes.get(10) ?? Number.NaN;
+		expect(chipSupply).toBeLessThan(9);
+		expect(chipSupply).toBeGreaterThan(8);
+		const { db } = renderDb(program, 1000, 0.05);
+		expect(Math.abs(db - 20 * Math.log10(AV_OPEN))).toBeLessThan(TOL_DB);
 	});
 });
 

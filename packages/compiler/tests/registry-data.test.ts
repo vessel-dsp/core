@@ -1197,11 +1197,12 @@ describe("class schemas hold the backlog's parts", () => {
 				"degenerationOhms",
 				"inputShuntOhms",
 				"bypassUpperOhms",
+				"bypassLowerOhms",
 				"gainBandwidthHz",
 				"openLoopGain",
 			]),
 		);
-		expect(classParamNames("power-amp")).toHaveLength(7);
+		expect(classParamNames("power-amp")).toHaveLength(8);
 	});
 
 	it("accepts exactly the engine's parameter names, no more", () => {

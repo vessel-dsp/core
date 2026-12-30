@@ -1717,25 +1717,26 @@ export type DeviceLaw =
 	| {
 			/**
 			 * An LM386-style fixed-gain single-supply power amplifier: a differential pair
-			 * with emitter degeneration set by the printed on-chip resistor network, whose
-			 * gain is programmed by the impedance the pedal puts across pins 1 and 8.
+			 * with emitter degeneration set by the printed on-chip resistor network, closed
+			 * by the printed feedback resistor from the output to the pin-1 emitter node.
 			 *
 			 * Closed form (exact in the infinite-transconductance limit, measured in
 			 * `packages/compiler/tests/power-amp.test.ts`): with Rfb the feedback resistor
-			 * (output to pin-1 node), Rdeg the degeneration resistor (pin-8 node to the
-			 * input-stage emitter node) and Rgs the gain-set resistor (pin 1 to pin 8),
-			 * Av(Z18) = 2·Rfb / (Rdeg + Rgs‖Z18), where Z18 is the external pin-1-to-8
-			 * impedance. Both signs: drive pin 3 for +Av, pin 2 for −Av. The factor of two
-			 * is the differential action (both sides contribute), not a fitted number.
+			 * (output to pin 1), Rdeg the degeneration resistor (pin 8 to the minus-side
+			 * emitter node), Rgs the gain-set resistor (pin 1 to pin 8), Z18 the external
+			 * pin-1-to-8 impedance, Zs the external pin-1-to-ground impedance and
+			 * Re = Rdeg + Rgs‖Z18: Av = 1 + 2·Rfb/Re + Rfb/Zs driving pin 3, and
+			 * −(2·Rfb/Re + Rfb/Rbl) driving pin 2 with pin 7 bypassed (Rbl the lower bypass
+			 * resistor). 21 / 201 on the printed network; the sheet's nominal 20 / 200 is
+			 * the 2·Rfb/Re term alone. The output rests at Vs·Rfb/(Rbu + Rbl) = Vs/2.
 			 *
 			 * Lowered in `lower.ts` to existing stamps only (conductances for the printed
-			 * resistors, two linear `vccs` branches in series with the emitters so the
-			 * degeneration network carries the signal current, a Thevenin pair standing in
-			 * for the collector load, and one `ideal-opamp` follower for the low-impedance
-			 * output) with three private internal nodes, so no `Program`, `Stamp` or
-			 * runtime change was needed. `lower.ts` documents the derivation and the
-			 * house idealizations (transconductance, Thevenin values computed from
-			 * feedbackOhms); the entry supplies only printed or derived-cited figures.
+			 * resistors, two linear `vccs` branches from the emitter nodes into two equal
+			 * collector loads, and one `ideal-opamp` gain stage across those loads driving
+			 * the output) with three private internal nodes, so no `Program`, `Stamp` or
+			 * runtime change is needed. `lower.ts` documents the derivation and the house
+			 * idealizations (transconductance, collector loads equal to feedbackOhms); the
+			 * entry supplies only printed or derived-cited figures.
 			 */
 			readonly kind: "power-amp";
 			readonly railHigh: number | null;
@@ -1751,7 +1752,7 @@ export type DeviceLaw =
 				readonly node: NodeId;
 			}[];
 			/**
-			 * Open-loop DC gain of the output follower, dimensionless: the house
+			 * Open-loop DC gain of the gain stage, dimensionless: the house
 			 * ideal-opamp value (class default 1e5), not a part measurement. Error
 			 * contribution is of order 1/(A0 * beta) and far below the printed tolerances.
 			 */
@@ -1766,8 +1767,10 @@ export type DeviceLaw =
 			readonly inputShuntOhms: number;
 			/** Bypass-divider upper resistor, supply to pin 7: 15 kΩ printed (same figures). */
 			readonly bypassUpperOhms: number;
+			/** Bypass-divider lower resistor, pin 7 to the minus-side emitter node: 15 kΩ printed (TI SNAS545D p1). */
+			readonly bypassLowerOhms: number;
 			/**
-			 * Gain-bandwidth product in hertz for the output follower, or absent when no
+			 * Gain-bandwidth product in hertz for the gain stage, or absent when no
 			 * source states one. Derived from the printed closed-loop bandwidth where a
 			 * row states it (LM386: 300 kHz TYP at gain 20 → product over the loop's
 			 * noise gain, shown in the entry); absent lowers to a `null` stamp, which the

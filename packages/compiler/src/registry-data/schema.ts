@@ -27,9 +27,9 @@
 //   positive-voltage doubler's own source impedance. `volts` is deliberately NOT a parameter:
 //   the rail is derived per circuit from the input node, and the `volts: 0` in each entry is
 //   an unused placeholder.
-// - `power-amp`: an LM386-style fixed-gain stage as one section: the five printed resistors
-//   (feedback, gain-set, degeneration, input shunt, bypass upper) plus the derived
-//   gain-bandwidth product and the house open-loop gain of the output follower. The swing
+// - `power-amp`: an LM386-style fixed-gain stage as one section: the six printed resistors
+//   (feedback, gain-set, degeneration, input shunt, bypass upper, bypass lower) plus the
+//   derived gain-bandwidth product and the house open-loop gain of the gain stage. The swing
 //   pair is deliberately absent: no printable per-side figure exists (graphs only).
 // - `transformer`: the turns ratio Np/Ns (the law's `turnsRatio`, V_primary = ratio *
 //   V_secondary), used only when the document states no ratio of its own. Winding resistance
@@ -125,6 +125,7 @@ export const CLASS_PARAM_SCHEMAS = {
 		"degenerationOhms",
 		"inputShuntOhms",
 		"bypassUpperOhms",
+		"bypassLowerOhms",
 		"gainBandwidthHz",
 		"openLoopGain",
 	],
@@ -203,6 +204,7 @@ export const REQUIRED_CLASS_PARAMS = {
 		"degenerationOhms",
 		"inputShuntOhms",
 		"bypassUpperOhms",
+		"bypassLowerOhms",
 		"gainBandwidthHz",
 		"openLoopGain",
 	],

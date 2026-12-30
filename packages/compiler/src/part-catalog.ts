@@ -1001,6 +1001,7 @@ export function powerAmpEntry(record: PartDataEntry): PartEntry {
 		"degenerationOhms",
 		"inputShuntOhms",
 		"bypassUpperOhms",
+		"bypassLowerOhms",
 	] as const) {
 		if (citedValueOf(record, name) === undefined) {
 			throw new Error(
@@ -1038,6 +1039,7 @@ export function powerAmpEntry(record: PartDataEntry): PartEntry {
 						degenerationOhms: citedValueOf(record, "degenerationOhms") as number,
 						inputShuntOhms: citedValueOf(record, "inputShuntOhms") as number,
 						bypassUpperOhms: citedValueOf(record, "bypassUpperOhms") as number,
+						bypassLowerOhms: citedValueOf(record, "bypassLowerOhms") as number,
 						...(gainBandwidthHz === undefined ? {} : { gainBandwidthHz }),
 					},
 					terminals: [0, 1, 2, 3, 4, 5, 6, 7],
