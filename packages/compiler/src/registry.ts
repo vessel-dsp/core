@@ -158,6 +158,13 @@ export type MacroPartModel = {
 	readonly ports: MacroPortRoles;
 	readonly barePinPositions?: MacroBarePinPositions;
 	readonly audioPortImpedanceOhms: MacroModel["audioPortImpedanceOhms"];
+	/**
+	 * A series capacitance between the model's write-back and each audio-out pin, in farads, for
+	 * a part whose outputs hold no DC. Absent for a part whose output is DC-coupled (the default,
+	 * and every bucket brigade). Expanded in stage 2 into an ordinary capacitor on a node inside
+	 * the package, so partitioning, lowering and the runtime see nothing new.
+	 */
+	readonly outputCouplingFarads?: number;
 	readonly parameterReferenceVolts: number | null;
 	/**
 	 * A fixed-function clocked line whose VCO pin the chip itself holds at a stated potential

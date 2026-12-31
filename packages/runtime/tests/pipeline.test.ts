@@ -5813,6 +5813,34 @@ describe("the Belton BTDR-2H reverb brick, against its own datasheet", () => {
 		expect(windowAcRms(rendered, length - RATE / 10, length)).toBeGreaterThan(0.01);
 	}, 30_000);
 
+	it("holds no DC at its output pin: a load returned to a rail rests at the rail", () => {
+		// **The defect this pins, measured on the unfixed model** (compiler 0.28.0 / runtime
+		// 0.25.11): the write-back was a source at 0 V behind the datasheet's 220 Ohm, so a
+		// 10 kOhm load returned to the 5 V rail was pulled down to 5 * 220 / 10220 = 0.108 V.
+		// Reverbs built round this brick hang the mix pot between the output pins and a
+		// half-supply reference with no capacitor (the Box of Hall layout, 2026-12-31), and
+		// on that model the mixer's output sat at 8.06 V with the pot at half and at the rail
+		// with it full. The outputs are now behind a coupling capacitor (see the catalog
+		// entry for the value and what it is and is not evidence of), so no steady current
+		// flows and the pin rests wherever its load returns.
+		const railLoaded = derive(
+			dcCoupledBrick,
+			'        node: 0\n        position:\n          x: 120\n          y: 60',
+			'        node: 101\n        position:\n          x: 120\n          y: 60',
+		);
+		const program = compileFixture(railLoaded);
+		const seconds = 3;
+		const rendered = renderBrickInput(program, 0, 220, 0.15, seconds);
+		const length = rendered.length;
+		expect(Math.abs(windowMean(rendered, length - RATE, length) - 5)).toBeLessThan(0.05);
+		// And the reverb still reaches the pin.
+		let ac = 0;
+		for (let index = length - RATE; index < length; index += 1) {
+			ac += ((rendered[index] ?? 0) - 5) ** 2;
+		}
+		expect(Math.sqrt(ac / RATE)).toBeGreaterThan(0.01);
+	}, 30_000);
+
 	it("leaves its AC level within 0.2 dB of the uncoupled model", () => {
 		// **The before-fix levels, measured on this same circuit and window** (commit
 		// aa4e780, 2 s render, last 200 ms, no DC): 0.5565715 V rms at 82 Hz, 0.2008426 V at

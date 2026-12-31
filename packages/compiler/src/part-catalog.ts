@@ -3388,6 +3388,18 @@ const entries: readonly PartEntry[] = [
 	// figure above, and so does a BTDR-2, which has no such pins. The ordering code names the
 	// decay letters (S/M/L) only for BTDR-1 and 2, so a BTDR-3 has no variant to pick.
 	//
+	// **`outputCouplingFarads`: the outputs hold no DC (2026-12-31).** Until then the write-back
+	// was a source at 0 V behind the 220 Ohm, so any load returned to a level above ground drew a
+	// steady current from the pin. The datasheet does not show the output stage, so this is not a
+	// datasheet fact. The evidence is indirect: the datasheet's own application circuit hangs a
+	// 10 kOhm pot between each output and the mixer's "common", and reverbs built that way on a
+	// single supply (common = a half-supply reference, no capacitor: culturejam's Box of Hall,
+	// a layout marked verified with some 250 builders' comments) work with the mix pot at full,
+	// which a pin held at 0 V or at 2.5 V would not allow (measured on the old model: the mixer
+	// sat at 8.06 V with the pot at half and at the rail with it full). The value is a modelling
+	// choice made the same way as the input corner: 3.3 uF is 4.8 Hz into the application
+	// circuit's 10 kOhm, costing 0.015 dB at a guitar's low E. A measured brick should replace it.
+	//
 	// Registered for the BTDR-2 and BTDR-3 families. BTDR-1 is a different module and no
 	// datasheet for it was read.
 	{
@@ -3430,6 +3442,7 @@ const entries: readonly PartEntry[] = [
 					"input": 10000,
 					"output": 220
 				},
+				"outputCouplingFarads": 3.3e-6,
 				"parameterReferenceVolts": null
 			}
 		}

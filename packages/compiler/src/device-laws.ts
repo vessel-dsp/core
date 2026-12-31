@@ -1068,21 +1068,28 @@ export function attachDeviceLaws(
 			resolutions.push(draw[1]);
 		}
 		if (expanded === null) {
-			devices.push(device);
-			resolutions.push(
-				resolveDevice(
-					device,
-					registry,
-					rails,
-					supply,
-					taperByControl,
-					mainsFrequencyHz,
-					devicesTouchingNode,
-					nodeToVoltage,
-					netlist,
-					ambientKelvin,
-				),
+			const resolution = resolveDevice(
+				device,
+				registry,
+				rails,
+				supply,
+				taperByControl,
+				mainsFrequencyHz,
+				devicesTouchingNode,
+				nodeToVoltage,
+				netlist,
+				ambientKelvin,
 			);
+			const coupled = outputCoupledMacro(
+				device,
+				resolution,
+				devicesTouchingNode,
+				internalNode,
+			);
+			for (const [each, eachResolution] of coupled) {
+				devices.push(each);
+				resolutions.push(eachResolution);
+			}
 			continue;
 		}
 		for (const [section, resolution] of expanded) {
@@ -1240,6 +1247,70 @@ export function declaredRegulatorTerminals(
 			{ outcome: "law", device: sectionId, law: section.law },
 		] as const,
 	];
+}
+
+/**
+ * A macro whose part states `outputCouplingFarads`, with each wired audio-out pin moved onto a
+ * node inside the package and a capacitor from that node to the pin.
+ *
+ * The write-back (`couple.ts`) lands on the device's audio-out node, so moving that node inside
+ * and bridging it with an ordinary capacitor is the whole change: no stage after this one knows
+ * the part is coupled. **A pin nothing else touches keeps its node.** A capacitor to a node with
+ * no other device would leave that node with no DC path at all, and an unwired output has no
+ * load whose DC could matter.
+ */
+function outputCoupledMacro(
+	device: Device,
+	resolution: DeviceResolution,
+	devicesTouchingNode: ReadonlyMap<NodeId, number>,
+	internalNode: (deviceId: string, index: number) => NodeId,
+): readonly (readonly [Device, DeviceResolution])[] {
+	if (
+		resolution.outcome !== "macro" ||
+		resolution.outputCouplingFarads === undefined ||
+		!(resolution.outputCouplingFarads > 0)
+	) {
+		return [[device, resolution]];
+	}
+	const farads = resolution.outputCouplingFarads;
+	const nodes = [...device.nodes];
+	const capacitors: (readonly [Device, DeviceResolution])[] = [];
+	for (const terminal of resolution.macro.portTerminals.slice(1)) {
+		const pin = device.nodes[terminal];
+		if (pin === undefined || pin === GROUND || (devicesTouchingNode.get(pin) ?? 0) < 2) {
+			continue;
+		}
+		// Past every pin the part can have, so it cannot collide with a section's own index.
+		const inside = internalNode(device.id, device.nodes.length + terminal);
+		nodes[terminal] = inside;
+		const id = `${device.id}#out${terminal}`;
+		capacitors.push([
+			{
+				id,
+				kind: "capacitor",
+				nodes: [inside, pin],
+				parameters: { capacitance: farads },
+				control: null,
+				identity: {
+					...device.identity,
+					partNumber: null,
+					declaredType: null,
+					terminalRoles: [null, null],
+					declaredTerminalRoles: [null, null],
+					terminalPinNumbers: [null, null],
+				},
+			},
+			{
+				outcome: "law",
+				device: id,
+				law: { kind: "capacitance", farads, leakageSiemens: 0 },
+			},
+		]);
+	}
+	if (capacitors.length === 0) {
+		return [[device, resolution]];
+	}
+	return [[{ ...device, nodes }, resolution], ...capacitors];
 }
 
 function sectionDevices(
@@ -1950,6 +2021,9 @@ function resolveMacroInner(
 	return {
 		outcome: "macro",
 		device: device.id,
+		...(macro.outputCouplingFarads !== undefined
+			? { outputCouplingFarads: macro.outputCouplingFarads }
+			: {}),
 		macro: {
 			modelId: macro.modelId,
 			parameters:

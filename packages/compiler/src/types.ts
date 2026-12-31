@@ -2007,6 +2007,11 @@ export type DeviceResolution =
 			readonly outcome: "macro";
 			readonly device: DeviceId;
 			readonly macro: MacroModel;
+			/**
+			 * The part's `outputCouplingFarads`, carried beside the model and never inside it:
+			 * stage 2 spends it on capacitor devices and the emitted program does not hold it.
+			 */
+			readonly outputCouplingFarads?: number;
 	  }
 	| {
 			readonly outcome: "unsupported";
