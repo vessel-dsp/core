@@ -1,0 +1,108 @@
+---
+title: MCP server
+description: Let an AI agent check a guitar pedal circuit and save it to your Vessel DSP account, with the install steps, the tools and what an API key can do.
+---
+
+The Vessel DSP MCP server lets an AI agent (Claude, Cursor, or anything else that
+speaks the [Model Context Protocol](https://modelcontextprotocol.io)) work on a
+guitar pedal with you. The agent can write a [`.vdsp` circuit](/core/formats/),
+check that it makes sound, and save it as a project in your
+[Vessel DSP](https://vesseldsp.com) account. You then open the project in the
+browser to hear it, change it, and lay out the board and the box.
+
+:::note
+The package, `@vessel-dsp/mcp`, is not on npm yet. The commands below work once
+it is.
+:::
+
+## Install
+
+You need Node 20 or newer. To read the format pages, check a circuit and search
+public pedals, you need no account. To save a project:
+
+1. Create a free account: https://vesseldsp.com/signup
+2. Create an API key in Settings, API keys: https://vesseldsp.com/settings/api-keys
+3. Add the server to your agent with the key in `VESSEL_DSP_API_KEY`.
+
+Keep the key in the settings file, not in the chat.
+
+### Claude Code
+
+```sh
+claude mcp add vessel-dsp -e VESSEL_DSP_API_KEY=your-key -- npx -y @vessel-dsp/mcp
+```
+
+The command line stays in your shell history.
+
+### Claude Desktop and Cursor
+
+Add this to `claude_desktop_config.json` (Claude Desktop: Settings, Developer,
+Edit Config) or to `~/.cursor/mcp.json` (Cursor), then restart the app:
+
+```json
+{
+  "mcpServers": {
+    "vessel-dsp": {
+      "command": "npx",
+      "args": ["-y", "@vessel-dsp/mcp"],
+      "env": { "VESSEL_DSP_API_KEY": "your-key" }
+    }
+  }
+}
+```
+
+## Tools
+
+| Tool | What it does | Needs a key |
+| --- | --- | --- |
+| `get_started` | Says whether a key is set, and how to get one. | No |
+| `get_circuit_guide` | How to write a `.vdsp` circuit, with a working example. | No |
+| `get_format_docs` | The reference for one format: `vdsp`, `vocabulary`, `panel`, `programs`, `boards`, `vero`, `perf`, `pcb` or `enclosure`. | No |
+| `check_circuit` | Compiles a circuit and runs a test tone through it, on your computer. It saves nothing. | No |
+| `search_projects` | Finds public pedals. | No |
+| `get_project` | Reads a public pedal's circuit. | No |
+| `create_project` | Checks a circuit and saves it as a new project, private unless you say otherwise. | Yes |
+
+## An example request
+
+> Design a simple one-transistor fuzz, check it, and save it to my Vessel DSP
+> account as `my-first-fuzz`. Keep it private.
+
+The agent reads the circuit guide, writes a `.vdsp` file, runs `check_circuit`,
+fixes what the check reports, and calls `create_project`. It answers with the
+project's address.
+
+## What a key can do
+
+A key can create new projects in your account, public or private, within your
+plan's limits. A free account holds 3 private projects.
+
+A key cannot:
+
+- change or delete a project that exists;
+- read your private projects;
+- make, list or revoke keys.
+
+Anyone who has the key can create projects in your name. If it leaks, revoke it
+in Settings, API keys.
+
+`create_project` saves the circuit only. The agent can read how
+[board files](/core/formats/boards/) and [enclosure files](/core/formats/enclosure/)
+are written, but you make the board and the box on the website.
+
+## What a check means
+
+A check is a simulation. It says that the circuit runs and how loud a test tone
+comes out. It does not promise that a pedal built from it will work: a wrong
+pinout, a bad joint or a part that differs from its model can still stop it.
+
+The check is stopped after 30 seconds, so a very large circuit gets a message
+instead of a result.
+
+## Settings
+
+| Variable | Meaning |
+| --- | --- |
+| `VESSEL_DSP_API_KEY` | Your API key. Only `create_project` sends it. |
+| `VESSEL_DSP_API_URL` | Another API, over https or on localhost. The default is `https://api.vesseldsp.com`. |
+| `VESSEL_DSP_SITE_URL` | The website used in links, for an API that is not one of Vessel DSP's own. |

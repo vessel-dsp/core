@@ -141,7 +141,11 @@ have at most 30,000 points, a dot counting as one and a half.
 | `` a grid line is `grid <mm>`, 0 for off `` | The grid is not a number, or is negative. |
 | `` a part line is `part <x> <y> <id>` `` | A position is not a number, or the id is missing. |
 | `` a setting line is `setting {json with an id}` `` | The JSON does not parse or has no `id`. |
-| `an artshape line comes after the art line` | An `artshape` or `artdots` line comes first. |
+| `an artshape line comes after the art line` (or `an artdots line`) | An `artshape` or `artdots` line comes first. |
+| `the ART line has no x=` | `art` lacks `x=`, `y=`, `w=`, `a=` or `name=`. |
+| `` an artshape line is `artshape #rrggbb <outline>` `` | A shape has no colour or no outline. |
+| `` an artdots line is `artdots x,y,r x,y,r ...` `` | A dot is not three numbers with a radius of 0 or more. |
+| `the artwork is not 2 to 400 mm wide`, `the artwork has no filled shape`, `the artwork has more than 30000 points` | The image as a whole cannot be kept. These carry no line number. |
 
 The reader does not check that the board file exists, that the board fits, or
 that a drill is clear of another part. The Enclosure tab does. The sizes of the

@@ -76,8 +76,10 @@ in the file must lie within `1..cols` and `1..rows`.
 - The writer always writes `rot=`, sorts parts by id, and refuses a part id that
   has a space, comma or colon in it.
 
-Escapes in names, values and nets are `%25` for `%`, `%20` for a space, `%2C` for
-a comma, `%3A` for a colon and `%3D` for an equals sign.
+Escapes in names, values and the names on `NET` lines are `%25` for `%`, `%20`
+for a space, `%2C` for a comma, `%3A` for a colon and `%3D` for an equals sign.
+The reader does not unescape the net of a `TRACE` or `LINK`, so give nets there
+a number, `-`, or a name without those characters.
 
 ### Copper model
 
@@ -133,7 +135,8 @@ Each refusal carries the 1-based line it is on.
 | `silk=x: the silkscreen is on or off` | `silk=` is not `on` or `off`. |
 | `pads=big: the pads are small, or the field is left out` | `pads=` is not `small`. |
 | `onboard=x: pots, jacks, dc and bypass joined by +, or none` | `onboard=` holds another word. |
-| `OUTLINE: the corner cuts take the whole 3-hole width` | Two cuts on one edge leave no board between them. |
+| `OUTLINE: the corner cuts take the whole 3-hole width` (or `-hole height`) | The cuts on one edge leave no board between them. |
+| `OUTLINE: the tl corner cut must be whole holes, one or more` | A cut has a size of 0. |
 | `mask=pink: the board colour is green, red, blue, black, white, yellow or purple` | `mask=` is not one of the seven colours. |
 | `bad PCB/v1 header fields: "foo"` | The header has text after the size, and it holds none of the fields above. |
 | `bad OUTLINE line: <line>` | An `OUTLINE` line is not `OUTLINE c,r-c,r`. |
@@ -150,12 +153,16 @@ Each refusal carries the 1-based line it is on.
 | `bad field "foo"` | A `PART` field has no `=`. |
 | `bad TRACE layer "middle": top or bottom` | A trace layer is not `top` or `bottom`. |
 | `bad TRACE width "w=2" (expected more than 0 and at most 1): <line>` | `w=` is out of range. |
+| `bad TRACE line: a net comes before w=: <line>` | `w=` stands where the net should. |
+| `w= goes directly after the net, before the points: <line>` | `w=` is anywhere else among the points. |
 | `a trace needs two points or more: <line>` | A `TRACE` has fewer than two points. |
 | `not a 45 degree or orthogonal segment: 1,1-3,2` | A trace step is neither orthogonal nor exactly 45 degrees. |
 | `a trace point at 9,1 is outside the 3x3 grid` | A trace point is off the canvas. |
 | `a via at 9,9 is outside the 3x3 grid` | A via is off the canvas. |
 | `a link from 1,1 to itself joins nothing` | A `LINK`'s ends are the same point. |
 | `a link 1,1-9,1 is outside the 3x3 grid` | A link end is off the canvas. |
+| `an ARTSHAPE line comes before any ART line` | The image's head is missing. |
+| `the ART line has no x=` | `ART` lacks `x=`, `y=`, `w=`, `a=` or `name=`. |
 
 The reader does not check footprints, connectivity, or that items lie inside the
 outline. The editor's live check does. It reports:
