@@ -12,6 +12,7 @@ and each board file has a JSON sidecar.
 | `<project>.vdsp` | The circuit. |
 | `<name>.vero`, `<name>.perf`, `<name>.pcb` | A veroboard, perfboard or PCB layout of that circuit. A project may hold several boards of each kind. |
 | `<board file>.json` | The sidecar of one board file, such as `low-pass.vero.json`. |
+| `<name>.enclosure` | The box, the board in it, and the panel. It has its own page, [Enclosure files](/core/formats/enclosure/), and its own kind of sidecar. |
 
 The board files are read and written by VesselDSP's board editor.
 `@vessel-dsp/core` does not read or write them. Core still parses the old

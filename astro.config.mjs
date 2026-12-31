@@ -84,6 +84,7 @@ export default defineConfig({
 						{ label: "Veroboard (.vero)", link: "/formats/vero/" },
 						{ label: "Perfboard (.perf)", link: "/formats/perf/" },
 						{ label: "PCB (.pcb)", link: "/formats/pcb/" },
+						{ label: "Enclosure (.enclosure)", link: "/formats/enclosure/" },
 					],
 				},
 				{

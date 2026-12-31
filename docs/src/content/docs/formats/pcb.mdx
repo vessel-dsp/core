@@ -14,15 +14,15 @@ a `.vdsp` and its sidecar is on the [Board Files](/core/formats/boards/) page.
 
 The first non-comment line is the header. Blank lines and lines that start with
 `#` are skipped. After the header, a line whose first word is `OUTLINE`, `PART`,
-`PAD`, `TRACE`, `VIA`, `LINK` or `NET` is read; any other line is ignored. The
+`PAD`, `TRACE`, `VIA`, `LINK`, `ART`, `ARTSHAPE` or `NET` is read; any other line is ignored. The
 `# MAP top`, `# MAP bottom` and `# STATS` lines are derived comments. The reader
 takes the lines in any order. The writer's order is the header, the maps,
-`OUTLINE`, `PART`, `PAD`, `TRACE`, `VIA`, `LINK`, `NET`, `# STATS`.
+`OUTLINE`, `PART`, `PAD`, `TRACE`, `VIA`, `LINK`, `ART`, `ARTSHAPE`, `NET`, `# STATS`.
 
 ### Header
 
 ```text
-PCB/v1 <cols>x<rows> [copper=<1 or 2>] [pour=<ground or off>] [mask=<colour>] [title="<text>"]
+PCB/v1 <cols>x<rows> [copper=<1 or 2>] [pour=<ground or off>] [silk=<on or off>] [mask=<colour>] [pads=small] [onboard=<groups>] [title="<text>"]
 ```
 
 | Field | Meaning |
@@ -30,15 +30,20 @@ PCB/v1 <cols>x<rows> [copper=<1 or 2>] [pour=<ground or off>] [mask=<colour>] [t
 | `<cols>x<rows>` | The canvas, in grid points. Both must be at least 1, otherwise `the board has no grid`. |
 | `copper=` | The number of copper layers, 1 or 2. When absent it is 1, or 2 if the file has a `top` trace. |
 | `pour=` | The ground fill on the bottom layer: `ground` (the default) or `off`. It is derived copper, stored only as this choice. |
+| `silk=` | The silkscreen: `on` (the default) or `off`. |
 | `mask=` | The solder mask colour: `green` (the default), `red`, `blue`, `black`, `white`, `yellow` or `purple`. |
+| `pads=small` | Pads of 1.63 mm instead of 1.83 mm. Left out for the usual size. |
+| `onboard=` | What is soldered to the board: `pots`, `jacks`, `dc`, `bypass` and `gnd` joined by `+`, such as `pots+dc`, or `none`. When absent the circuit file says it. |
 | `title="..."` | A title, which defaults to `pcb`. It must be last. The writer removes any `"` from it. |
 
 The fields are matched in any order. The writer always writes `copper=`, `pour=`,
-`mask=` and `title=`, in that order.
+`mask=` and `title=`, in that order. It writes `silk=off`, `pads=small` and
+`onboard=` only when they are set.
 
 ### Coordinates and units
 
-A point is `<col>,<row>`: two integers that count from 1. Column 1, row 1 is the
+A point is `<col>,<row>`: two numbers that count from 1, whole or in quarters
+(`3`, `3.25`, `3.5`, `3.75`). Use whole numbers unless a part needs otherwise. Column 1, row 1 is the
 top left, columns grow to the right and rows grow down. Rows are numbered, not
 lettered. One unit is 0.1 in (2.54 mm), the `gridMm` of the sidecar. Every point
 in the file must lie within `1..cols` and `1..rows`.
@@ -47,12 +52,14 @@ in the file must lie within `1..cols` and `1..rows`.
 
 | Line | Syntax | Meaning |
 | --- | --- | --- |
-| `OUTLINE` | `OUTLINE <c0>,<r0>-<c1>,<r1>` | The board's edge, inclusive. Optional; it defaults to the whole canvas. The writer always writes it. |
-| `PART` | `PART <id> <family> <value> <pads> [rot=<degrees>] [side=top] [field=value ...]` | A part. See below. A repeated `<id>` replaces the earlier part where it stood. |
+| `OUTLINE` | `OUTLINE <c0>,<r0>-<c1>,<r1> [CUT <corner>=<cols>x<rows> ...]` | The board's edge, inclusive, in whole numbers. `CUT` takes corners off, to clear the box's screw posts: `tl`, `tr`, `bl` or `br`, each in whole holes. Optional; it defaults to the whole canvas. The writer always writes it. |
+| `PART` | `PART <id> <family> <value> <pads> [rot=<degrees>] [side=<top or bottom>] [field=value ...]` | A part. See below. A repeated `<id>` replaces the earlier part where it stood. |
 | `PAD` | `PAD <name> <point>` | An off-board pad, where an off-board wire is soldered. `<name>` is `-` for none. |
-| `TRACE` | `TRACE <layer> <net> <point> <point> ...` | A trace on `top` or `bottom`: a polyline of two or more points. Each step is orthogonal or exactly 45 degrees. `<net>` is `-` for none, an integer when it is all digits, otherwise a name. |
+| `TRACE` | `TRACE <layer> <net> [w=<width>] <point> <point> ...` | A trace on `top` or `bottom`: a polyline of two or more points. Each step is orthogonal or exactly 45 degrees. `<net>` is `-` for none, an integer when it is all digits, otherwise a name. `w=` is the width in grid units (0.1 in), more than 0 and at most 1, with at most 3 decimals. |
 | `VIA` | `VIA <point>` | A via, joining the two layers at that point. A repeat collapses. |
-| `LINK` | `LINK <from> <to> [<net>]` | A bare wire on the component side, which joins its two ends and is not copper. The ends must differ. `<net>` is as in `TRACE` and defaults to `-`. The writer always writes it. |
+| `LINK` | `LINK <from> <to> [<net>] [kind=flying] [color=<colour>]` | A wire on the component side, which joins its two ends and is not copper. With no `kind=` it is bare. `kind=flying` is an insulated wire over the top, of any length. `color=` is a flying wire's: `green` (the default, not written), `lime`, `blue`, `red`, `yellow`, `white` or `black`. Write the net, or `-`, before `kind=`. The ends must differ. `<net>` is as in `TRACE` and defaults to `-`. The writer always writes it. |
+| `ART` | `ART x=<x> y=<y> w=<width> a=<aspect> [r=<degrees>] name=<file>` | One image on the board, the head of its `ARTSHAPE` lines. |
+| `ARTSHAPE` | `ARTSHAPE <u>,<v> ... [\| <hole points> ...]` | One filled piece of the image. |
 | `NET` | `NET <i> <name> <member> ...` | One net: an index (ignored on read), a name or `-`, and its members as `<part>.<pad>` or a terminal's name. |
 
 ### PART lines
@@ -60,9 +67,11 @@ in the file must lie within `1..cols` and `1..rows`.
 - `<pads>` is `name:col,row;name:col,row;...`, the pads in the part's own order.
   The name is escaped, and `;` in a name is written `%3B`.
 - `rot=` is `0`, `90`, `180` or `270`, clockwise on the screen, and defaults to `0`.
-- `side=top` is the only side. Any other value is refused.
+- `side=` is the face the body is on: `top` (the front) or `bottom` (the solder
+  side). When absent, a `pot` is on the bottom and everything else on the top.
 - Other `field=value` pairs are kept by the reader. The writer writes back only
-  `volts`, `package`, `dielectric` and `mount`, in that order, after `rot=`. The
+  `volts`, `package`, `dielectric`, `mount` and `color`, in that order, after
+  `rot=` and `side=`. The
   fields are as on the [veroboard page](/core/formats/vero/).
 - The writer always writes `rot=`, sorts parts by id, and refuses a part id that
   has a space, comma or colon in it.
@@ -83,8 +92,9 @@ a comma, `%3A` for a colon and `%3D` for an equals sign.
 
 ## Footprints
 
-A part is placed by its first pad and a rotation, and every pad lands on a grid
-point. The footprint at rotation 0, in grid units:
+A part is placed by its first pad and a rotation, and its pads land on grid
+points, except a `jack` and a `dcjack`, which use half points. A `to92` whose
+`package=` is `TO-18` or `TO-5` is a triangle: `0,0`, `-1,1` and `0,2`. The footprint at rotation 0, in grid units:
 
 | Family | Pads | Pad positions from pad 1 at rotation 0 |
 | --- | --- | --- |
@@ -95,11 +105,14 @@ point. The footprint at rotation 0, in grid units:
 | `to92` | 3 | Three in a line, one apart. |
 | `dip8`, `dip14`, `dip16` | 8, 14, 16 | N/2 pads a row at 0.1 in, the two rows 3 apart. |
 | `trimmer` | 3 | A triangle 2 by 1. |
+| `pot` | 3 | Lugs ccw, wiper and cw in a line, 2 apart. |
+| `jack` | 6 | Tip `0,0`, sleeve `0,6.5`, then four mechanical pins at `2.5,0`, `2.5,6.5`, `5,0` and `5,6.5`. |
+| `dcjack` | 3 | Tip `0,0`, sleeve `2.5,0`, switch contact `1,2`. |
 
 A quarter turn clockwise moves an offset `[dc, dr]` to `[-dr, dc]`, so rotation 90
 puts a two-pin part's second pad below its first. Chips, transistors and trimmers
-turn as one piece and may lie any way round. Families with no footprint, such as
-potentiometers, jacks and switches, are named by the check.
+turn as one piece and may lie any way round. A family with no footprint, such as a
+switch, is named by the check.
 
 The reader does not check footprints. The live check accepts the table above, and
 also a two-pin part with its leads formed: both pads on one straight run along a
@@ -117,20 +130,26 @@ Each refusal carries the 1-based line it is on.
 | `the board has no grid` | The column or row count is below 1. |
 | `copper=3: the board has 1 or 2 copper layers` | `copper=` is not 1 or 2. |
 | `pour=x: the ground fill is ground or off` | `pour=` is not `ground` or `off`. |
+| `silk=x: the silkscreen is on or off` | `silk=` is not `on` or `off`. |
+| `pads=big: the pads are small, or the field is left out` | `pads=` is not `small`. |
+| `onboard=x: pots, jacks, dc and bypass joined by +, or none` | `onboard=` holds another word. |
+| `OUTLINE: the corner cuts take the whole 3-hole width` | Two cuts on one edge leave no board between them. |
 | `mask=pink: the board colour is green, red, blue, black, white, yellow or purple` | `mask=` is not one of the seven colours. |
-| `bad PCB/v1 header fields: "foo"` | The header has text after the size, and it holds none of `copper=`, `pour=`, `mask=` or `title=`. |
+| `bad PCB/v1 header fields: "foo"` | The header has text after the size, and it holds none of the fields above. |
 | `bad OUTLINE line: <line>` | An `OUTLINE` line is not `OUTLINE c,r-c,r`. |
 | `OUTLINE 3,3-1,1 has its far corner before its near one` | The second corner is above or left of the first. |
 | `OUTLINE 1,1-4,3 is not inside the 3x3 grid` | The outline leaves the canvas. |
 | `bad PART line: <line>` | A `PART` line without an id, a family, a value and pads. |
 | `bad pad "1,1": expected name:col,row` | A pad has no colon. |
-| `not a grid point: "1A" (expected col,row)` | A point is not two integers. |
+| `not a grid point: "1A" (expected col,row)` | A point is not two numbers, whole or in quarters. |
+| `not a trace point: "1A" (expected col,row in quarters of a hole)` | The same, in a `TRACE`. |
 | `not a grid point: "0,1" (columns and rows start at 1)` | A column or row is 0. |
 | `a pad at 9,1 is outside the 3x3 grid` | A part pad or `PAD` is off the canvas. |
-| `side=bottom: pcb/v1 places through-hole parts on top only` | `side=` is not `top`. |
+| `side=left: a part is on the top (front) side or the bottom (solder) side` | `side=` is not `top` or `bottom`. |
 | `rot=45: a part turns 0, 90, 180 or 270 degrees` | `rot=` is not one of the four. |
 | `bad field "foo"` | A `PART` field has no `=`. |
 | `bad TRACE layer "middle": top or bottom` | A trace layer is not `top` or `bottom`. |
+| `bad TRACE width "w=2" (expected more than 0 and at most 1): <line>` | `w=` is out of range. |
 | `a trace needs two points or more: <line>` | A `TRACE` has fewer than two points. |
 | `not a 45 degree or orthogonal segment: 1,1-3,2` | A trace step is neither orthogonal nor exactly 45 degrees. |
 | `a trace point at 9,1 is outside the 3x3 grid` | A trace point is off the canvas. |

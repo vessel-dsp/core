@@ -1,0 +1,184 @@
+---
+title: Enclosure files (.enclosure)
+description: The enclosure/v1 text format for a pedal's box, with every line type, the frame its positions are in, the reader's errors, the sidecar, and a complete example that round-trips.
+---
+
+An `.enclosure` file says how a pedal goes into its box: which box, which board
+is in it and how the board sits, where the jacks and the DC socket go, which
+parts were moved by hand, and the labels and artwork on the front. The format is
+`enclosure/v1`. It is read and written by VesselDSP's Enclosure tab.
+`@vessel-dsp/core` does not read it.
+
+The file holds decisions, not the finished drilling. Anything it leaves out is
+worked out from the circuit and the board, so a file of four lines is complete.
+It never changes the `.vdsp` or the board file.
+
+The box itself is also named in the circuit, under `appearance.enclosure` in the
+`.vdsp` (`model`, such as `1590b`, and `orientation`). The `.enclosure` file
+records the box the design was made for, and the editor says so when the two
+differ.
+
+## Layout of a file
+
+The first line is exactly `enclosure/v1`. Every other line starts with one of the
+words below. Blank lines are skipped, and a line that starts with any other word
+is ignored, so an older reader opens a newer file. The lines may come in any
+order, except that `artshape` and `artdots` come after `art`. When a line that is
+meant to appear once is repeated, the last one counts.
+
+| Line | Syntax | Meaning |
+| --- | --- | --- |
+| `box` | `box <model> <orientation>` | Required. The Hammond box and `portrait` or `landscape`. The models are below, in any letter case. |
+| `board` | `board <file name>` | Required. The board file built into the box, such as `fuzz.vero`. |
+| `pose` | `pose stands=<flat or edge> wall=<wall or -> side=<side>` | How the board sits. See below. |
+| `at` | `at <x> <y> turn <0-3>` | The board's centre from the cavity's centre, and its quarter turns. |
+| `panel` | `panel jacks=<side> dc=<place> [field=value ...]` | Where the jacks and the DC socket go, and their types. See below. |
+| `grid` | `grid <mm>` | The snap grid of the 2D view, 0 for off. The default is 1. |
+| `part` | `part <x> <y> <id>` | A part the person moved: the centre of its hole. A part with no line keeps the place the layout gives it. |
+| `hole` | `hole <face> <x> <y> <turn> <id>` | A record of where a part soldered to the board came out, on `lid`, `top`, `bottom`, `left` or `right`. It is used only when the board file cannot be read. Leave it out of a file you write. |
+| `labels` | `labels [font=] [size=] [weight=] [width=] [italic=]` | The look of every label that has none of its own. |
+| `setting` | `setting {"id": "<part id>", ...}` | One part's own type, look or label, as one line of JSON. |
+| `art`, `artshape`, `artdots` | See [Artwork](#artwork) | One vector image on the front. |
+
+When both `pose` and `at` are missing, the editor places the board itself, from
+the board as it is now. That is the safest choice for a file written by hand or
+by an agent.
+
+### Boxes
+
+`1590A`, `1590B`, `1590B2`, `1590BB`, `1590BB2`, `1590BBS`, `125B`, `1590XX` and
+`1590DD`.
+
+### Positions
+
+All positions are in millimetres, x to the right and y up. For `at` the origin is
+the centre of the cavity. For `part` and `hole` it is the centre of the lid, with
+the four walls unfolded round it, as on a drill template.
+
+### The `pose` line
+
+| Field | Values |
+| --- | --- |
+| `stands` | `flat`, or `edge` for a board standing against a wall. |
+| `wall` | `long-front`, `long-back`, `short-left` or `short-right`, or `-` for none. A board on edge needs one. |
+| `side` | Which way the components face: `up`, `down`, `toward-wall` or `away`. |
+
+### The `panel` line
+
+| Field | Values |
+| --- | --- |
+| `jacks` | Required on the line. `sides` or `top`. |
+| `dc` | Required on the line. `top`, `left`, `right` or `none`. |
+| `jack` | `nys229` (open jack), `box` (closed frame) or `neutrik` (for a circuit board). When absent it reads as `box`. |
+| `socket` | `barrel` (the default), `barrel-switched`, or `compact` for the all-metal socket. |
+| `battery` | `1` for a 9 V battery snap, else `0`. It needs a switched socket, so with `barrel` it reads as `0`. |
+| `bezel` | The LED's: `black` (the default), `chrome` or `none`. |
+| `potmount=wired` | The pots are wired from the lid. When absent they stand on the board. |
+| `jackmount=board` | The jacks are soldered to the board. When absent they are wired. |
+| `jackrow=mid` | Side jacks on the middle line of the box. When absent they are above the footswitch. |
+| `knob` | `pointer` (the default), `fluted-19`, `fluted-23`, `fluted-27`, `tall-fluted`, `chicken-head` or `chicken-head-small`. |
+| `knobcolour` | A colour the knob is sold in. When absent it is black. |
+
+With no `panel` line, the jacks are on the sides as `nys229` and the DC socket is
+a `barrel` on the right.
+
+### The `labels` line
+
+| Field | Values |
+| --- | --- |
+| `font` | `grotesk` (the default), `sans`, `script` or `mono`. |
+| `size` | The text height in millimetres. The default is 2.8. |
+| `weight` | `400`, `500`, `600` or `700` (the default). |
+| `width` | 50 to 150, in percent. The default is 100. |
+| `italic` | `1` or `0`. |
+
+A value that is not in the table is ignored.
+
+### The `setting` line
+
+The JSON has the part's `id` and any of these:
+
+| Key | Meaning |
+| --- | --- |
+| `drawing` | Another part of the same family: `toggle-spdt` or `toggle-dpdt`; `footswitch-3pdt`, `footswitch-dpdt` or `footswitch-spdt`. |
+| `wall` | For a jack or the DC socket: `top`, `left`, `bottom` or `right`. |
+| `jackStyle` | For a jack: as `jack` on the `panel` line. |
+| `knob`, `knobColour` | For a knob: as on the `panel` line. |
+| `bezel` | For an LED: as on the `panel` line. |
+| `label` | An object: `show` (true or false), `text`, `dx` and `dy` (millimetres right and **down** from the label's usual place), `side` (`front` or `side`, for a jack or the socket), and `font`, `size`, `weight`, `width`, `italic`. |
+
+The id `@name` is the pedal's own name on the front, and `@name-line` is the small
+line under it. For `@name`, `dx` and `dy` are its middle from the middle of the
+lid.
+
+### Artwork
+
+```text
+art x=<mm> y=<mm> w=<mm> a=<height / width> [r=<degrees>] [c=#rrggbb] name=<file name>
+artshape #rrggbb <u>,<v> <u>,<v> ... [| <hole points> ...]
+artdots <u>,<v>,<radius> ...
+```
+
+`x` and `y` are the image's centre from the lid's centre, and `w` its width, 2 to
+400 mm. `r` turns it clockwise. The whole image is printed in the one ink `c`,
+which is black when absent. In a shape, `u` runs 0 to 1 across the image's width
+and `v` from 0 to `a` down it. An image needs at least one shape or dot, and may
+have at most 30,000 points, a dot counting as one and a half.
+
+## What the reader refuses
+
+| Message | When |
+| --- | --- |
+| `the first line is not enclosure/v1` | The first line is anything else. |
+| `no box line`, `no board line` | A required line is missing. |
+| `"<model>" is not a box the planner knows` | The model is not in the list above. |
+| `the way round is portrait or landscape` | The orientation is neither. |
+| `a board line needs a file name` | The `board` line is empty. |
+| `stands is flat or edge`, `"<wall>" is not a wall`, `"<side>" is not a component side` | A `pose` field has another value. |
+| `` an at line is `at <x> <y> turn <0-3>` `` | The `at` line has another form. |
+| `jacks is sides or top`, `dc is top, left, right or none` | A required `panel` field is missing or has another value. |
+| `socket is barrel, barrel-switched or compact`, `bezel is black or chrome` | The field has another value. `bezel=none` is accepted. |
+| `` a grid line is `grid <mm>`, 0 for off `` | The grid is not a number, or is negative. |
+| `` a part line is `part <x> <y> <id>` `` | A position is not a number, or the id is missing. |
+| `` a setting line is `setting {json with an id}` `` | The JSON does not parse or has no `id`. |
+| `an artshape line comes after the art line` | An `artshape` or `artdots` line comes first. |
+
+The reader does not check that the board file exists, that the board fits, or
+that a drill is clear of another part. The Enclosure tab does. The sizes of the
+cavity it checks against are provisional, so measure your box before you drill.
+
+## Sidecar
+
+`<file>.enclosure.json`, format `enclosure-meta/v1`. It is not the same shape as
+a board's sidecar.
+
+| Field | Meaning |
+| --- | --- |
+| `format` | Required. `enclosure-meta/v1`. |
+| `circuit` | Required. The [`circuit-hash/v1`](/core/formats/boards/#circuit-hashv1) of the circuit: `sha256:` and 64 lowercase hex digits. |
+| `box` | Required. `model`, spelled as in the list above, and `orientation`. |
+| `board` | Required. `file`, and `hash`: `sha256:` and the SHA-256 of the board file's text as UTF-8. |
+| `savedAt` | ISO 8601 time of the save. |
+| `provisional` | `true` while the cavity sizes are provisional. |
+
+The editor compares it with the project as it is now and says when the circuit,
+the box or the board has changed, or the board file is gone. It does not move
+anything.
+
+## Example
+
+A board in a 1590B, placed by the editor, with one knob moved and relabelled:
+
+```text title="fuzz.enclosure"
+enclosure/v1
+box 1590B portrait
+board fuzz.vero
+panel jacks=sides dc=top jack=nys229 socket=barrel battery=0 bezel=chrome
+grid 1
+part 0 30 VOLUME
+labels font=mono size=3
+setting {"id":"VOLUME","label":{"text":"LOUD"}}
+```
+
+Reading it and writing it again gives the same text. The shortest file that reads
+is the first three lines.

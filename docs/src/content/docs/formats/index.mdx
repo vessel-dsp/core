@@ -19,7 +19,8 @@ description: Circuit file formats supported by @vessel-dsp/core, the .vdsp schem
 Board layouts are not circuit formats. A veroboard (`.vero`), perfboard
 (`.perf`), or PCB (`.pcb`) layout is a separate text file with a JSON sidecar
 that sits beside the `.vdsp`, and `@vessel-dsp/core` does not read or write it.
-See [Board Files](/core/formats/boards/).
+See [Board Files](/core/formats/boards/). The box is a separate file too, the
+[`.enclosure` file](/core/formats/enclosure/).
 
 ## Reading and writing `.vdsp`
 
@@ -408,3 +409,4 @@ Converting v3 documents to formats that cannot preserve these fields errors by d
   topology.
 - [Board Files](/core/formats/boards/) documents the `.vero`, `.perf`, and
   `.pcb` layout files and their sidecars.
+- [Enclosure files](/core/formats/enclosure/) documents the `.enclosure` file.

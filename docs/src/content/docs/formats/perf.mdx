@@ -57,7 +57,7 @@ frame is the file's own, columns 1 to `cols` and rows 1 to `rows`. Pads are
 | `PART` | `PART <id> <family> <value> <pins> [field=value ...]` | A part. See below. A repeated `<id>` replaces the earlier part where it stood. |
 | `PAD` | `PAD <name> <hole> [t=<label>]` | A terminal: the hole where an off-board wire is soldered. `<name>` is `-` for none. `t=` is the label the copper map shows and is ignored on read. A repeated hole replaces the earlier pad. |
 | `TRACE` | `TRACE <net> <run> ...` | One net's copper, as runs. `<net>` is an integer when it is all digits, otherwise text. A run `a-b` is a straight or exactly diagonal line of holes and expands to one unit per step. A run `a~b` is one oblique unit between two holes. A unit written twice is kept once. |
-| `JUMPER` | `JUMPER J<n> <hole>-<hole> [net=<net>] [under=<ids>] [over=<ids>] [touches=<pins>] [crosses=<jumpers>]` | A wire over the top between two holes. `net` defaults to -1. A jumper whose ends are the same hole is dropped, and so is a repeat. The four hazard fields are derived and comma separated. |
+| `JUMPER` | `JUMPER J<n> <hole>-<hole> [net=<net>] [kind=<kind>] [color=<colour>] [under=<ids>] [over=<ids>] [touches=<pins>] [crosses=<jumpers>]` | A wire between two holes. `net` defaults to -1. With no `kind=` it is a short crossover over the top. `kind=flying` is an insulated wire over the top, of any length. `kind=under` is one along the solder side. `color=` is a flying wire's: `green` (the default, not written), `lime`, `blue`, `red`, `yellow`, `white` or `black`. A jumper whose ends are the same hole is dropped, and so is a repeat. The four hazard fields are derived and comma separated. |
 | `NET` | `NET <i> <name> <member> ...` | One net: an index (ignored on read), a name or `-`, and its members. |
 | `NOTE` | `NOTE <text>` | A derived remark. Read into the board's notes, regenerated on write. |
 
@@ -79,11 +79,10 @@ regenerates the maps, `NOTE` and `STATS` on every write.
 | `orient` | The part's pose: `H`, `V`, `H2` or `V2`. |
 | `span` | The holes between a two-pin part's pins, as an integer. |
 | `island` | The group that solved the part, only on a board the island solver made. |
-| `volts`, `package`, `dielectric`, `mount` | As on the veroboard page. |
+| `volts`, `package`, `dielectric`, `mount`, `color`, `side` | As on the veroboard page. |
 
-The writer keeps only `orient`, `span`, `island`, `volts`, `package`, `dielectric`
-and `mount`. The reader keeps other keys, but a save drops them, including `pinout`
-and `color`. Parts are written sorted by id.
+The writer keeps only the fields in this table. The reader keeps other keys, but a
+save drops them, including `pinout`. Parts are written sorted by id.
 
 Escapes in names and values are `%25` for `%`, `%20` for a space, `%2C` for a
 comma, `%3A` for a colon and `%3D` for an equals sign.

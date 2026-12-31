@@ -55,7 +55,7 @@ lines and rewritten on save, in the order cut, pin, wire, link end, body.
 
 | Line | Syntax | Meaning |
 | --- | --- | --- |
-| `LINK` | `LINK <hole>-<hole>` | A bare wire joining two holes, which may be anywhere on the board. The writer orders the two ends and sorts the links. |
+| `LINK` | `LINK <hole>-<hole> [kind=<kind>] [color=<colour>]` | A wire joining two holes, which may be anywhere on the board. With no `kind=` it is a short bare link. `kind=flying` is an insulated wire over the top, of any length. `kind=under` is one along the solder side. `color=` is a flying wire's: `green` (the default, not written), `lime`, `blue`, `red`, `yellow`, `white` or `black`. The writer orders the two ends and sorts the links. |
 | `PART` | `PART <id> <family> <value> <pins> [key=value ...]` | A part. See below. |
 | `WIRE` | `WIRE <name> <hole>` | A board wire: where an off-board part's terminal or a supply connects. `<name>` is `<off-board part>.<terminal>`, such as `V1.anode`, or a supply such as `GND`, `RAIL`, `+9V` or `+9V@BATTERY_9V`. |
 | `OFF` | `OFF <a> <b>` | Two off-board pins joined off the board, as on a board a person drew. Only the first two names are read. |
@@ -75,7 +75,7 @@ A hole is `<column><row letter>`, such as `5C`: column 5, row C.
   The writer uses `5C-7C` for two pins named `1` and `2`, a comma list for other
   unnamed pins, and the named form otherwise.
 - Optional `key=value` fields. The reader keeps `volts`, `dielectric`, `package`,
-  `pinout`, `mount` and `color`, and ignores any other key.
+  `pinout`, `mount`, `color` and `side`, and ignores any other key.
 
 | Field | Meaning |
 | --- | --- |
@@ -85,6 +85,7 @@ A hole is `<column><row letter>`, such as `5C`: column 5, row C.
 | `pinout` | Where a chip or transistor's lead order came from: `table`, `default`, `substitute`, `unknown` or `unsized`. The reader keeps any value. |
 | `mount` | `stand` or `flat`: how a resistor or diode is mounted. |
 | `color` | An LED's colour: `red`, `yellow`, `green`, `blue` or `white`. |
+| `side` | The face the part's body is on: `front` or `solder`. When absent, a pot (`pot`) is on the solder side and everything else on the front. |
 
 ### Escapes
 
@@ -109,6 +110,7 @@ The families the editor draws and checks:
 | `resistor`, `diode`, `film`, `ceramic`, `electrolytic`, `led`, `inductor`, `thermistor` | 2 | Both in one column or both in one row. Diagonal legs are refused by the check. |
 | `to92` | 3 | Three adjacent holes of one column, pin 1 at either end. |
 | `dip8`, `dip14`, `dip16` | 8, 14, 16 | Pins 1 to N/2 run down one column, pins N/2 + 1 to N come back up the column 3 columns to the right. Turned half a turn, the pins run up and the second column is 3 to the left. |
+| `pot` | 3 | A pot soldered to the board: lugs `ccw`, `wiper` and `cw` in a line, 2 holes apart. A pot wired from the box is not a part of the board. |
 | `trimmer` | 3 | Pins 1 and 3 are two holes apart in a line and pin 2, the wiper, is between them and 1 to 4 holes off that line (2 by default). |
 
 A two-pin part's span is the difference between its pins' column numbers (lying
@@ -127,7 +129,7 @@ The check accepts these spans:
 | `thermistor` | 1 to 5 | 2 to 3 |
 
 A part that the circuit holds `flat` needs a span of at least 3. Parts with no footprint here, such
-as jacks, potentiometers, switches and batteries, are off-board: they appear only
+as jacks, switches and batteries, and pots wired from the box, are off-board: they appear only
 as `WIRE <part>.<terminal>` lines. The enclosure caps for `max` are 21x22 for a
 1590B, 34x30 for a 1590BB and 23x25 for a 125B.
 
