@@ -57,6 +57,9 @@ Edit Config) or to `~/.cursor/mcp.json` (Cursor), then restart the app:
 | `search_projects` | Finds public pedals. | No |
 | `get_project` | Reads a public pedal's circuit. | No |
 | `create_project` | Checks a circuit and saves it as a new project, private unless you say otherwise. | Yes |
+| `list_my_projects` | Lists the projects made with an API key. | Yes |
+| `get_my_project` | Reads one of them as it is now, private ones included. | Yes |
+| `update_project` | Checks a changed circuit and saves it as a new revision of one of them. | Yes |
 
 ## An example request
 
@@ -67,21 +70,41 @@ The agent reads the circuit guide, writes a `.vdsp` file, runs `check_circuit`,
 fixes what the check reports, and calls `create_project`. It answers with the
 project's address.
 
+## Change a project
+
+> Read `my-first-fuzz` from my Vessel DSP account, make it a little darker, check
+> it, and save it.
+
+The agent calls `get_my_project`, changes that circuit, and calls
+`update_project`. The earlier revision stays in the project's history.
+
+If you changed the project on the website after the agent read it, nothing is
+saved. The agent is told to read it again and make its change to your version.
+
+`update_project` changes the circuit only. A board or enclosure you already made
+from it stays as it was, so look at the Board and Enclosure tabs before you build.
+
+These tools need version 0.2.0 or newer. If your agent does not list them, restart
+it. If they are still missing, put `@vessel-dsp/mcp@latest` in place of
+`@vessel-dsp/mcp` in the install command or the settings file.
+
 ## What a key can do
 
 A key can create new projects in your account, public or private, within your
-plan's limits. A free account holds 3 private projects.
+plan's limits. A free account holds 3 private projects. It can also read and
+change the circuit of projects made with any of your keys, private ones included.
 
 A key cannot:
 
-- change or delete a project that exists;
-- read your private projects;
+- read or change your private projects made on the website, or change any project
+  made there;
+- delete or rename a project, or make a private one public;
 - make, list or revoke keys.
 
-Anyone who has the key can create projects in your name. If it leaks, revoke it
-in Settings, API keys.
+Anyone who has the key can do the same in your name. If it leaks, revoke it in
+Settings, API keys.
 
-`create_project` saves the circuit only. The agent can read how
+`create_project` and `update_project` save the circuit only. The agent can read how
 [board files](/core/formats/boards/) and [enclosure files](/core/formats/enclosure/)
 are written, but you make the board and the box on the website.
 
@@ -98,6 +121,6 @@ instead of a result.
 
 | Variable | Meaning |
 | --- | --- |
-| `VESSEL_DSP_API_KEY` | Your API key. Only `create_project` sends it. |
+| `VESSEL_DSP_API_KEY` | Your API key. Only the tools that need a key send it. |
 | `VESSEL_DSP_API_URL` | Another API, over https or on localhost. The default is `https://api.vesseldsp.com`. |
 | `VESSEL_DSP_SITE_URL` | The website used in links, for an API that is not one of Vessel DSP's own. |
