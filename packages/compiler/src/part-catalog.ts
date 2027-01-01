@@ -3619,6 +3619,101 @@ const entries: readonly PartEntry[] = [
 		}
 	},
 
+	// The CA3094 as its whole 8-pin package (2027-01-01): the OTA **and** the Darlington it drives.
+	// The five-terminal entry above reads pin 6 as the OTA's own output, which is right only for a
+	// document that draws five pins; the phase stages of an EHX Small Stone put their capacitor on
+	// pin 1, the high-impedance node between the two, and its LFO feeds back from pin 8.
+	// From the vendored sheet (Intersil CA3094/A/B, File Number 598.7, April 1999; artifacts parts/vca-ota/CA3094), Schematic Diagram p3-14:
+	// the OTA output is pin 1 and Q12's base; Q12's collector goes to V+ (pin 7) through R1 2 kOhm, **not** to
+	// pin 8; Q12's emitter is Q13's base, with R2 47 kOhm from there to pin 6; Q13 is pin 8 collector, pin 6
+	// emitter. Terminals 8 and 9 below are the two nodes inside the package. Input polarity is the OTA's own:
+	// current into pin 1 rises with pin 3, so pin 2 inverts at pin 6 and pin 3 inverts at pin 8, which is the
+	// sheet's output-mode table without a special case.
+	// Figures: IS of the bias junction from 'Amplifier Bias Voltage (Terminal 5 to Terminal 4) VABC TYP 0.68 V'
+	// at IABC = 100 uA, 1e-4 * exp(-0.68 / 0.025852) = 3.7714024e-16. Beta from 'Composite Small Signal Current
+	// Transfer Ratio (Beta) (Q12 and Q13) hFE TYP 100,000', split evenly: sqrt(100000) = 316.227766. The sheet
+	// prints no VBE for Q12/Q13, so their IS is the silicon class default. The printed gm (TYP 2200 uS at
+	// 100 uA) is carried on the law but the four-terminal stamp derives its own from IABC.
+	// EH1048 is Electro-Harmonix's house mark for this chip ("All of the IC's are house marked EH1048, but can be
+	// replaced with CA3094", note on the Small Stone Issue J schematic, artifacts electro-harmonix-small-stone).
+	{
+		"partIds": [
+			"CA3094",
+			"CA3094E",
+			"CA3094AE",
+			"CA3094M",
+			"EH1048"
+		],
+		"declaredTypes": [],
+		"terminalRoleGroups": [
+			["compensation"],
+			["vin-", "in-"],
+			["vin+", "in+"],
+			["v-", "vee"],
+			["i_bias", "bias"],
+			["emitter"],
+			["v+", "vcc"],
+			["collector"]
+		],
+		"model": {
+			"kind": "sections",
+			"sections": [
+				{
+					"law": {
+						"kind": "ota",
+						"transconductance": 0.0022,
+						"saturationCurrent": 3.7714024e-16,
+						"veeIndex": 4
+					},
+					"terminals": [2, 1, 0, 4, 3]
+				},
+				{
+					"law": {
+						"kind": "bjt",
+						"polarity": "npn",
+						"saturationCurrent": 1e-14,
+						"forwardBeta": 316.227766,
+						"reverseBeta": 1,
+						"thermalVoltage": 0.025852,
+						"leakageAmps": 0
+					},
+					"terminals": [0, 8, 9]
+				},
+				{
+					"law": {
+						"kind": "bjt",
+						"polarity": "npn",
+						"saturationCurrent": 1e-14,
+						"forwardBeta": 316.227766,
+						"reverseBeta": 1,
+						"thermalVoltage": 0.025852,
+						"leakageAmps": 0
+					},
+					"terminals": [9, 7, 5]
+				},
+				{
+					"law": {
+						"kind": "conductance",
+						"siemens": 0.0005
+					},
+					"terminals": [6, 8]
+				},
+				{
+					"law": {
+						"kind": "conductance",
+						"siemens": 0.00002127659574468085
+					},
+					"terminals": [9, 5]
+				}
+			],
+			"pinout": ["compensation", "vin-", "vin+", "v-", "i_bias", "emitter", "v+", "collector"],
+			"packagePinNumbers": {
+				"numbers": ["1", "2", "3", "4", "5", "6", "7", "8"],
+				"source": "Intersil CA3094/A/B, File Number 598.7, April 1999, Pinouts p3-12, CA3094 (PDIP, SOIC) TOP VIEW: 1 ext. frequency compensation or inhibit input, 2 and 3 differential voltage inputs, 4 GND (V-), 5 IABC, 6 drive output (emitter), 7 V+, 8 sink output (collector)"
+			}
+		}
+	},
+
 	{
 		"partIds": [
 			"LM13600",

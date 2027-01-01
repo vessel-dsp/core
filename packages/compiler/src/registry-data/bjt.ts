@@ -977,7 +977,8 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 	{
 		// Wave 4. The onsemi BC237/D family sheet names BC237, BC237B, BC237C and BC239C
 		// only: bare BC239 has DC hFE rows nowhere in it (fT/NF/VCEO rows only), so bare
-		// BC239 is excluded (see the wave-4 report); BC239C carries the C-bin row.
+		// BC239 takes its own row from the Fairchild BC237/238/239 sheet (last row of this
+		// table); BC239C carries the C-bin row.
 		partIds: ["BC239C"],
 		class: "bjt",
 		params: {
@@ -4644,6 +4645,73 @@ export const bjtRegistryRecords: readonly PartDataEntry[] = definePartData([
 					"(M3D125) p4: 'hFE DC current gain, IC = 2 mA, VCE = 5 V: BC107B; BC108B; " +
 					"BC109B MIN 200 TYP 290 MAX 450' (the printed B-rank row; a TYP is " +
 					"already one value, transcribed)",
+			},
+		},
+	},
+	{
+		// Unsuffixed BC237/BC238/BC239 (2027-01-01). The Fairchild sheet prints one VBE(on) row
+		// and one hFE row for all three numbers; the A/B/C classes are narrower ranks, never
+		// aliases of the bare number (BC237B and BC239C keep their own rows above).
+		partIds: ["BC237", "BC238", "BC239"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Fairchild BC237/238/239, Rev. A2, " +
+					"August 2002, p1, Electrical Characteristics: 'VBE(on) Base-Emitter On Voltage, " +
+					"VCE=5V, IC=2mA, Min. 0.55 Typ. 0.62 Max. 0.7 V' (one row for the family); " +
+					"https://media.digikey.com/pdf/Data%20Sheets/Fairchild%20PDFs/BC23x.pdf",
+				derivation:
+					"Printed VBE(on) TYP 0.62 V at IC = 2 mA, VCE = 5 V (active region, within the " +
+					"form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 309.8386677,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Fairchild BC237/238/239, Rev. A2, " +
+					"August 2002, p1: 'hFE DC Current Gain, VCE=5V, IC=2mA, Min. 120 Max. 800' (no TYP, " +
+					"no class for the unsuffixed number); " +
+					"https://media.digikey.com/pdf/Data%20Sheets/Fairchild%20PDFs/BC23x.pdf",
+				derivation:
+					"Printed hFE 120-800 at IC = 2 mA, VCE = 5 V; geometric midpoint (form 2, gains): " +
+					"sqrt(120 * 800) = 309.8386677.",
+			},
+		},
+	},
+	{
+		// Unsuffixed PNP BC307/BC308/BC309 (2027-01-01), the complements of the row above: the
+		// Fairchild sheet prints one VBE(on) row and one hFE row for all three numbers (magnitudes).
+		partIds: ["BC307", "BC308", "BC309"],
+		class: "bjt",
+		params: {
+			saturationCurrent: {
+				value: 7.6822511e-14,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Fairchild BC307/308/309, Rev. A2, " +
+					"August 2002, p2, Electrical Characteristics: 'VBE(on) Base-Emitter On Voltage, " +
+					"VCE= -5V, IC= -2mA, Min. -0.55 Typ. -0.62 Max. -0.7 V' (one row for the family); " +
+					"https://media.digikey.com/pdf/Data%20Sheets/Fairchild%20PDFs/BC30x.pdf",
+				derivation:
+					"Printed |VBE(on)| TYP 0.62 V at |IC| = 2 mA, |VCE| = 5 V (active region, within the " +
+					"form-1 IC <= 20 mA gate); IS = IC * exp(-Vbe / Vt) with n = 1 (form 1): " +
+					"0.002 * exp(-0.62 / 0.025852) = 7.6822511e-14.",
+			},
+			forwardBeta: {
+				value: 309.8386677,
+				basis: "derived",
+				source:
+					"Fetched manufacturer sheet (no vendored copy): Fairchild BC307/308/309, Rev. A2, " +
+					"August 2002, p2: 'hFE DC Current Gain, VCE= -5V, IC= -2mA, Min. 120 Max. 800' (no " +
+					"TYP, no class for the unsuffixed number); " +
+					"https://media.digikey.com/pdf/Data%20Sheets/Fairchild%20PDFs/BC30x.pdf",
+				derivation:
+					"Printed hFE 120-800 at |IC| = 2 mA, |VCE| = 5 V; geometric midpoint (form 2, " +
+					"gains): sqrt(120 * 800) = 309.8386677.",
 			},
 		},
 	},

@@ -963,13 +963,15 @@ describe("wave-4 fill inventory", () => {
 		// 2N2484), three JFET rows (2SK246, 2N5953, PN4393) and two zener rows (1N4747A, 1N5229).
 		// Builders import round 3 (2026-12-22): eight BJT rows (PN2222, 2N2907, 2N3565, BC337,
 		// BC183, BC184, 2N5172, BC109B), one JFET row (2SK117) and one op-amp row (OPA2604).
+		// Unsuffixed BC237/BC238/BC239 and BC307/BC308/BC309 (2027-01-01): two BJT rows from the
+		// Fairchild BC237/238/239 and BC307/308/309 sheets, taking the BJT table from 150 to 152.
 		expect(opampRegistryRecords).toHaveLength(35);
 		expect(zenerRegistryRecords).toHaveLength(45);
 		expect(jfetRegistryRecords).toHaveLength(38);
 		expect(regulatorRegistryRecords).toHaveLength(7);
 		expect(chargePumpRegistryRecords).toHaveLength(8);
 
-		expect(bjtRegistryRecords).toHaveLength(150);
+		expect(bjtRegistryRecords).toHaveLength(152);
 		expect(diodeRegistryRecords).toHaveLength(25);
 		expect(ledRegistryRecords).toHaveLength(5);
 		expect(mosfetRegistryRecords).toHaveLength(2);
@@ -977,7 +979,7 @@ describe("wave-4 fill inventory", () => {
 		expect(powerAmpRegistryRecords).toHaveLength(2);
 		expect(transformerRegistryRecords).toHaveLength(5);
 		expect(powerConverterRegistryRecords).toHaveLength(3);
-		expect(partRegistryData).toHaveLength(35 + 150 + 25 + 2 + 45 + 38 + 7 + 8 + 1 + 5 + 2 + 1 + 5 + 3);
+		expect(partRegistryData).toHaveLength(35 + 152 + 25 + 2 + 45 + 38 + 7 + 8 + 1 + 5 + 2 + 1 + 5 + 3);
 	});
 
 	it("every parameter in the set is cited, and every derived one shows its working", () => {
@@ -1517,6 +1519,10 @@ describe("builders import rows (2026-12-21)", () => {
 			["BC547", "bjt", "forwardBeta", 296.6479395],
 			["BC549", "bjt", "saturationCurrent", 1.6350012e-14],
 			["BC559", "bjt", "forwardBeta", 309.8386677],
+			["BC239", "bjt", "forwardBeta", 309.8386677],
+			["BC239", "bjt", "saturationCurrent", 7.6822511e-14],
+			["BC309", "bjt", "forwardBeta", 309.8386677],
+			["BC309", "bjt", "saturationCurrent", 7.6822511e-14],
 			["BC559C", "bjt", "forwardBeta", 500],
 			["BC327", "bjt", "forwardBeta", 250.998008],
 			["2N4401", "bjt", "forwardBeta", 141.4213562],
